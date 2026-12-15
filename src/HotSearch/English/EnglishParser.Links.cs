@@ -39,7 +39,7 @@ internal sealed partial class EnglishParser
                 continue;
             }
 
-            if (ValueToken(idStart) is not { } token || ReadId(type, token, idStart) is not { } reference)
+            if (IdToken(idStart) is not { } token || ReadId(type, token, idStart) is not { } reference)
             {
                 continue;
             }

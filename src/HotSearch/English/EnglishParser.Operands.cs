@@ -120,7 +120,7 @@ internal sealed partial class EnglishParser
     {
         if (ValueReader.IsNumber(text))
         {
-            if (wholeToken && UnitAt(position + 1) is not null)
+            if (wholeToken && UnitAt(position + 1) is { } unit && (unit.Quoted || Vocabulary.IsUnitWord(unit.Text)))
             {
                 Fail(position + 1, Specific, Error(
                     MessageCodes.BadValue, $"{parameter.Code} is a number, so it takes no unit.", position + 1, position + 2));
@@ -154,7 +154,8 @@ internal sealed partial class EnglishParser
             return [new Operand(read.Value, position, position + 1, false, DateOrder.Unknown, null)];
         }
 
-        if (JoinedUnit().Match(text) is { Success: true } joined)
+        // 1e3 is a number, not 1 and the unit e3.
+        if (!ValueReader.IsNumber(text) && JoinedUnit().Match(text) is { Success: true } joined)
         {
             var value = new QuantityValue(null, joined.Groups[1].Value, null, joined.Groups[2].Value);
             return [new Operand(value, position, position + 1, false, DateOrder.Unknown, null)];
@@ -193,13 +194,25 @@ internal sealed partial class EnglishParser
 
         if (UnitAt(next) is { } unit)
         {
-            return [new Operand(new QuantityValue(null, text, null, unit.Text), position, next + 1, !unit.Quoted, DateOrder.Unknown, null)];
+            if (unit.Quoted || Vocabulary.IsUnitWord(unit.Text))
+            {
+                return [new Operand(new QuantityValue(null, text, null, unit.Text), position, next + 1, !unit.Quoted, DateOrder.Unknown, null)];
+            }
+
+            // Not a known unit: the number has no unit, and the word must start the next clause (R49).
+            Fail(next, Specific, Error(
+                MessageCodes.UnknownWord,
+                $"\"{unit.Text}\" is not a known unit. If it is the unit, put it in quotes.",
+                next,
+                next + 1,
+                [Quote(next, next + 1)]));
         }
 
         return [new Operand(new QuantityValue(null, text, null, null), position, next, false, DateOrder.Unknown, null)];
     }
 
-    // A unit after a number: a quoted value, or a word that is not a number, a keyword, a clause start or a comparison.
+    // A word that can be a unit after a number: a quoted value, or a word that is not a number, a keyword, a clause
+    // start or a comparison. Unquoted, it is a unit only after a code system name or when Vocabulary.IsUnitWord says so.
     private Token? UnitAt(int position)
     {
         if (position >= _tokens.Count)
@@ -353,7 +366,8 @@ internal sealed partial class EnglishParser
             _ => (low, high),
         };
 
-    [GeneratedRegex(@"^([+-]?(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+))([A-Za-z%\[µ].*)\z", RegexOptions.CultureInvariant)]
+    // A number joined to its unit, such as 5.4mg or 1e3mg. The unit does not start like an exponent, so 1e3 is no match.
+    [GeneratedRegex(@"^([+-]?(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?)((?![eE][+-]?[0-9])[A-Za-z%\[µ].*)\z", RegexOptions.CultureInvariant)]
     private static partial Regex JoinedUnit();
 
     [GeneratedRegex(@"^[+-]?[0-9]{1,3}(,[0-9]{3})+(\.[0-9]+)?\z", RegexOptions.CultureInvariant)]

@@ -29,6 +29,53 @@ internal sealed class Vocabulary
 
     private static readonly FrozenSet<string> ClauseStarts = ClauseStartWords.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
 
+    // Common units of letters only, which an unquoted word after a number may be (R49). A unit with any other
+    // character, such as mg/dL or %, a quoted unit, a joined unit such as 5mg, and a unit after a code system name need
+    // not be here.
+    private static readonly string[] UnitWords =
+    [
+        // Mass.
+        "g", "mg", "mcg", "ug", "µg", "ng", "pg", "kg", "lb", "lbs", "oz", "st",
+        "gram", "grams", "milligram", "milligrams", "microgram", "micrograms", "nanogram", "nanograms",
+        "kilogram", "kilograms", "pound", "pounds", "ounce", "ounces", "stone",
+
+        // Volume.
+        "l", "ml", "dl", "cl", "ul", "µl", "fl",
+        "litre", "litres", "liter", "liters", "millilitre", "millilitres", "milliliter", "milliliters",
+        "decilitre", "decilitres", "deciliter", "deciliters", "microlitre", "microlitres", "microliter", "microliters",
+
+        // Amount.
+        "mol", "mmol", "umol", "µmol", "nmol", "pmol", "eq", "meq", "osm", "mosm",
+        "mole", "moles", "millimole", "millimoles", "micromole", "micromoles", "nanomole", "nanomoles",
+
+        // Length.
+        "m", "cm", "mm", "km", "um", "µm", "nm", "ft",
+        "metre", "metres", "meter", "meters", "centimetre", "centimetres", "centimeter", "centimeters",
+        "millimetre", "millimetres", "millimeter", "millimeters", "kilometre", "kilometres", "kilometer", "kilometers",
+        "inch", "inches", "foot", "feet",
+
+        // Pressure.
+        "mmhg", "kpa", "pa", "bar", "mbar", "atm",
+
+        // Temperature.
+        "cel", "degc", "degf", "k", "celsius", "centigrade", "fahrenheit", "kelvin",
+
+        // Rate and frequency.
+        "bpm", "rpm", "hz",
+
+        // Time.
+        "s", "sec", "secs", "second", "seconds", "min", "mins", "minute", "minutes", "h", "hr", "hrs", "hour", "hours",
+        "d", "day", "days", "wk", "wks", "week", "weeks", "mo", "mos", "month", "months", "y", "yr", "yrs", "year", "years",
+
+        // Energy.
+        "cal", "kcal", "j", "kj", "calorie", "calories", "kilocalorie", "kilocalories", "joule", "joules",
+
+        // Others.
+        "percent", "pct", "iu", "kiu", "miu", "u", "ku", "mu", "unit", "units", "kat", "katal",
+    ];
+
+    private static readonly FrozenSet<string> Units = UnitWords.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
+
     public Vocabulary(FhirDefinitions definitions, TranslatorOptions options)
     {
         Definitions = definitions;
@@ -60,6 +107,12 @@ internal sealed class Vocabulary
 
     /// <summary>True for a word that starts a clause or a comparison, in any case, so it is not a unit.</summary>
     public static bool IsClauseStart(string word) => ClauseStarts.Contains(word);
+
+    /// <summary>
+    /// True for an unquoted word after a number that is a unit by itself (R49): a word with a character that is not a
+    /// letter, such as mg/dL or %, or a common unit such as mg, mmHg or years, in any case.
+    /// </summary>
+    public static bool IsUnitWord(string word) => word.Length > 0 && (!word.All(char.IsLetter) || Units.Contains(word));
 }
 
 /// <summary>

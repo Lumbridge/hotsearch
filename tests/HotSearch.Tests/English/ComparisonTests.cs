@@ -705,6 +705,73 @@ public class ComparisonTests
         Assert.Contains("and", message.Text, StringComparison.Ordinal);
     }
 
+    // Fix round 1: a number with an exponent is a number, not a number and a unit.
+    [Theory]
+    [InlineData("observations with value over 1e3", "Observation?value-quantity=gt1e3")]
+    [InlineData("observations with value over 1e-3", "Observation?value-quantity=gt1e-3")]
+    [InlineData("observations with value over 1E+3", "Observation?value-quantity=gt1E%2B3")]
+    [InlineData("observations with value under 2E5 mg", "Observation?value-quantity=lt2E5||mg")]
+    [InlineData("observations with value over 1e3mg", "Observation?value-quantity=gt1e3||mg")]
+    [InlineData("observations with value 1e3", "Observation?value-quantity=1e3")]
+    [InlineData("observations with value-quantity over 1e-3", "Observation?value-quantity=gt1e-3")]
+    [InlineData("risk assessments with probability over 1e-3", "RiskAssessment?probability=gt1e-3")]
+    public void A_number_with_an_exponent_is_one_number(string text, string query) => Assert.Equal(query, Query(text));
+
+    // R49: what counts as a unit.
+    [Theory]
+    [InlineData("observations with value over 5 mg", "Observation?value-quantity=gt5||mg")]
+    [InlineData("observations with value over 5 MG", "Observation?value-quantity=gt5||MG")]
+    [InlineData("observations with value over 120 mmHg", "Observation?value-quantity=gt120||mmHg")]
+    [InlineData("observations with value over 5 mg/dL", "Observation?value-quantity=gt5||mg/dL")]
+    [InlineData("observations with value over 5 %", "Observation?value-quantity=gt5||%25")]
+    [InlineData("observations with value over 70 kg", "Observation?value-quantity=gt70||kg")]
+    [InlineData("observations with value over 5 years", "Observation?value-quantity=gt5||years")]
+    [InlineData("observations with value over 5 milligrams", "Observation?value-quantity=gt5||milligrams")]
+    [InlineData("observations with value over 5 IU", "Observation?value-quantity=gt5||IU")]
+    [InlineData("observations with value over 60 bpm", "Observation?value-quantity=gt60||bpm")]
+    [InlineData("observations with value over 37 Cel", "Observation?value-quantity=gt37||Cel")]
+    [InlineData("observations with value over 5 10*9/L", "Observation?value-quantity=gt5||10*9/L")]
+    [InlineData("observations with value over 5 \"tablets\"", "Observation?value-quantity=gt5||tablets")]
+    [InlineData("observations with value over 5mg", "Observation?value-quantity=gt5||mg")]
+    [InlineData("observations with value over 5 UCUM tablets", "Observation?value-quantity=gt5|http://unitsofmeasure.org|tablets")]
+    [InlineData("observations with value 5 kg", "Observation?value-quantity=5||kg")]
+    [InlineData("observations with value-quantity between 4 and 6 mmol/L", "Observation?value-quantity=ge4||mmol/L&value-quantity=le6||mmol/L")]
+    public void A_unit_is_a_known_unit_a_word_with_a_symbol_a_quoted_or_joined_unit_or_one_after_a_system(string text, string query) =>
+        Assert.Equal(query, Query(text));
+
+    [Fact]
+    public void A_known_unit_is_shared_with_a_repeat()
+    {
+        const string text = "observations with value over 5 kg and under 10";
+        var result = Success(text);
+        Assert.Equal("Observation?value-quantity=gt5||kg&value-quantity=lt10||kg", result.Query!.Readable);
+        Assert.Equal("unit-shared", Assert.Single(result.Messages).Code);
+    }
+
+    [Theory]
+    [InlineData("observations with value over 5 recorded after 2020", "recorded")]
+    [InlineData("observations with value over 140 systolic", "systolic")]
+    [InlineData("observations with value over 5 only", "only")]
+    [InlineData("observations with value 5 tablets", "tablets")]
+    [InlineData("observations with value-quantity over 5 tablets", "tablets")]
+    [InlineData("observations with value between 4 and 6 tablets", "tablets")]
+    [InlineData("observations with value over 5 kg and under 10 tablets", "tablets")]
+    public void A_word_that_is_not_a_known_unit_is_an_error(string text, string word)
+    {
+        var message = FailedWith(text, "unknown-word");
+        Assert.Equal(word, At(text, message));
+        Assert.Contains("unit", message.Text, StringComparison.Ordinal);
+        Assert.Equal([$"\"{word}\""], message.Suggestions);
+    }
+
+    [Fact]
+    public void A_word_after_a_number_parameter_is_not_called_a_unit()
+    {
+        var result = Translate("risk assessments with probability over 0.5 recorded");
+        Assert.Equal(Outcome.Failed, result.Outcome);
+        Assert.DoesNotContain(result.Messages, m => m.Text.Contains("unit", StringComparison.Ordinal));
+    }
+
     // R31: quantities.
     [Theory]
     [InlineData("observations with value over 5.4mg", "Observation?value-quantity=gt5.4||mg")]

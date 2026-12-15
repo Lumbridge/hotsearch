@@ -494,6 +494,48 @@ public class SimpleRequestTests
     public void Longer_names_and_quoted_values_still_work(string text, string query) =>
         Assert.Equal(query, Success(text).Query!.Readable);
 
+    // R50: a clause word is not an id.
+    [Theory]
+    [InlineData("observations for patients born after 1980", "born")]
+    [InlineData("encounters for patients born after 1980", "born")]
+    [InlineData("observations for patient born after 1980", "born")]
+    [InlineData("observations for patient aged over 60", "aged")]
+    [InlineData("observations for patients named Smith", "named")]
+    [InlineData("observations for patient today", "today")]
+    [InlineData("observations for patient older than 60", "older")]
+    [InlineData("observations with subject born after 1980", "born")]
+    [InlineData("observations with patient Born after 1980", "Born")]
+    [InlineData("patients with general practitioner named Smith", "named")]
+    [InlineData("patients with NHS number born after 1980", "born")]
+    [InlineData("patients with identifier born after 1980", "born")]
+    public void A_clause_word_is_not_an_id(string text, string at)
+    {
+        var message = FailedWith(text, "missing-value");
+        Assert.Equal(at, At(text, message));
+        Assert.Equal([$"\"{at}\""], message.Suggestions);
+    }
+
+    [Theory]
+    [InlineData("observations for patient \"born\"", "Observation?patient=born")]
+    [InlineData("observations with subject \"today\"", "Observation?subject=today")]
+    [InlineData("patients named Born", "Patient?name=Born")]
+    [InlineData("patients named \"born\"", "Patient?name=born")]
+    [InlineData("patients with NHS number \"born\"", "Patient?identifier=https://fhir.nhs.uk/Id/nhs-number|born")]
+    [InlineData("observations for patient 23 today", "Observation?patient=23&date=2026-12-15")]
+    public void A_clause_word_in_quotes_or_as_a_name_still_works(string text, string query)
+    {
+        var translator = new SearchTranslator(FhirVersion.R4, new TranslatorOptions { Clock = FixedClock.Default });
+        Assert.Equal(query, Success(text, translator).Query!.Readable);
+    }
+
+    [Theory]
+    [InlineData("observations for patient 23 born after 1980")]
+    [InlineData("observations for patient 23 aged over 60")]
+    [InlineData("encounters for patient 23 born after 1980")]
+    [InlineData("observations for patient 23 older than 60")]
+    public void A_clause_after_an_id_is_not_read_into_the_id(string text) =>
+        Assert.Equal(Outcome.Failed, Translate(text).Outcome);
+
     [Theory]
     [InlineData("patients with GP Smith", "Smith")]
     [InlineData("observations with subject Smith", "Smith")]

@@ -97,7 +97,7 @@ internal sealed partial class EnglishParser
 
     private List<ValueParse> ReferenceValues(ParameterDefinition parameter, int position)
     {
-        if (ValueToken(position) is not { } token)
+        if (IdToken(position) is not { } token)
         {
             return [];
         }
@@ -120,9 +120,15 @@ internal sealed partial class EnglishParser
     {
         if (identifierSystem is not null)
         {
-            return ValueToken(position) is { } token
+            return IdToken(position) is { } token
                 ? [ValueParse.One(new TokenValue(identifierSystem, token.Text), position, token)]
                 : [];
+        }
+
+        // An identifier is an id too: "with identifier born after 1980" is not identifier=born (R50).
+        if (parameter.Code == "identifier" && IdToken(position) is null)
+        {
+            return [];
         }
 
         var systems = _vocabulary.CodeSystems.Match(_tokens, position).ToList();
@@ -321,6 +327,28 @@ internal sealed partial class EnglishParser
     /// The token at the position when it can be a value: quoted and not empty, or a plain word. Else records why not
     /// and returns null.
     /// </summary>
+    /// <summary>
+    /// The token of a reference id at the position, as <see cref="ValueToken"/>, except that an unquoted word that
+    /// starts a clause, such as <c>born</c> or <c>named</c>, is not an id (R50).
+    /// </summary>
+    private Token? IdToken(int position)
+    {
+        var token = _tokens[position];
+        // A comparison word, such as "over", has its own message (R24).
+        if (token.Quoted || !Vocabulary.IsClauseStart(token.Text) || ComparisonPhraseEnd(position) is not null)
+        {
+            return ValueToken(position);
+        }
+
+        Fail(position, Specific, Error(
+            MessageCodes.MissingValue,
+            $"\"{token.Text}\" starts a clause, so it is not read as an id. To use it as an id, put it in quotes.",
+            position,
+            position + 1,
+            [Quote(position, position + 1)]));
+        return null;
+    }
+
     private Token? ValueToken(int position)
     {
         var token = _tokens[position];
