@@ -86,6 +86,8 @@ internal sealed partial class EnglishParser
         ("greater than", new CompareWord(Prefix.Gt, CompareKind.Prefix, WordUse.Amount, true)),
         (">", new CompareWord(Prefix.Gt, CompareKind.Prefix, WordUse.Amount, true)),
         ("under", new CompareWord(Prefix.Lt, CompareKind.Prefix, WordUse.Amount, true)),
+        ("below", new CompareWord(Prefix.Lt, CompareKind.Prefix, WordUse.Amount, true)),
+        ("above", new CompareWord(Prefix.Gt, CompareKind.Prefix, WordUse.Amount, true)),
         ("less than", new CompareWord(Prefix.Lt, CompareKind.Prefix, WordUse.Amount, true)),
         ("<", new CompareWord(Prefix.Lt, CompareKind.Prefix, WordUse.Amount, true)),
         ("at least", new CompareWord(Prefix.Ge, CompareKind.Prefix, WordUse.Amount, true)),
@@ -147,17 +149,27 @@ internal sealed partial class EnglishParser
             return [];
         }
 
-        if (position + 1 == _tokens.Count)
+        // "born not on 1980-01-02" and "born neither in 1980 nor in 1990" (R40).
+        var neither = IsWord(position + 1, "neither");
+        var negated = neither || IsWord(position + 1, "not");
+        var start = negated ? position + 2 : position + 1;
+        if (start == _tokens.Count)
         {
-            Fail(position + 1, Specific, Error(MessageCodes.MissingValue, "Give a date after born, such as \"born after 1980\".", position, position + 1));
+            Fail(start, Specific, Error(MessageCodes.MissingValue, "Give a date after born, such as \"born after 1980\".", position, start));
             return [];
         }
 
-        return
-        [
-            .. ComparisonValues(draft, parameter, position + 1, new ReadMode())
-                .Select(v => (Criterion(draft, parameter.Code, v, position, position, position + 1), v.Next)),
-        ];
+        var results = new List<(Draft Draft, int Next)>();
+        foreach (var value in ComparisonValues(draft, parameter, start, new ReadMode()))
+        {
+            if ((negated ? Negate(value, parameter, position + 1) : value) is { } read)
+            {
+                var item = read with { Head = start, Needs = neither ? ListNeeds.Nor : ListNeeds.None };
+                results.Add((Criterion(draft, parameter.Code, item, position, position, position + 1), read.Next));
+            }
+        }
+
+        return results;
     }
 
     private ParameterDefinition? BirthDate(Draft draft, int position)
@@ -192,7 +204,17 @@ internal sealed partial class EnglishParser
 
         var results = new List<(Draft Draft, int Next)>();
         var (repeat, date) = (true, true);
-        if (draft.LastComparison is { } last)
+        if (draft.LastComparison is { AfterOrList: true } after)
+        {
+            // "after 2000 or before 1950 and after 1940": "and" or "or" can come first. A date word after a list
+            // of amounts can still be the type's date.
+            Fail(position, Decisive, Error(MessageCodes.AndOrUnclear, AndOrText, position, position + 1));
+            if (after.Parameter.Type == ParameterType.Date || after.IsAge || !(day || unclear || ReadingsAfterAmount(words).Date))
+            {
+                return results;
+            }
+        }
+        else if (draft.LastComparison is { } last)
         {
             // After an age, a comparison that is not an age repeats the birth date as a date: "aged over 18 and in
             // the last 2 years".
@@ -259,7 +281,7 @@ internal sealed partial class EnglishParser
         foreach (var parameter in dates)
         {
             results.AddRange(ComparisonValues(draft, parameter, position, mode)
-                .Select(v => (Criterion(draft, parameter.Code, v, position, -1, -1), v.Next)));
+                .Select(v => (Criterion(draft, parameter.Code, v with { Head = position }, position, -1, -1), v.Next)));
         }
 
         return results;
@@ -336,7 +358,10 @@ internal sealed partial class EnglishParser
             draft = GiveUnit(draft, last, given);
         }
 
-        var result = Criterion(draft, last.Parameter.Code, value with { IsAge = last.IsAge, Notes = [.. value.Notes, .. notes] }, position, -1, -1);
+        var result = Criterion(draft, last.Parameter.Code, value with { IsAge = last.IsAge, Notes = [.. value.Notes, .. notes], Head = position }, position, -1, -1);
+
+        // "and before 1990" after "after 1980": "or" after it is unclear.
+        result = result with { List = result.List is null ? null : result.List with { Repeated = true } };
 
         // A repeat with no unit after numbers with no unit joins their run.
         if (result.LastComparison is { Unitless.Count: > 0 } now && last.Unitless.Count > 0)

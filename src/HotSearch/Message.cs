@@ -215,4 +215,34 @@ public static class MessageCodes
 
     /// <summary>Warning: a part of the request that the server's documentation says it does not support.</summary>
     public const string ServerUnsupported = "server-unsupported";
+
+    /// <summary>
+    /// Note: <c>not</c> on a token, such as <c>gender:not=male</c>, also finds resources with no value. The suggestion
+    /// adds <c>with any</c> and the name.
+    /// </summary>
+    public const string NotIncludesMissing = "not-includes-missing";
+
+    /// <summary>
+    /// Error: <c>or</c> between different parameters, between different modifiers of one, or with a range, which only
+    /// <c>_filter</c> can say.
+    /// </summary>
+    public const string OrNeedsFilter = "or-needs-filter";
+
+    /// <summary>
+    /// Error: <c>and</c> between values whose meaning is unclear, such as <c>language FR and NL</c>, or <c>and</c> and
+    /// <c>or</c> on one parameter where either could come first. The suggestions say it each way.
+    /// </summary>
+    public const string AndOrUnclear = "and-or-unclear";
+
+    /// <summary>Note: a code with no system took the code system named before it in a list, as in <c>LOINC 1234-5 or 5678-9</c>.</summary>
+    public const string SystemShared = "system-shared";
+
+    /// <summary>Note: an id with no type took the type named before it in a list, as in <c>subject Group/5 or 6</c>.</summary>
+    public const string TypeShared = "type-shared";
+
+    /// <summary>
+    /// Warning: criteria of a parameter that does not repeat which together can never match, such as
+    /// <c>gender=male&amp;gender=female</c> or <c>birthdate=lt1980&amp;birthdate=gt1990</c>.
+    /// </summary>
+    public const string NeverMatches = "never-matches";
 }

@@ -21,9 +21,9 @@ internal sealed class Vocabulary
     // clause family adds the words that start its clauses here.
     private static readonly string[] ClauseStartWords =
     [
-        "with", "having", "who", "that", "whose", "named", "for", "born", "aged",
+        "with", "without", "having", "who", "that", "whose", "named", "for", "born", "aged", "nor",
         "after", "before", "since", "from", "to", "up", "until", "on", "in", "about", "around", "approximately",
-        "starting", "ending", "between", "over", "under", "at", "more", "greater", "less", "last", "this", "past", "next",
+        "starting", "ending", "between", "over", "under", "below", "above", "at", "more", "greater", "less", "last", "this", "past", "next",
         "older", "younger", "today", "yesterday", "tomorrow", ">", ">=", "<", "<=",
     ];
 

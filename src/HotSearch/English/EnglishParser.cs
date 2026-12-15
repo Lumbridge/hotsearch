@@ -40,6 +40,10 @@ internal sealed partial class EnglishParser
     // A message that says what is wrong, such as a misspelt name.
     private const int Specific = 1;
 
+    // A message about how clauses or values are joined, such as "or" between different parameters, which is the
+    // reason the text cannot be read even where another message is also true.
+    private const int Decisive = 2;
+
     private readonly Vocabulary _vocabulary;
     private readonly string _text;
     private readonly IReadOnlyList<Token> _tokens;
@@ -63,7 +67,7 @@ internal sealed partial class EnglishParser
 
         // The clause families. A later task adds its parser here. Comparisons come first, so that at a tie their
         // message about a comparison word wins over "not a parameter".
-        _clauses = [ComparisonClause, SimpleClause, LinkClause];
+        _clauses = [ComparisonClause, SimpleClause, MissingClause, LinkClause];
     }
 
     /// <summary>Reads one clause at a position, with every reading.</summary>
@@ -93,12 +97,32 @@ internal sealed partial class EnglishParser
             var (draft, position, first) = pending.Pop();
             if (position == _tokens.Count)
             {
-                yield return draft;
+                if (Complete(draft) is { } complete)
+                {
+                    yield return complete;
+                }
+
                 continue;
             }
 
             results.Clear();
-            Clauses(draft, position, false, results);
+
+            // A list goes on with "or", "nor", a comma or "and not"; any other clause closes it first. After "or" or
+            // "nor" only the list can go on.
+            var listGoesOn = false;
+            if (!first && draft.List is not null)
+            {
+                listGoesOn = ListClause(draft, position, results);
+            }
+
+            var closed = first || listGoesOn ? draft : Close(draft, position);
+            if (closed is null || listGoesOn)
+            {
+                PushAll(pending, results);
+                continue;
+            }
+
+            Clauses(closed, position, false, results);
             if (!first && Connector(position) is { } next)
             {
                 if (next == _tokens.Count)
@@ -107,14 +131,19 @@ internal sealed partial class EnglishParser
                 }
                 else
                 {
-                    Clauses(draft with { OpenValue = -1 }, next, true, results);
+                    Clauses(closed with { OpenValue = -1 }, next, true, results);
                 }
             }
 
-            for (var i = results.Count - 1; i >= 0; i--)
-            {
-                pending.Push((results[i].Draft, results[i].Next, false));
-            }
+            PushAll(pending, results);
+        }
+    }
+
+    private static void PushAll(Stack<(Draft Draft, int Position, bool First)> pending, List<(Draft Draft, int Next)> results)
+    {
+        for (var i = results.Count - 1; i >= 0; i--)
+        {
+            pending.Push((results[i].Draft, results[i].Next, false));
         }
     }
 
@@ -147,10 +176,20 @@ internal sealed partial class EnglishParser
                     throw new InvalidOperationException("A clause parser must read at least one token.");
                 }
 
-                // Only a comparison clause keeps a comparison to repeat; any other clause clears it.
-                results.Add(result.Draft.LastComparison is not null && ReferenceEquals(result.Draft.LastComparison, draft.LastComparison)
-                    ? (result.Draft with { LastComparison = null }, result.Next)
-                    : result);
+                // Only a comparison clause keeps a comparison to repeat, and only a clause with values starts a list;
+                // any other clause clears them.
+                var read = result.Draft;
+                if (read.LastComparison is not null && ReferenceEquals(read.LastComparison, draft.LastComparison))
+                {
+                    read = read with { LastComparison = null };
+                }
+
+                if (read.List is not null && ReferenceEquals(read.List, draft.List))
+                {
+                    read = read with { List = null };
+                }
+
+                results.Add((read, result.Next));
             }
         }
     }

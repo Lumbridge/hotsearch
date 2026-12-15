@@ -58,7 +58,8 @@ internal sealed partial class EnglishParser
                     [$"{plural} named {Original(idStart, next)}"]));
             }
 
-            yield return (Criterion(result, parameter.Code, ValueParse.One(reference, idStart, token), position, nounStart, idStart), next);
+            var reader = new ItemReader(parameter, null, false) { LinkType = type };
+            yield return (Criterion(result, parameter.Code, ValueParse.One(reference, idStart, token), position, nounStart, idStart, reader), next);
         }
     }
 

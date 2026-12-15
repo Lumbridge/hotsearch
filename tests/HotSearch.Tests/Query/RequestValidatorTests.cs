@@ -417,4 +417,73 @@ public class RequestValidatorTests
         Assert.Equal(sources.Select(s => (s.Message.Code, s.Message.Text)), Validate(request).Select(m => (m.Code, m.Text)));
         Assert.All(Validate(request), m => Assert.Equal((0, 0), (m.Start, m.Length)));
     }
+    // R45: conditions that can never match.
+    [Theory]
+    [InlineData("Patient?gender=male&gender=female")]
+    [InlineData("Patient?gender=male,female&gender=other")]
+    [InlineData("Patient?active=true&active=false")]
+    [InlineData("Patient?_id=1&_id=2")]
+    [InlineData("Patient?organization=Organization/1&organization=Organization/2")]
+    [InlineData("Observation?subject=1&subject=2")]
+    [InlineData("ValueSet?name:exact=A&name:exact=B")]
+    [InlineData("Patient?birthdate=lt1980&birthdate=gt1990")]
+    [InlineData("Patient?birthdate=le1961-12-15&birthdate=gt2007-12-15")]
+    [InlineData("Patient?birthdate=1980&birthdate=1990")]
+    [InlineData("Patient?birthdate=1980&birthdate=gt1985")]
+    [InlineData("Patient?death-date=lt1980-01-01&death-date=gt1990-01-01")]
+    [InlineData("Observation?value-quantity=gt10&value-quantity=lt5")]
+    [InlineData("Observation?value-quantity=gt10||mg&value-quantity=lt5||mg")]
+    [InlineData("Observation?value-quantity=ge10&value-quantity=le5")]
+    [InlineData("Encounter?length=gt10|http://unitsofmeasure.org|min&length=lt5|http://unitsofmeasure.org|min")]
+    public void A_condition_that_can_never_match_warns(string query)
+    {
+        var message = One(ReadMessages(query), "never-matches");
+        Assert.Equal(Severity.Warning, message.Severity);
+        Assert.DoesNotContain(ReadMessages(query), m => m.Severity == Severity.Error);
+    }
+
+    [Theory]
+    [InlineData("Patient?gender=male&gender=male")]
+    [InlineData("Patient?gender=male,female&gender=female")]
+    [InlineData("Patient?gender:not=male&gender=female")]
+    [InlineData("Patient?gender:not=male&gender:not=female")]
+    [InlineData("Patient?gender=male&gender:missing=false")]
+    [InlineData("Patient?language=fr&language=nl")]
+    [InlineData("Observation?code=a&code=b")]
+    [InlineData("Observation?code=http://loinc.org|1&code=http://snomed.info/sct|1")]
+    [InlineData("Observation?code=http://loinc.org|&code=1")]
+    [InlineData("Observation?subject=Patient/1&subject=2")]
+    [InlineData("Observation?subject=Patient/1&subject=Group/1")]
+    [InlineData("Observation?subject:Patient.gender=male&subject:Patient.gender=female")]
+    [InlineData("Patient?_has:Observation:patient:status=final&_has:Observation:patient:status=amended")]
+    [InlineData("ValueSet?name=A&name=B")]
+    [InlineData("ValueSet?name:exact=A&name=B")]
+    [InlineData("Patient?family:exact=A&family:exact=B")]
+    [InlineData("Patient?birthdate=ge1980&birthdate=le1980")]
+    [InlineData("Patient?birthdate=gt1980&birthdate=lt1990")]
+    [InlineData("Patient?birthdate=gt1980-06-10&birthdate=lt1980-06-15")]
+    [InlineData("Patient?birthdate=lt1980-06-01&birthdate=gt1980-06-01")]
+    [InlineData("Patient?birthdate=1980&birthdate=1980-06")]
+    [InlineData("Patient?birthdate=ge2010-01-01&birthdate=le2011-12-31")]
+    [InlineData("Patient?birthdate=gt1980,lt1950&birthdate=gt1990")]
+    [InlineData("Patient?birthdate=ne1980&birthdate=1980")]
+    [InlineData("Patient?birthdate=sa1990&birthdate=eb1980")]
+    [InlineData("Observation?date=lt1980&date=gt1990")]
+    [InlineData("Observation?value-quantity=gt10||mg&value-quantity=lt5||g")]
+    [InlineData("Observation?value-quantity=gt10||mg&value-quantity=lt5")]
+    [InlineData("Observation?value-quantity=gt5&value-quantity=lt10")]
+    [InlineData("Observation?value-quantity=ge5&value-quantity=le5")]
+    [InlineData("Observation?component-value-quantity=gt10&component-value-quantity=lt5")]
+    [InlineData("RiskAssessment?probability=gt0.8&probability=lt0.2")]
+    public void A_condition_that_can_match_does_not_warn(string query) =>
+        Assert.DoesNotContain(ReadMessages(query), m => m.Code == "never-matches");
+
+    [Fact]
+    public void Never_matches_is_about_the_second_criterion()
+    {
+        var request = Request(new TypeScope("Patient"), [P("gender", new TokenValue(null, "male")), P("gender", new TokenValue(null, "female"))]);
+        var (message, source) = Assert.Single(RequestValidator.ValidateWithSources(request, R4));
+        Assert.Equal("never-matches", message.Code);
+        Assert.Equal(new MessageSource(1, MessagePart.Whole), source);
+    }
 }

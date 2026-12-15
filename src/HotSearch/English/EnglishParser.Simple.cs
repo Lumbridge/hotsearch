@@ -77,20 +77,7 @@ internal sealed partial class EnglishParser
         {
             // A longer name at the same position, such as "family name" against "family".
             var longer = names.Where(n => n.Next > nameEnd).Select(n => n.Next).ToList();
-            var valueStart = nameEnd;
-            if (isForm != IsForm.None && IsWords.Match(_tokens, nameEnd).Any())
-            {
-                valueStart++;
-            }
-            else if (isForm == IsForm.Required)
-            {
-                Fail(nameEnd, General, nameEnd < _tokens.Count
-                    ? Error(MessageCodes.UnknownWord, $"Write \"is\" after {Original(position, nameEnd)}.", nameEnd, nameEnd + 1)
-                    : Error(MessageCodes.Incomplete, $"Write \"is\" and a value after {Original(position, nameEnd)}.", nameEnd - 1, nameEnd));
-                continue;
-            }
-
-            foreach (var value in Values(draft, parameter, valueStart, system))
+            foreach (var value in ModifiedValues(draft, parameter, position, nameEnd, system, isForm))
             {
                 // The value words finish the longer name: "family name" is not family=name.
                 if (value.From == nameEnd && longer.Any(end => end <= value.To))
@@ -101,13 +88,15 @@ internal sealed partial class EnglishParser
                 var result = draft;
                 if (value.Warning == ValueWarning.WordAsCode)
                 {
+                    // The suggestion searches the text: "code text headache". It is given only for a plain code.
+                    var plain = value.Modifier is null && !value.Negated;
                     result = result.Add(Message(
                         Severity.Warning,
                         MessageCodes.WordUsedAsCode,
                         $"\"{_tokens[value.From].Text}\" is used as a code of {parameter.Code}. A code is not a word: give the code, such as LOINC 1234-5, or search the text of the code.",
                         position,
                         value.To,
-                        [Original(position, nameEnd) + " text" + _text[_tokens[nameEnd - 1].End.._tokens[value.To - 1].End]]));
+                        plain ? [Original(position, nameEnd) + " text" + _text[_tokens[nameEnd - 1].End.._tokens[value.To - 1].End]] : []));
                 }
                 else if (value.Warning == ValueWarning.WordAsId)
                 {
@@ -119,7 +108,8 @@ internal sealed partial class EnglishParser
                         value.To));
                 }
 
-                yield return (Criterion(result, parameter.Code, value, clauseStart, position, nameEnd), value.Next);
+                var reader = new ItemReader(parameter, value.Negated ? null : value.Modifier, value.Negated) { IdentifierSystem = system };
+                yield return (Criterion(result, parameter.Code, value, clauseStart, position, nameEnd, reader), value.Next);
             }
         }
     }
@@ -134,7 +124,7 @@ internal sealed partial class EnglishParser
             yield break;
         }
 
-        foreach (var value in Values(draft, parameter, position + 1, null))
+        foreach (var value in ModifiedValues(draft, parameter, position, position + 1, null, IsForm.None))
         {
             yield return (Criterion(draft, parameter.Code, value, position, -1, -1), value.Next);
         }
@@ -185,11 +175,13 @@ internal sealed partial class EnglishParser
     /// <param name="clauseStart">The first token of the clause.</param>
     /// <param name="nameFrom">The first token of the parameter name, or -1 when the clause names no parameter.</param>
     /// <param name="nameTo">The token after the name.</param>
-    private Draft Criterion(Draft draft, string code, ValueParse value, int clauseStart, int nameFrom, int nameTo)
+    /// <param name="reader">How more values of a list are read, or null to read them as this one.</param>
+    private Draft Criterion(Draft draft, string code, ValueParse value, int clauseStart, int nameFrom, int nameTo, ItemReader? reader = null)
     {
+        var named = code;
         code = value.Code ?? code;
         var start = _tokens[clauseStart].Start;
-        var parsed = new ParsedCriterion(new ParameterCriterion([], code, null, [value.Value]), start, _tokens[value.Next - 1].End - start, draft.Noun)
+        var parsed = new ParsedCriterion(new ParameterCriterion([], code, value.Modifier, [value.Value]), start, _tokens[value.Next - 1].End - start, draft.Noun)
         {
             ValueStart = _tokens[value.From].Start,
             ValueLength = _tokens[value.To - 1].End - _tokens[value.From].Start,
@@ -202,7 +194,7 @@ internal sealed partial class EnglishParser
         var result = draft.Add(parsed);
         if (value.Second is { } second)
         {
-            result = result.Add(parsed with { Criterion = new ParameterCriterion([], code, null, [second]) });
+            result = result.Add(parsed with { Criterion = new ParameterCriterion([], code, value.Modifier, [second]) });
         }
 
         Message? openNote = null;
@@ -228,6 +220,7 @@ internal sealed partial class EnglishParser
             OpenValue = value.Open ? value.Next - 1 : -1,
             DateOrder = value.Order == DateOrder.Unknown ? draft.DateOrder : value.Order,
             LastComparison = compared,
+            List = NewList(draft, named, code, value, clauseStart, nameFrom, nameTo, reader),
         };
     }
 

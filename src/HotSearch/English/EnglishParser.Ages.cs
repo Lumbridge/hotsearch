@@ -18,7 +18,7 @@ internal sealed partial class EnglishParser
         return
         [
             .. AgeValues(position + 1, false)
-                .Select(v => (Criterion(draft, parameter.Code, v, position, position, position + 1), v.Next)),
+                .Select(v => (Criterion(draft, parameter.Code, v with { Head = position + 1 }, position, position, position + 1), v.Next)),
         ];
     }
 
@@ -30,7 +30,7 @@ internal sealed partial class EnglishParser
             return [];
         }
 
-        return [.. AgeValues(position, true).Select(v => (Criterion(draft, parameter.Code, v, position, -1, -1), v.Next))];
+        return [.. AgeValues(position, true).Select(v => (Criterion(draft, parameter.Code, v with { Head = position }, position, -1, -1), v.Next))];
     }
 
     /// <summary>

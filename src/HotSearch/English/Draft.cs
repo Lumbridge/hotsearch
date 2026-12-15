@@ -35,7 +35,15 @@ internal sealed record ParsedCriterion(Criterion Criterion, int Start, int Lengt
 /// unit gives its unit to. Their criteria are the newest criteria of the draft.
 /// </param>
 internal sealed record LastComparison(
-    ParameterDefinition Parameter, bool IsAge, Message? OpenNote, QuantityValue? Unit, IReadOnlyList<UnitlessValue> Unitless);
+    ParameterDefinition Parameter, bool IsAge, Message? OpenNote, QuantityValue? Unit, IReadOnlyList<UnitlessValue> Unitless)
+{
+    /// <summary>
+    /// True when the comparison ended a list of several values joined with <c>or</c>. A comparison with no name after
+    /// it, as in <c>after 2000 or before 1950 and after 1940</c>, is then unclear: either <c>and</c> or <c>or</c> can
+    /// come first.
+    /// </summary>
+    public bool AfterOrList { get; init; }
+}
 
 /// <summary>A value of a comparison that is a number with no unit.</summary>
 /// <param name="From">The first token of the value.</param>
@@ -50,6 +58,12 @@ internal sealed class Chain<T>(T head, Chain<T>? tail)
     public T Head { get; } = head;
 
     public Chain<T>? Tail { get; } = tail;
+
+    /// <summary>The number of items.</summary>
+    public int Count { get; } = 1 + (tail?.Count ?? 0);
+
+    /// <summary>The number of items of a chain that can be null.</summary>
+    public static int CountOf(Chain<T>? chain) => chain?.Count ?? 0;
 
     /// <summary>The items, oldest first.</summary>
     public static List<T> InOrder(Chain<T>? chain)
@@ -104,6 +118,24 @@ internal sealed record Draft(
     /// </summary>
     public LastComparison? LastComparison { get; init; }
 
+    /// <summary>
+    /// The values of the clause just read, which <c>or</c>, a comma, <c>nor</c> or <c>and not</c> can add to, or null.
+    /// The parser core closes it before another clause, and clears it after any clause that did not start a list.
+    /// </summary>
+    public ListState? List { get; init; }
+
+    /// <summary>
+    /// Each <c>or</c> that joins clauses that one parameter cannot hold, newest first. Only <c>_filter</c> can say them,
+    /// so a parse with one fails with <c>or-needs-filter</c> for now.
+    /// </summary>
+    public Chain<OrJoin>? OrJoins { get; init; }
+
+    /// <summary>
+    /// The notes that <c>not</c> also finds resources with no value, with the parameter of each, newest first. A note
+    /// is taken out at the end when the request also says <c>with any</c> for that parameter.
+    /// </summary>
+    public Chain<NotNote>? NotNotes { get; init; }
+
     /// <summary>A draft for a search on one type.</summary>
     public static Draft ForType(string type) =>
         new(new TypeScope(type), [type], SubjectNoun, SubjectNoun + 1, null, null, new ResultOptions(), null, -1);
@@ -124,3 +156,112 @@ internal sealed record Draft(
     public SearchRequest ToRequest(FhirVersion version) =>
         new(version, Scope, [.. CriteriaInOrder().Select(c => c.Criterion)], [.. Chain<Include>.InOrder(Includes)], Options);
 }
+
+/// <summary>What a list still needs before it ends.</summary>
+internal enum ListNeeds
+{
+    /// <summary>Nothing.</summary>
+    None,
+
+    /// <summary><c>or</c> before the last value: after a comma, or after <c>either</c>.</summary>
+    Or,
+
+    /// <summary><c>nor</c> (or <c>or</c>) after <c>neither</c>.</summary>
+    Nor,
+}
+
+/// <summary>How one more value of a list is read: the same way as the first.</summary>
+/// <param name="Parameter">The parameter as named, such as the pseudo parameter of <c>value</c>.</param>
+/// <param name="Modifier">The modifier of every value, such as exact, or null.</param>
+/// <param name="Negated">
+/// True after <c>not</c> or <c>neither</c>: each value is its own criterion, with <c>:not</c> on a token and <c>ne</c>
+/// on a number, date or quantity.
+/// </param>
+internal sealed record ItemReader(ParameterDefinition Parameter, Modifier? Modifier, bool Negated)
+{
+    /// <summary>The identifier system that the name gave, such as for <c>NHS number</c>, or null.</summary>
+    public string? IdentifierSystem { get; init; }
+
+    /// <summary>The type that a link names, as in <c>for patient 23</c>, whose ids the values are; or null.</summary>
+    public string? LinkType { get; init; }
+
+    /// <summary>True for an age, such as <c>aged over 60</c>.</summary>
+    public bool IsAge { get; init; }
+}
+
+/// <summary>
+/// The values of the clause just read, as a list that <c>or</c> can add to. The list's criteria are the newest of the
+/// draft: one criterion with every value, or one for each value when <see cref="ItemReader.Negated"/>.
+/// </summary>
+/// <param name="Reader">How a value is read.</param>
+/// <param name="Code">The parameter code of the criteria.</param>
+/// <param name="ClauseStart">The first token of the clause.</param>
+/// <param name="HeadFrom">The first token of the words before the values: the name, or a word such as <c>named</c>.</param>
+/// <param name="HeadTo">The first token of the first value, after any <c>is</c> and modifier words.</param>
+/// <param name="NameFrom">The first token of the parameter name, or -1.</param>
+/// <param name="NameTo">The token after the name.</param>
+internal sealed record ListState(ItemReader Reader, string Code, int ClauseStart, int HeadFrom, int HeadTo, int NameFrom, int NameTo)
+{
+    /// <summary>The number of criteria of the draft before the list's.</summary>
+    public int Start { get; init; }
+
+    /// <summary>The number of the draft's newest criteria that are this list's.</summary>
+    public int Criteria { get; init; } = 1;
+
+    /// <summary>The number of values.</summary>
+    public int Values { get; init; } = 1;
+
+    /// <summary>The token after the last value.</summary>
+    public int End { get; init; }
+
+    /// <summary>What the list needs before it ends.</summary>
+    public ListNeeds Needs { get; init; }
+
+    /// <summary>False for a clause that takes no values, such as <c>without a gender</c>: only a clause can follow <c>or</c>.</summary>
+    public bool TakesValues { get; init; } = true;
+
+    /// <summary>True for a comparison with no name after <c>and</c>, as <c>before 1990</c> in <c>after 1980 and before 1990</c>.</summary>
+    public bool Repeated { get; init; }
+
+    /// <summary>True when a value is a range, such as <c>between 4 and 6</c>, which one value of a list cannot be.</summary>
+    public bool Range { get; init; }
+
+    /// <summary>The comparison words of the last value, such as <c>after</c>, or null.</summary>
+    public string? Compared { get; init; }
+
+    /// <summary>The code system that was named, which the codes after it with none share; or null.</summary>
+    public CodeSystemName? System { get; init; }
+
+    /// <summary>True once a code was given <c>without a system</c>.</summary>
+    public bool NoSystem { get; init; }
+
+    /// <summary>The resource type that was named, which the ids after it with none share; or null.</summary>
+    public string? Type { get; init; }
+
+    /// <summary>The last quantity with a unit, whose unit the numbers after it with none share; or null.</summary>
+    public QuantityValue? Unit { get; init; }
+
+    /// <summary>The first and next token of the numbers with no unit before any unit, or null.</summary>
+    public (int From, int To)? Unitless { get; init; }
+}
+
+/// <summary>A code system as the text named it.</summary>
+/// <param name="Url">The system URL.</param>
+/// <param name="Name">The name as written, such as LOINC.</param>
+internal sealed record CodeSystemName(string Url, string Name);
+
+/// <summary>An <c>or</c> between clauses that one parameter cannot hold, which only <c>_filter</c> can say.</summary>
+/// <param name="Left">The index, oldest first, of the first criterion of the clause before <c>or</c>.</param>
+/// <param name="Right">
+/// The index of the first criterion of the clause after <c>or</c>. The left side is the criteria from
+/// <paramref name="Left"/> up to this one; the right side runs to the next join, or to the end of the list after it.
+/// </param>
+/// <param name="Message">The error to give while <c>_filter</c> is not written.</param>
+internal sealed record OrJoin(int Left, int Right, Message Message);
+
+/// <summary>A note to give at the end that <c>not</c> also finds resources with no value.</summary>
+/// <param name="From">The first token of the clause.</param>
+/// <param name="To">The token after it.</param>
+/// <param name="Name">The parameter name as written, for the suggestion.</param>
+/// <param name="Code">The parameter, whose <c>:missing=false</c> takes the note away.</param>
+internal sealed record NotNote(int From, int To, string Name, string Code);

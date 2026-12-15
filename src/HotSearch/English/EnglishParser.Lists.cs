@@ -1,0 +1,713 @@
+using HotSearch.Definitions;
+
+namespace HotSearch.English;
+
+// Lists of values (R42 to R44): "male or female", "Smith, Jones or Brown", "neither male nor female", "not male and
+// not female", "or" and a clause of the same parameter, and the errors for "and" and a bare value, a comma with no
+// "or", and "or" between clauses that one parameter cannot hold. A list is the draft's open ListState; the core
+// closes it before any other clause.
+internal sealed partial class EnglishParser
+{
+    private const string AndOrText =
+        "It is not clear whether \"and\" or \"or\" comes first here. Give each condition its own name, or split the search.";
+
+    private enum Joiner
+    {
+        Or,
+        Nor,
+        Comma,
+    }
+
+    /// <summary>
+    /// At the position after a list: its next value after <c>or</c>, <c>nor</c> or a comma, or <c>and not</c> and a
+    /// value; and the error for <c>and</c> and a bare value (R44). True after <c>or</c> or <c>nor</c>, where no other
+    /// clause can start.
+    /// </summary>
+    private bool ListClause(Draft draft, int position, List<(Draft Draft, int Next)> results)
+    {
+        var token = _tokens[position];
+        if (token.Is("or") || token.Is("nor"))
+        {
+            Items(draft, position, position + 1, token.Is("or") ? Joiner.Or : Joiner.Nor, results);
+            return true;
+        }
+
+        if (token.Is(",") && (IsWord(position + 1, "or") || IsWord(position + 1, "nor")))
+        {
+            Items(draft, position + 1, position + 2, IsWord(position + 1, "or") ? Joiner.Or : Joiner.Nor, results);
+            return true;
+        }
+
+        if (token.Is(",") && !IsWord(position + 1, "and"))
+        {
+            Items(draft, position, position + 1, Joiner.Comma, results);
+            return false;
+        }
+
+        if (Connector(position) is { } next && next < _tokens.Count && (token.Is("and") || token.Is(",")))
+        {
+            if (IsWord(next, "not"))
+            {
+                AndNot(draft, next, results);
+            }
+            else
+            {
+                AndValue(draft, position, next);
+            }
+        }
+
+        return false;
+    }
+
+    // The next value of the list, after "or", "nor" or a comma.
+    private void Items(Draft draft, int joinerAt, int itemStart, Joiner joiner, List<(Draft Draft, int Next)> results)
+    {
+        var list = draft.List!;
+        if (itemStart == _tokens.Count)
+        {
+            Fail(itemStart, Specific, Error(MessageCodes.Incomplete, $"Give a value after \"{_tokens[joinerAt].Text}\".", joinerAt, itemStart));
+            return;
+        }
+
+        if (joiner == Joiner.Nor && !list.Reader.Negated)
+        {
+            Fail(itemStart, Specific, Error(
+                MessageCodes.UnknownWord, "\"nor\" follows \"neither\" or \"not\". Write \"or\".", joinerAt, joinerAt + 1, ["or"]));
+            return;
+        }
+
+        // "after 1980 and before 1990 or after 2000": "and" or "or" can come first.
+        if (list.Repeated)
+        {
+            Fail(itemStart, Decisive, Error(MessageCodes.AndOrUnclear, AndOrText, joinerAt, joinerAt + 1));
+            return;
+        }
+
+        var needs = joiner == Joiner.Comma ? (list.Needs == ListNeeds.None ? ListNeeds.Or : list.Needs) : ListNeeds.None;
+        if (list.TakesValues)
+        {
+            var reader = list.Reader with { Negated = false };
+            var token = _tokens[itemStart];
+
+            // A modifier word is a keyword (R38): "text diabetes or text asthma" is one list; "under A or above B"
+            // joins two conditions.
+            var modifiers = ModifierWords.Match(_tokens, itemStart).Where(m => UsableInList(m.Value, list)).ToList();
+            foreach (var (word, next) in modifiers)
+            {
+                ModifiedItem(draft, list, joinerAt, itemStart, word, next, needs, results);
+            }
+
+            // A word that starts a clause, such as "born", is not a value: "Smith or born after 1980" (R50).
+            var keyword = modifiers.Count > 0 || (!token.Quoted && Vocabulary.IsClauseStart(token.Text) && !StartsUnnamed(itemStart));
+            if (!keyword || (list.Reader.Parameter.Type == ParameterType.Token && FixedCodeMatches(list.Reader.Parameter, itemStart).Count > 0))
+            {
+                foreach (var value in ReadItem(draft, reader, itemStart))
+                {
+                    AddItem(draft, list, joinerAt, itemStart, value, needs, results);
+                }
+            }
+
+            // "male or not female": a condition of its own, which "or" cannot add to the list (R40).
+            if (joiner != Joiner.Comma && IsWord(itemStart, "not") && itemStart + 1 < _tokens.Count)
+            {
+                var flushed = Flush(draft);
+                foreach (var value in ReadItem(draft, reader, itemStart + 1))
+                {
+                    var code = value.Code ?? list.Reader.Parameter.Code;
+                    if (Negate(value, FindParameter(draft, code) ?? list.Reader.Parameter, itemStart) is { } negative)
+                    {
+                        var read = Criterion(flushed, code, negative, itemStart, -1, -1, list.Reader with { Negated = true });
+                        results.Add((Join(flushed, list, joinerAt, read), negative.Next));
+                    }
+                }
+            }
+        }
+
+        // A comparison with no name after "or" is a value of the list, read above; a comma before a clause is "and",
+        // which the core reads.
+        if (joiner == Joiner.Comma || StartsUnnamed(itemStart))
+        {
+            return;
+        }
+
+        // "or" and a clause: the same parameter and modifier adds to the list; else the clauses are joined with "or",
+        // which needs _filter.
+        var basis = Flush(draft) with { LastComparison = null };
+        var clauses = new List<(Draft Draft, int Next)>();
+        Clauses(basis, itemStart, true, clauses);
+        foreach (var (read, next) in clauses)
+        {
+            results.Add(Mergeable(basis, list, read) is { } added
+                ? (MergeClause(draft, list, basis, read, added, next, needs), next)
+                : (Join(basis, list, joinerAt, read), next));
+        }
+    }
+
+    // True for a modifier word that can start a value of the list: under, below and above only on a code, uri or
+    // reference, where they are not comparisons.
+    private bool UsableInList(ModifierWord word, ListState list) =>
+        word.Kind is not (ModifierKind.Below or ModifierKind.Above)
+        || (!_valueGroups.ContainsKey(list.Reader.Parameter)
+            && list.Reader.Parameter.Type is ParameterType.Token or ParameterType.Uri or ParameterType.Reference);
+
+    // A value after "or" with a modifier word: one more value when the list has the same modifier, else a condition
+    // of its own joined with "or".
+    private void ModifiedItem(Draft draft, ListState list, int joinerAt, int itemStart, ModifierWord word, int next, ListNeeds needs, List<(Draft Draft, int Next)> results)
+    {
+        if (next == _tokens.Count)
+        {
+            Fail(next, Specific, Error(
+                MessageCodes.MissingValue,
+                $"\"{Original(itemStart, next)}\" is a keyword here, so it is not read as a value. To search for it, put it in quotes.",
+                itemStart,
+                next,
+                [Quote(itemStart, next)]));
+            return;
+        }
+
+        var reader = list.Reader with { Negated = false, Modifier = word.Modifier };
+        foreach (var value in ReadItem(draft, reader, next))
+        {
+            if (word.Modifier == list.Reader.Modifier && !list.Reader.Negated)
+            {
+                AddItem(draft, list, joinerAt, itemStart, value, needs, results);
+                continue;
+            }
+
+            var flushed = Flush(draft);
+            var code = value.Code ?? list.Reader.Parameter.Code;
+            var read = Criterion(flushed, code, value with { Modifier = word.Modifier, Head = next }, itemStart, -1, -1, reader);
+            results.Add((Join(flushed, list, joinerAt, read), value.Next));
+        }
+    }
+
+    // A comparison, an age word or a day, which a clause after "or" starts with no name.
+    private bool StartsUnnamed(int position) =>
+        PhraseMatches(position).Count > 0 || AgeOnlyWords.Match(_tokens, position).Any()
+        || DayWords.Any(d => IsWord(position, d)) || DateWords.UnclearPeriod(_tokens, position) is not null;
+
+    // One more value of the list, with the parts that the values before it named once (R43).
+    private void AddItem(Draft draft, ListState list, int joinerAt, int itemStart, ValueParse value, ListNeeds needs, List<(Draft Draft, int Next)> results)
+    {
+        var code = value.Code ?? list.Reader.Parameter.Code;
+        var parameter = FindParameter(draft, code) ?? list.Reader.Parameter;
+        value = value with { Modifier = list.Reader.Modifier };
+
+        // "after 1980 or 1950": is 1950 a year or after 1950?
+        if (list.Compared is { } compared && value.From == itemStart && PrefixOf(value.Value) is null && value.Second is null
+            && parameter.Type is ParameterType.Date or ParameterType.Number or ParameterType.Quantity)
+        {
+            var suggestion = $"{compared} {Original(itemStart, itemStart + 1)}";
+            Fail(value.Next, Decisive, Error(
+                MessageCodes.BadValue,
+                $"\"{Original(itemStart, itemStart + 1)}\" has no comparison, after a value with \"{compared}\". Say the comparison for each value, such as \"{suggestion}\".",
+                itemStart,
+                itemStart + 1,
+                [suggestion]));
+            return;
+        }
+
+        // A range, or a value of another parameter, cannot be one value of the list.
+        if (list.Range || value.Second is not null || code != list.Code)
+        {
+            var flushed = Flush(draft);
+            var read = Criterion(flushed, code, value, itemStart, -1, -1, list.Reader);
+            results.Add((Join(flushed, list, joinerAt, read), value.Next));
+            return;
+        }
+
+        var next = list with
+        {
+            Values = list.Values + 1,
+            End = value.Next,
+            Needs = needs,
+            Compared = !list.Reader.Negated && PrefixOf(value.Value) is not null && itemStart < value.From ? Original(itemStart, value.From) : null,
+        };
+        var notes = new List<Message>();
+        var variants = new List<(ValueParse Value, Draft Draft)>();
+        Share(draft, list, itemStart, ref value, ref next, notes, variants);
+        foreach (var (item, basis) in variants)
+        {
+            Draft result;
+            if (list.Reader.Negated)
+            {
+                if (Negate(item, parameter, itemStart) is not { } negative)
+                {
+                    continue;
+                }
+
+                result = Criterion(basis, code, negative, itemStart, -1, -1, list.Reader) with
+                {
+                    List = next with { Criteria = list.Criteria + 1, Values = list.Values + 1 },
+                };
+            }
+            else
+            {
+                result = Merge(basis, item.Value, _tokens[item.Next - 1].End, _tokens[item.To - 1].End) with
+                {
+                    OpenValue = item.Open ? item.Next - 1 : -1,
+                    DateOrder = item.Order == DateOrder.Unknown ? basis.DateOrder : item.Order,
+                    List = next,
+                };
+                foreach (var note in item.Notes)
+                {
+                    result = result.Add(note);
+                }
+            }
+
+            foreach (var note in notes)
+            {
+                result = result.Add(note);
+            }
+
+            if (item.Warning != ValueWarning.None)
+            {
+                result = result.Add(Message(
+                    Severity.Warning,
+                    item.Warning == ValueWarning.WordAsCode ? MessageCodes.WordUsedAsCode : MessageCodes.WordUsedAsId,
+                    item.Warning == ValueWarning.WordAsCode
+                        ? $"\"{_tokens[item.From].Text}\" is used as a code of {code}. A code is not a word: give the code, such as LOINC 1234-5, or search the text of the code."
+                        : $"\"{_tokens[item.From].Text}\" is read as the id of a resource, not as its name.",
+                    item.From,
+                    item.To));
+            }
+
+            results.Add((result, item.Next));
+        }
+    }
+
+    // The parts that a value takes from the values before it, or gives to them: a code system, "without a system", a
+    // resource type and a unit. Each variant is a reading of the value with the draft it adds to.
+    private void Share(Draft draft, ListState list, int itemStart, ref ValueParse value, ref ListState next, List<Message> notes, List<(ValueParse Value, Draft Draft)> variants)
+    {
+        var basis = draft;
+        var plainValue = value.From == itemStart;
+        switch (value.Value)
+        {
+            case TokenValue { System: null, Code: not null } token when plainValue && list.System is { } system:
+                value = value with { Value = token with { System = system.Url } };
+                notes.Add(Message(
+                    Severity.Note,
+                    MessageCodes.SystemShared,
+                    $"\"{Original(value.From, value.To)}\" is read as a {system.Name} code, with the system named before it.",
+                    value.From,
+                    value.To));
+                break;
+            case TokenValue { System: "" }:
+                next = next with { NoSystem = true };
+                break;
+            case TokenValue { System: { Length: > 0 } url } when itemStart < value.From:
+                next = next with { System = new CodeSystemName(url, Original(itemStart, value.From)) };
+                break;
+            case ReferenceValue { Type: null } reference when plainValue && list.Type is { } type:
+                value = value with { Value = reference with { Type = type } };
+                notes.Add(TypeNote(value, type));
+                break;
+            case ReferenceValue { Type: null } when plainValue && list.Reader.LinkType is { } link:
+                notes.Add(TypeNote(value, link));
+                break;
+            case ReferenceValue { Type: { } own }:
+                next = next with { Type = own };
+                break;
+            case QuantityValue { Unit: null, System: null } number when list.Unit is { } unit:
+                value = value with { Value = number with { System = unit.System, Unit = unit.Unit } };
+                notes.Add(Message(
+                    Severity.Note,
+                    MessageCodes.UnitShared,
+                    $"\"{Original(value.From, value.To)}\" is read with the unit {unit.Unit}, given before it.",
+                    value.From,
+                    value.To));
+                break;
+            case QuantityValue { Unit: null, System: null }:
+                next = next with { Unitless = (list.Unitless?.From ?? value.From, value.To) };
+                break;
+            case QuantityValue { Unit: not null } withUnit:
+                next = next with { Unit = withUnit, Unitless = null };
+                if (list.Unitless is { } before)
+                {
+                    basis = MapList(basis, list, v => v is QuantityValue { Unit: null, System: null } n ? n with { System = withUnit.System, Unit = withUnit.Unit } : v);
+                    notes.Add(Message(
+                        Severity.Note,
+                        MessageCodes.UnitShared,
+                        $"\"{Original(before.From, before.To)}\" is read with the unit {withUnit.Unit}, given after it.",
+                        before.From,
+                        before.To));
+                }
+
+                break;
+        }
+
+        variants.Add((value, basis));
+
+        // "1234-5 or 5678-9 without a system": the codes before it can be without a system too, and the codes after
+        // "1234-5 without a system or 5678-9": both readings.
+        if (value.Value is TokenValue { System: "" }
+            && MapList(basis, list, v => v is TokenValue { System: null, Code: not null } t ? t with { System = string.Empty } : v) is var all
+            && !ReferenceEquals(all, basis))
+        {
+            variants.Add((value, all));
+        }
+        else if (list.NoSystem && plainValue && value.Value is TokenValue { System: null, Code: not null } code)
+        {
+            variants.Add((value with { Value = code with { System = string.Empty } }, basis));
+        }
+    }
+
+    private Message TypeNote(ValueParse value, string type) =>
+        Message(
+            Severity.Note,
+            MessageCodes.TypeShared,
+            $"\"{Original(value.From, value.To)}\" is read as the id of a {type}, with the type named before it.",
+            value.From,
+            value.To);
+
+    // "and" and a bare value: "language FR and NL" is FR or NL, or both? (R44)
+    private void AndValue(Draft draft, int connectorAt, int next)
+    {
+        var list = draft.List!;
+        var token = _tokens[next];
+        if (!list.TakesValues || token.IsPunctuation
+            || (!token.Quoted && (Vocabulary.IsReserved(token.Text) || Vocabulary.IsClauseStart(token.Text)))
+            || Names(draft, next).Count > 0 || StartsUnnamed(next))
+        {
+            return;
+        }
+
+        // Only a value that ends the clause: in "and gendr male" the word is more likely a misspelt name.
+        foreach (var value in ReadItem(draft, list.Reader with { Negated = false }, next).Where(v => EndsClause(v.Next)))
+        {
+            var before = Original(list.HeadFrom, connectorAt);
+            var head = list.HeadTo > list.HeadFrom ? Original(list.HeadFrom, list.HeadTo) + " " : string.Empty;
+            var item = Original(next, value.To);
+            Fail(value.Next, Decisive, Error(
+                MessageCodes.AndOrUnclear,
+                $"It is not clear whether \"{item}\" is another value that can match, or a second condition that must also match. Write \"or\" for either value, or the name again for both.",
+                list.HeadFrom,
+                value.To,
+                [$"{before} or {item}", $"{before} and {head}{item}"]));
+            return;
+        }
+    }
+
+    // True at the end of the text, or at a word that ends a clause: a connector, a keyword or a word that starts a
+    // clause.
+    private bool EndsClause(int position) =>
+        position == _tokens.Count || _tokens[position].Is(",")
+        || (!_tokens[position].Quoted && (Vocabulary.IsReserved(_tokens[position].Text) || Vocabulary.IsClauseStart(_tokens[position].Text)));
+
+    // "and not" and a value: a criterion of its own with :not or ne, which a negated list keeps as one of its values.
+    private void AndNot(Draft draft, int notAt, List<(Draft Draft, int Next)> results)
+    {
+        var list = draft.List!;
+        if (!list.TakesValues)
+        {
+            return;
+        }
+
+        if (notAt + 1 == _tokens.Count)
+        {
+            Fail(notAt + 1, Specific, Error(MessageCodes.MissingValue, "Give a value after \"not\".", notAt, notAt + 1));
+            return;
+        }
+
+        if (list.Reader.Modifier is not null)
+        {
+            Fail(notAt + 1, Specific, Error(MessageCodes.ModifierNotAllowed, "\"not\" cannot be used with a modifier such as \"exactly\" or \"text\".", notAt, notAt + 1));
+            return;
+        }
+
+        var reader = list.Reader with { Negated = false };
+        if (list.Reader.Negated)
+        {
+            // "not male and not female": one more value of the negated list.
+            foreach (var value in ReadItem(draft, reader, notAt + 1))
+            {
+                AddItem(draft, list, notAt, notAt + 1, value, list.Needs, results);
+            }
+
+            return;
+        }
+
+        if (Close(draft, notAt) is not { } basis)
+        {
+            return;
+        }
+
+        // "LOINC 1234-5 and not 5678-9": a criterion of its own, with the parts that the list named once.
+        foreach (var read in ReadItem(basis, reader, notAt + 1))
+        {
+            var value = read;
+            var code = value.Code ?? list.Reader.Parameter.Code;
+            var shared = list with { Values = list.Values + 1 };
+            var notes = new List<Message>();
+            var variants = new List<(ValueParse Value, Draft Draft)>();
+            Share(basis, list, notAt + 1, ref value, ref shared, notes, variants);
+            foreach (var (item, variant) in variants)
+            {
+                if (Negate(item, FindParameter(basis, code) ?? list.Reader.Parameter, notAt) is not { } negative)
+                {
+                    continue;
+                }
+
+                var result = Criterion(variant, code, negative, notAt, -1, -1, list.Reader with { Negated = true });
+                result = result with { List = result.List! with { System = shared.System, Type = shared.Type, Unit = shared.Unit } };
+                foreach (var note in notes)
+                {
+                    result = result.Add(note);
+                }
+
+                results.Add((result, negative.Next));
+            }
+        }
+    }
+
+    // The criterion that a clause after "or" added, when it can be a value of the list: one value of the same
+    // parameter with the same modifier, on a list that is not negated and has no range. Else null.
+    private static ParsedCriterion? Mergeable(Draft basis, ListState list, Draft read)
+    {
+        if (list.Reader.Negated || list.Range || !list.TakesValues
+            || read.Criteria is not { } criteria || !ReferenceEquals(criteria.Tail, basis.Criteria)
+            || read.List is not { Reader.Negated: false, Range: false, Needs: ListNeeds.None, TakesValues: true }
+            || criteria.Head.Criterion is not ParameterCriterion { Steps.Count: 0, Values.Count: 1 } criterion
+            || criterion.Code != list.Code || criterion.Modifier != list.Reader.Modifier)
+        {
+            return null;
+        }
+
+        return criteria.Head;
+    }
+
+    // The list with the value of a clause after "or", and the messages of the clause.
+    private static Draft MergeClause(Draft draft, ListState list, Draft basis, Draft read, ParsedCriterion added, int next, ListNeeds needs)
+    {
+        var messages = new List<Message>();
+        for (var node = read.Messages; node is not null && !ReferenceEquals(node, basis.Messages); node = node.Tail)
+        {
+            messages.Add(node.Head);
+        }
+
+        var merged = Merge(draft, ((ParameterCriterion)added.Criterion).Values[0], added.Start + added.Length, added.ValueStart + added.ValueLength);
+        for (var i = messages.Count - 1; i >= 0; i--)
+        {
+            merged = merged.Add(messages[i]);
+        }
+
+        var own = read.List!;
+        return merged with
+        {
+            OpenValue = read.OpenValue,
+            DateOrder = read.DateOrder,
+            LastComparison = read.LastComparison,
+            List = list with
+            {
+                Values = list.Values + 1,
+                End = next,
+                Needs = needs,
+                Compared = own.Compared,
+                System = own.System ?? list.System,
+                Type = own.Type ?? list.Type,
+                Unit = own.Unit ?? list.Unit,
+                Unitless = null,
+            },
+        };
+    }
+
+    // The draft with one more value on its newest criterion, which ends at the given character positions.
+    private static Draft Merge(Draft draft, SearchValue value, int end, int valueEnd)
+    {
+        var head = draft.Criteria!.Head;
+        var criterion = (ParameterCriterion)head.Criterion;
+        var merged = head with
+        {
+            Criterion = criterion with { Values = [.. criterion.Values, value] },
+            Length = end - head.Start,
+            ValueLength = valueEnd - head.ValueStart,
+        };
+        return draft with { Criteria = new Chain<ParsedCriterion>(merged, draft.Criteria.Tail) };
+    }
+
+    // The read clause, with the "or" that joins it to the list before it.
+    private Draft Join(Draft basis, ListState list, int joinerAt, Draft read) =>
+        read with
+        {
+            OrJoins = new Chain<OrJoin>(
+                new OrJoin(
+                    list.Start,
+                    Chain<ParsedCriterion>.CountOf(basis.Criteria),
+                    Error(
+                        MessageCodes.OrNeedsFilter,
+                        "\"or\" here joins conditions on different parameters, with different modifiers, or with a range, which needs _filter. That is not supported yet: split the search, or give the values of one parameter.",
+                        joinerAt,
+                        joinerAt + 1)),
+                read.OrJoins),
+        };
+
+    // The draft with each value of the list's criteria mapped; the same draft when none changed.
+    private static Draft MapList(Draft draft, ListState list, Func<SearchValue, SearchValue> map)
+    {
+        var taken = new List<ParsedCriterion>();
+        var node = draft.Criteria;
+        for (var i = 0; i < list.Criteria; i++)
+        {
+            if (node is null)
+            {
+                return draft;
+            }
+
+            taken.Add(node.Head);
+            node = node.Tail;
+        }
+
+        var changed = false;
+        for (var i = taken.Count - 1; i >= 0; i--)
+        {
+            var parsed = taken[i];
+            if (parsed.Criterion is ParameterCriterion criterion)
+            {
+                var values = new ValueList<SearchValue>([.. criterion.Values.Select(map)]);
+                if (!values.SequenceEqual(criterion.Values))
+                {
+                    changed = true;
+                    parsed = parsed with { Criterion = criterion with { Values = values } };
+                }
+            }
+
+            node = new Chain<ParsedCriterion>(parsed, node);
+        }
+
+        return changed ? draft with { Criteria = node } : draft;
+    }
+
+    /// <summary>
+    /// The draft with its list closed before another clause, or null when the list still needs <c>or</c> or
+    /// <c>nor</c>, after recording why.
+    /// </summary>
+    private Draft? Close(Draft draft, int position)
+    {
+        if (draft.List is not { } list)
+        {
+            return draft;
+        }
+
+        if (list.Needs != ListNeeds.None)
+        {
+            Fail(position, position == _tokens.Count ? Decisive : General, Error(
+                MessageCodes.AndOrUnclear,
+                list.Needs == ListNeeds.Or
+                    ? "Write \"or\" before the last value for any of the values, or the name again before each value for all of them."
+                    : "Write \"nor\" before the last value after \"neither\".",
+                list.HeadFrom,
+                list.End));
+            return null;
+        }
+
+        return Flush(draft);
+    }
+
+    // The draft with its list closed: the note for "not" on a token is kept for the end, and a comparison with no
+    // name after a list of several values cannot repeat it.
+    private Draft Flush(Draft draft)
+    {
+        if (draft.List is not { } list)
+        {
+            return draft;
+        }
+
+        var result = draft with { List = null };
+        var parameter = FindParameter(draft, list.Code);
+        if (list.Reader.Negated && parameter is { Type: ParameterType.Token })
+        {
+            var name = list.NameFrom >= 0 && !_valueGroups.ContainsKey(list.Reader.Parameter) ? Original(list.NameFrom, list.NameTo) : list.Code;
+            result = result with { NotNotes = new Chain<NotNote>(new NotNote(list.ClauseStart, list.End, name, list.Code), draft.NotNotes) };
+        }
+
+        if (list.Values > 1 && parameter is { Type: ParameterType.Date or ParameterType.Number or ParameterType.Quantity })
+        {
+            result = result with { LastComparison = new LastComparison(parameter, list.Reader.IsAge, null, null, []) { AfterOrList = true } };
+        }
+
+        return result;
+    }
+
+    // The draft that reads the whole text: its list closed, no "or" that needs _filter, and the notes for "not" that
+    // "with any" did not answer. Null after recording why not.
+    private Draft? Complete(Draft draft)
+    {
+        if (Close(draft, _tokens.Count) is not { } closed)
+        {
+            return null;
+        }
+
+        if (closed.OrJoins is not null)
+        {
+            Fail(_tokens.Count, Decisive, Chain<OrJoin>.InOrder(closed.OrJoins)[0].Message);
+            return null;
+        }
+
+        var criteria = Chain<ParsedCriterion>.InOrder(closed.Criteria);
+        foreach (var note in Chain<NotNote>.InOrder(closed.NotNotes))
+        {
+            // "with any gender", or another condition on gender that needs a value, already leaves them out.
+            if (criteria.Any(c => c.Criterion is ParameterCriterion criterion && criterion.Code == note.Code && NeedsAValue(criterion)))
+            {
+                continue;
+            }
+
+            closed = closed.Add(Message(
+                Severity.Note,
+                MessageCodes.NotIncludesMissing,
+                $"\"not\" also finds {Plural(closed)} with no {note.Name}. To leave them out, add \"with any {note.Name}\".",
+                note.From,
+                note.To,
+                [$"{Original(note.From, note.To)} and with any {note.Name}"]));
+        }
+
+        return closed with { NotNotes = null };
+    }
+
+    // True for a criterion that only a resource with a value of the parameter can match.
+    private static bool NeedsAValue(ParameterCriterion criterion) => criterion.Modifier switch
+    {
+        Modifier.Missing => criterion.Values is [BooleanValue { Value: false }],
+        Modifier.Not or Modifier.NotIn => false,
+        _ => true,
+    };
+
+    private static Prefix? PrefixOf(SearchValue value) => value switch
+    {
+        OrderedValue ordered => ordered.Prefix,
+        QuantityValue quantity => quantity.Prefix,
+        _ => null,
+    };
+
+    /// <summary>The list that a value starts, or null when the parameter is not known.</summary>
+    private ListState? NewList(Draft draft, string named, string code, ValueParse value, int clauseStart, int nameFrom, int nameTo, ItemReader? reader)
+    {
+        var parameter = reader?.Parameter ?? FindParameter(draft, named) ?? ValueGroup(draft, named);
+        if (parameter is null)
+        {
+            return null;
+        }
+
+        reader ??= new ItemReader(parameter, value.Negated ? null : value.Modifier, value.Negated) { IsAge = value.IsAge };
+        var headTo = value.Head >= 0 ? value.Head : value.From;
+        var list = new ListState(reader, code, clauseStart, nameFrom >= 0 ? nameFrom : clauseStart, headTo, nameFrom, nameTo)
+        {
+            Start = Chain<ParsedCriterion>.CountOf(draft.Criteria),
+            Criteria = value.Second is null ? 1 : 2,
+            End = value.Next,
+            Needs = value.Needs,
+            Range = value.Second is not null,
+            Compared = !value.Negated && PrefixOf(value.Value) is not null && headTo < value.From ? Original(headTo, value.From) : null,
+        };
+        return value.Value switch
+        {
+            TokenValue { System: "" } => list with { NoSystem = true },
+            TokenValue { System: { } system } when headTo < value.From => list with { System = new CodeSystemName(system, Original(headTo, value.From)) },
+            ReferenceValue { Type: { } type } => list with { Type = type },
+            QuantityValue { Unit: not null } quantity => list with { Unit = quantity },
+            QuantityValue { System: null } when value.Second is null => list with { Unitless = (value.From, value.To) },
+            _ => list,
+        };
+    }
+}

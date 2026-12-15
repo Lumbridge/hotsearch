@@ -65,6 +65,7 @@ public static class RequestValidator
             _source = MessageSource.Whole;
 
             CheckMissingWithValue(parameters);
+            CheckNeverMatches();
             if (parameters.Where(c => c is { Code: "_query", Steps.Count: 0 }).Sum(c => c.Values.Count) > 1)
             {
                 Error(MessageCodes.OneQueryOnly, "A search can use only one named query (_query).");
@@ -406,6 +407,32 @@ public static class RequestValidator
                     Warning(MessageCodes.MissingWithValue, $"{group.Key.Code}:missing=true and a value for {group.Key.Code} together match nothing.");
                 }
             }
+        }
+
+        // R45: criteria of a parameter that does not repeat, which together can never match.
+        private void CheckNeverMatches()
+        {
+            foreach (var (index, code) in NeverMatches.Find(request.Criteria, NotRepeated))
+            {
+                _source = new MessageSource(index, MessagePart.Whole);
+                Warning(
+                    MessageCodes.NeverMatches,
+                    $"These conditions on {code} can never match together: a resource has only one {code}.");
+            }
+
+            _source = MessageSource.Whole;
+        }
+
+        // The parameter of the first type, when every type of the search has it and none repeats it.
+        private ParameterDefinition? NotRepeated(string code)
+        {
+            if (_types.Count == 0)
+            {
+                return null;
+            }
+
+            var found = _types.Select(t => definitions.Find(t, code)).ToList();
+            return found.All(p => p is { Repeats: false }) ? found[0] : null;
         }
 
         private void CheckInclude(Include include)

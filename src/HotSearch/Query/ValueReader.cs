@@ -103,6 +103,41 @@ internal static partial class ValueReader
         return Group(4) <= 23 && Group(5) <= 59 && Group(6) <= 59 && Group(8) <= 14 && Group(9) <= 59;
     }
 
+    /// <summary>
+    /// The time span that a date covers, in UTC: a year, a month, a day, a minute or a second. A date with no time zone
+    /// is read as UTC. Null when it is not a real date or the span leaves the calendar.
+    /// </summary>
+    public static (DateTime Start, DateTime End)? DateSpan(string text)
+    {
+        if (!IsDate(text))
+        {
+            return null;
+        }
+
+        var match = DatePattern().Match(text);
+        int Group(int i) => match.Groups[i].Success ? int.Parse(match.Groups[i].ValueSpan, CultureInfo.InvariantCulture) : 0;
+        try
+        {
+            var start = new DateTime(Group(1), Math.Max(1, Group(2)), Math.Max(1, Group(3)), Group(4), Group(5), Group(6), DateTimeKind.Utc);
+            if (match.Groups[7].Success && match.Groups[7].Value != "Z")
+            {
+                var offset = new TimeSpan(Group(8), Group(9), 0);
+                start = match.Groups[7].Value[0] == '-' ? start + offset : start - offset;
+            }
+
+            var end = match.Groups[6].Success ? start.AddSeconds(1)
+                : match.Groups[5].Success ? start.AddMinutes(1)
+                : match.Groups[3].Success ? start.AddDays(1)
+                : match.Groups[2].Success ? start.AddMonths(1)
+                : start.AddYears(1);
+            return (start, end);
+        }
+        catch (ArgumentOutOfRangeException)
+        {
+            return null;
+        }
+    }
+
     /// <summary>True for a FHIR id: 1 to 64 letters, digits, hyphens and full stops.</summary>
     public static bool IsId(string text) => IdPattern().IsMatch(text);
 

@@ -40,6 +40,18 @@ internal readonly record struct ValueParse(SearchValue Value, int From, int To, 
     /// <summary>True for an age, such as <c>aged over 18</c>, whose values are birth dates.</summary>
     public bool IsAge { get; init; }
 
+    /// <summary>The modifier, such as exact, or null.</summary>
+    public Modifier? Modifier { get; init; }
+
+    /// <summary>True after <c>not</c>: <c>:not</c> on a token, and <c>ne</c> already on a number, date or quantity.</summary>
+    public bool Negated { get; init; }
+
+    /// <summary>What a list that starts with this value needs: <c>or</c> after <c>either</c>, <c>nor</c> after <c>neither</c>.</summary>
+    public ListNeeds Needs { get; init; }
+
+    /// <summary>The first token after the name, <c>is</c> and modifier words, or -1 when that is <see cref="From"/>.</summary>
+    public int Head { get; init; } = -1;
+
     /// <summary>A value of one token.</summary>
     public static ValueParse One(SearchValue value, int position, Token token, ValueWarning warning = ValueWarning.None) =>
         new(value, position, position + 1, position + 1, !token.Quoted, warning);
@@ -324,10 +336,6 @@ internal sealed partial class EnglishParser
         parameter.ElementTypes.Count > 0 && parameter.ElementTypes.All(t => t == "boolean");
 
     /// <summary>
-    /// The token at the position when it can be a value: quoted and not empty, or a plain word. Else records why not
-    /// and returns null.
-    /// </summary>
-    /// <summary>
     /// The token of a reference id at the position, as <see cref="ValueToken"/>, except that an unquoted word that
     /// starts a clause, such as <c>born</c> or <c>named</c>, is not an id (R50).
     /// </summary>
@@ -349,6 +357,10 @@ internal sealed partial class EnglishParser
         return null;
     }
 
+    /// <summary>
+    /// The token at the position when it can be a value: quoted and not empty, or a plain word. Else records why not
+    /// and returns null.
+    /// </summary>
     private Token? ValueToken(int position)
     {
         var token = _tokens[position];
