@@ -36,6 +36,14 @@ public class ServerProfileTests
         return request;
     }
 
+    // A request that may have criteria the reader could not read.
+    private static SearchRequest ReadAny(string query, FhirVersion version = FhirVersion.R4)
+    {
+        var (request, _) = QueryReader.Read(query, FhirDefinitions.For(version));
+        Assert.NotNull(request);
+        return request;
+    }
+
     private static ServerProfile FromRest(string rest) => ServerProfile.FromCapabilityStatement(
         $$"""{ "resourceType": "CapabilityStatement", "rest": [ {{rest}} ] }""");
 
@@ -233,13 +241,91 @@ public class ServerProfileTests
               { "name": "code" }, { "name": "date" }, { "name": "subject" }, { "name": "derived-from" } ] } ] }
             """);
         var messages = profile.Check(Read(
-            "Observation?code:text=x&date=gt2020&subject.name=y&_has:Observation:derived-from:code=z&code-value-quantity=a$5&_sort=date"));
+            "Observation?code:text=x&date=gt2020&subject.name=y&_has:Observation:derived-from:code=z&_sort=date"));
         Assert.All(messages, m => Assert.Equal(MessageCodes.ServerNotStated, m.Code));
         Assert.All(messages, m => Assert.Equal(Severity.Note, m.Severity));
 
-        // modifiers, prefixes, chains, _has, composites, result parameters.
-        Assert.Equal(6, messages.Count);
-        Assert.Equal(6, messages.Select(m => m.Text).Distinct().Count());
+        // modifiers, prefixes, chains, _has, result parameters.
+        Assert.Equal(5, messages.Count);
+        Assert.Equal(5, messages.Select(m => m.Text).Distinct().Count());
+    }
+
+    // R102: a statement lists composites like any other parameter.
+    [Fact]
+    public void Unlisted_composite_is_a_warning()
+    {
+        var profile = FromRest("""{ "mode": "server", "resource": [ { "type": "Observation", "searchParam": [ { "name": "code" } ] } ] }""");
+        var message = One(profile.Check(Read("Observation?code-value-quantity=a$5")), MessageCodes.ServerParameter, Severity.Warning);
+        Assert.Contains("code-value-quantity", message.Text, StringComparison.Ordinal);
+    }
+
+    // A result option that the reader could not read is still not a search parameter.
+    [Theory]
+    [InlineData("Patient?name=x&_count=Zyxwv")]
+    [InlineData("Patient?name=x&_count=1&_count=2")]
+    [InlineData("Patient?name=x&_include:bad=Patient:organization")]
+    [InlineData("Patient?name=x&_include=Zyxwv")]
+    [InlineData("Patient?name=x&_format=json&_format=json")]
+    public void Raw_count_format_pretty_and_include_are_not_parameters(string query)
+    {
+        var request = ReadAny(query);
+        Assert.Contains(request.Criteria, c => c is RawCriterion);
+        Assert.DoesNotContain(Statement.Check(request), m => m.Code == MessageCodes.ServerParameter);
+    }
+
+    [Fact]
+    public void Unknown_type_names_are_not_in_messages()
+    {
+        var messages = Statement.Check(ReadAny("?_type=Patient,Zyxwv&_id=1"));
+        Assert.NotEmpty(messages);
+        Assert.All(messages, m => Assert.DoesNotContain("Zyxwv", m.Text, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Raw_parameter_is_checked_like_a_readable_one()
+    {
+        var request = new SearchRequest(
+            FhirVersion.R4, new TypeScope("Patient"), [new RawCriterion("gender", "Zyxwv"), new RawCriterion("name:exact", "Zyxwv")], [], new ResultOptions());
+        Assert.Equal(
+            [(MessageCodes.ServerParameter, Severity.Warning), (MessageCodes.ServerNotStated, Severity.Note)],
+            Statement.Check(request).Select(m => (m.Code, m.Severity)));
+    }
+
+    private sealed record OtherCriterion : Criterion;
+
+    [Fact]
+    public void A_criterion_of_an_unknown_kind_is_not_skipped()
+    {
+        var request = new SearchRequest(FhirVersion.R4, new TypeScope("Patient"), [new OtherCriterion()], [], new ResultOptions());
+        Assert.Throws<ArgumentException>(() => Statement.Check(request));
+        Assert.Throws<ArgumentException>(() => ServerProfile.GoogleCloudHealthcare(FhirVersion.R4).Check(request));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData(":")]
+    [InlineData(".")]
+    [InlineData("::")]
+    [InlineData("_has")]
+    [InlineData("_has:")]
+    [InlineData("_has:Observation")]
+    [InlineData("_has:::")]
+    [InlineData("_has:Zyxwv:patient:code")]
+    [InlineData("_has:Location:x:near")]
+    [InlineData("a..b")]
+    [InlineData(":exact")]
+    [InlineData("near:")]
+    [InlineData("subject:Location.")]
+    [InlineData("subject:.near")]
+    [InlineData("_count:x")]
+    public void Odd_raw_names_never_throw(string name)
+    {
+        foreach (var version in Enum.GetValues<FhirVersion>())
+        {
+            var request = new SearchRequest(version, new TypeScope("Location"), [new RawCriterion(name, "Zyxwv")], [], new ResultOptions());
+            var messages = Statement.With(ServerProfile.GoogleCloudHealthcare(version)).Check(request);
+            Assert.All(messages, m => Assert.DoesNotContain("Zyxwv", m.Text, StringComparison.Ordinal));
+        }
     }
 
     [Fact]
@@ -505,5 +591,81 @@ public class ServerProfileTests
             Assert.NotEmpty(limits);
             Assert.All(limits, l => Assert.Contains(sources, s => s.Name == l.GetProperty("source").GetString()));
         }
+    }
+
+    // Fix round 1. The advanced search page, "Text search": _text and _content take no :contains or :exact, and
+    // _content no :missing. Every version (R97).
+    [Theory]
+    [InlineData("Patient?_text:exact=x")]
+    [InlineData("Patient?_text:contains=x")]
+    [InlineData("Patient?_content:missing=true")]
+    [InlineData("Patient?_content:contains=x")]
+    [InlineData("Patient?_content:exact=x")]
+    public void Google_text_modifiers(string query)
+    {
+        foreach (var version in Enum.GetValues<FhirVersion>())
+        {
+            // R5 makes _text and _content special, which takes no modifier, so the reader also reports an error.
+            var message = One(ServerProfile.GoogleCloudHealthcare(version).Check(ReadAny(query, version)), MessageCodes.ServerUnsupported, Severity.Warning);
+            Assert.Contains(query[(query.IndexOf('?', StringComparison.Ordinal) + 1)..query.IndexOf('=', StringComparison.Ordinal)], message.Text, StringComparison.Ordinal);
+        }
+    }
+
+    [Theory]
+    [InlineData("Patient?_text=x&_content=y&name:exact=x&name:contains=y")]
+    public void Google_other_text_modifiers_are_allowed(string query)
+    {
+        foreach (var version in Enum.GetValues<FhirVersion>())
+        {
+            Assert.Empty(Google(query, version));
+        }
+    }
+
+    // R103: in R5, :above and :below on token, uri and reference.
+    [Theory]
+    [InlineData("Observation?code:above=http://snomed.info/sct|3738000")]
+    [InlineData("Observation?code:below=http://snomed.info/sct|235862008")]
+    [InlineData("ValueSet?url:below=http://acme.org/fhir/")]
+    [InlineData("ValueSet?url:above=http://acme.org/fhir/ValueSet/123")]
+    [InlineData("Observation?subject:above=Patient/1")]
+    public void Google_r5_above_and_below(string query)
+    {
+        One(Google(query, FhirVersion.R5), MessageCodes.ServerUnsupported, Severity.Warning);
+        Assert.Empty(Google(query));
+    }
+
+    // A criterion that the reader could not read is still sent, so it is checked like the readable form.
+    [Theory]
+    [InlineData("Location?near=Zyxwv", FhirVersion.R4, "near")]
+    [InlineData("Group?characteristic-value=Zyxwv", FhirVersion.R4, "characteristic-value")]
+    [InlineData("Patient?identifier:of-type=Zyxwv", FhirVersion.R4, "of-type")]
+    [InlineData("Location?near-distance=Zyxwv", FhirVersion.Stu3, "near-distance")]
+    [InlineData("Observation?subject:Location.near=Zyxwv", FhirVersion.R4, "near")]
+    public void Google_raw_criteria(string query, FhirVersion version, string named)
+    {
+        var request = ReadAny(query, version);
+        Assert.IsType<RawCriterion>(Assert.Single(request.Criteria));
+        var message = One(ServerProfile.GoogleCloudHealthcare(version).Check(request), MessageCodes.ServerUnsupported, Severity.Warning);
+        Assert.Contains(named, message.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain("Zyxwv", message.Text, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("near:bogus")]
+    [InlineData("near.x")]
+    public void Google_raw_names_that_cannot_be_read_are_split(string name)
+    {
+        var request = new SearchRequest(FhirVersion.R4, new TypeScope("Location"), [new RawCriterion(name, "Zyxwv")], [], new ResultOptions());
+        var message = One(ServerProfile.GoogleCloudHealthcare(FhirVersion.R4).Check(request), MessageCodes.ServerUnsupported, Severity.Warning);
+        Assert.Contains("near", message.Text, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("_contained")]
+    [InlineData("_containedType")]
+    public void Google_raw_result_options(string name)
+    {
+        var request = new SearchRequest(FhirVersion.R4, new TypeScope("Patient"), [new RawCriterion(name, "Zyxwv")], [], new ResultOptions());
+        One(ServerProfile.GoogleCloudHealthcare(FhirVersion.R4).Check(request), MessageCodes.ServerUnsupported, Severity.Warning);
     }
 }

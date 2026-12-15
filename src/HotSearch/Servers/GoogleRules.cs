@@ -21,6 +21,7 @@ internal sealed class GoogleRules : ServerRules
     private readonly HashSet<string> _resultParameters = new(StringComparer.Ordinal);
     private readonly HashSet<string> _summaryValues = new(StringComparer.Ordinal);
     private readonly HashSet<string> _modifiers = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _parameterModifiers = new(StringComparer.Ordinal);
     private HashSet<string>? _sortTypes;
     private HashSet<(string Resource, string Code)>? _composites;
     private int? _maxCount;
@@ -51,17 +52,6 @@ internal sealed class GoogleRules : ServerRules
 
         new Checker(this, request, found).Run(asPost);
     }
-
-    /// <summary>
-    /// The name of a criterion for the limits on special parameters such as <c>_filter</c>, or null when it has a
-    /// path. Every kind of criterion is named here, so a new kind is one more line.
-    /// </summary>
-    private static string? SpecialName(Criterion criterion) => criterion switch
-    {
-        ParameterCriterion { Steps.Count: 0 } parameter => parameter.Code,
-        RawCriterion raw => raw.Name.Split(':', '.')[0],
-        _ => null,
-    };
 
     private static GoogleRules Load(FhirVersion version)
     {
@@ -116,6 +106,9 @@ internal sealed class GoogleRules : ServerRules
                 break;
             case "modifiers":
                 _modifiers.UnionWith(Values(limit));
+                break;
+            case "parameterModifiers":
+                _parameterModifiers.UnionWith(Values(limit));
                 break;
             case "sortTypes":
                 _sortTypes = [.. Values(limit)];
@@ -172,7 +165,7 @@ internal sealed class GoogleRules : ServerRules
             for (var i = 0; i < request.Criteria.Count; i++)
             {
                 _position = Positions.Criterion(i);
-                CheckCriterion(request.Criteria[i]);
+                CheckCriterion(CriterionParts.Of(request.Criteria[i], _types, _definitions));
             }
 
             for (var i = 0; i < request.Includes.Count; i++)
@@ -180,7 +173,7 @@ internal sealed class GoogleRules : ServerRules
                 _position = _positions.Include(i);
                 if (rules._revincludeWildcard && request.Includes[i] is { Reverse: true, Code: "*" })
                 {
-                    Warn("does not support a wildcard (*) in _revinclude.");
+                    WildcardRevinclude();
                 }
             }
 
@@ -194,9 +187,17 @@ internal sealed class GoogleRules : ServerRules
             }
         }
 
-        private void CheckCriterion(Criterion criterion)
+        // The parts come from CriterionParts.Of, the one place where each kind of criterion is taken apart. A raw
+        // criterion is checked as far as its name can be read, because it is still sent to the server.
+        private void CheckCriterion(CriterionParts criterion)
         {
-            var name = SpecialName(criterion);
+            if (criterion.Option is { } option)
+            {
+                CheckRawOption(option, criterion.RawValue ?? string.Empty);
+                return;
+            }
+
+            var name = criterion.Name;
             if (name is not null && rules._specialParameters.Contains(name))
             {
                 Warn($"does not support {name}.");
@@ -208,33 +209,27 @@ internal sealed class GoogleRules : ServerRules
                 CheckContent(criterion);
             }
 
-            if (criterion is ParameterCriterion parameter)
+            foreach (var p in Path(criterion))
             {
-                foreach (var p in Path(parameter))
-                {
-                    CheckParameter(p, parameter.Modifier);
-                }
+                CheckParameter(p, criterion.Modifier);
             }
         }
 
-        private void CheckContent(Criterion criterion)
+        private void CheckContent(CriterionParts criterion)
         {
             if (rules._contentNeedsType && request.Scope is AllTypesScope { Types.Count: 0 } or CompartmentScope { ResourceType: null })
             {
                 Warn("needs a resource type for _content, in the path or in _type. Without one it ignores _content, or rejects the search.");
             }
 
-            IEnumerable<string> texts = criterion switch
-            {
-                ParameterCriterion p => p.Values.Select(v => v switch
+            IEnumerable<string> texts = criterion.RawValue is { } raw
+                ? [raw]
+                : criterion.Values.Select(v => v switch
                 {
                     TextValue t => t.Text,
                     TokenValue t => t.Code ?? string.Empty,
                     _ => string.Empty,
-                }),
-                RawCriterion raw => [raw.Value],
-                _ => [],
-            };
+                });
 
             if (rules._contentOperators && texts.Any(HasAndOrBrackets))
             {
@@ -247,7 +242,7 @@ internal sealed class GoogleRules : ServerRules
             || text.Split((char[])[' ', '\t', '\n', '\r'], StringSplitOptions.RemoveEmptyEntries)
                 .Any(w => string.Equals(w, "and", StringComparison.OrdinalIgnoreCase));
 
-        private IEnumerable<PathParameter> Path(ParameterCriterion criterion)
+        private IEnumerable<PathParameter> Path(CriterionParts criterion)
         {
             var types = _types;
             var first = true;
@@ -269,7 +264,10 @@ internal sealed class GoogleRules : ServerRules
                 first = false;
             }
 
-            yield return new PathParameter(types, criterion.Code, SearchPaths.Find(types, criterion.Code, _definitions), first, true);
+            if (criterion.Code is { } code)
+            {
+                yield return new PathParameter(types, code, SearchPaths.Find(types, code, _definitions), first, true);
+            }
         }
 
         // One message for each parameter: the first limit that it breaks.
@@ -279,6 +277,12 @@ internal sealed class GoogleRules : ServerRules
             if (types.FirstOrDefault(t => rules._parameters.Contains((t, p.Code))) is { } type)
             {
                 Warn($"does not support the search parameter {p.Code} on {type}.");
+                return;
+            }
+
+            if (p.IsLast && modifier is { } named && rules._parameterModifiers.Contains($"{p.Code}:{SyntaxNames.ModifierName(named)}"))
+            {
+                Warn($"does not support the modifier in {p.Code}:{SyntaxNames.ModifierName(named)}.");
                 return;
             }
 
@@ -323,31 +327,87 @@ internal sealed class GoogleRules : ServerRules
                 }
             }
 
-            if (options.Summary is { } summary && rules._summaryValues.Contains(summary))
+            CheckSummary(options.Summary);
+            if (options.Contained is not null)
             {
-                Warn($"does not support _summary={summary}.");
+                CheckResultParameter("_contained");
             }
 
-            if (options.Contained is not null && rules._resultParameters.Contains("_contained"))
+            if (options.ContainedType is not null)
             {
-                Warn("does not support _contained.");
+                CheckResultParameter("_containedType");
             }
 
-            if (options.ContainedType is not null && rules._resultParameters.Contains("_containedType"))
-            {
-                Warn("does not support _containedType.");
-            }
+            CheckCount(options.Count);
+            CheckFormat(options.Format);
+        }
 
-            if (options.Count > rules._maxCount)
+        // A result option that the reader could not read, such as a repeated one, is still sent: check what its
+        // name and value show. A _sort or _elements that cannot be read says nothing.
+        private void CheckRawOption(string name, string value)
+        {
+            var values = value.Split(',');
+            switch (name)
+            {
+                case "_summary":
+                    foreach (var v in values)
+                    {
+                        CheckSummary(v);
+                    }
+
+                    break;
+                case "_contained" or "_containedType":
+                    CheckResultParameter(name);
+                    break;
+                case "_count":
+                    CheckCount(int.TryParse(value, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var count) ? count : null);
+                    break;
+                case "_format":
+                    CheckFormat(value);
+                    break;
+                case "_revinclude":
+                    if (rules._revincludeWildcard && (value == "*" || value.EndsWith(":*", StringComparison.Ordinal) || value.Contains(":*:", StringComparison.Ordinal)))
+                    {
+                        WildcardRevinclude();
+                    }
+
+                    break;
+            }
+        }
+
+        private void CheckSummary(string? summary)
+        {
+            if (summary is not null && rules._summaryValues.FirstOrDefault(v => v == summary) is { } listed)
+            {
+                Warn($"does not support _summary={listed}.");
+            }
+        }
+
+        private void CheckResultParameter(string name)
+        {
+            if (rules._resultParameters.Contains(name))
+            {
+                Warn($"does not support {name}.");
+            }
+        }
+
+        private void CheckCount(int? count)
+        {
+            if (count > rules._maxCount)
             {
                 Warn($"allows a page size (_count) of at most {rules._maxCount}.");
             }
+        }
 
-            if (rules._xml && options.Format?.Contains("xml", StringComparison.OrdinalIgnoreCase) == true)
+        private void CheckFormat(string? format)
+        {
+            if (rules._xml && format?.Contains("xml", StringComparison.OrdinalIgnoreCase) == true)
             {
                 Warn("does not support XML (_format).");
             }
         }
+
+        private void WildcardRevinclude() => Warn("does not support a wildcard (*) in _revinclude.");
 
         private void Warn(string text) =>
             found.Add(Make(_position, Severity.Warning, MessageCodes.ServerUnsupported, $"{rules._server} {text}"));

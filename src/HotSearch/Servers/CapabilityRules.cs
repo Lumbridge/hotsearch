@@ -5,9 +5,9 @@ using HotSearch.Query;
 namespace HotSearch.Servers;
 
 /// <summary>
-/// The limits that a CapabilityStatement states: resource types, search parameters and includes. A statement cannot
-/// state modifiers, prefixes, chains or reverse chains, and often leaves out composite and result parameters, so their
-/// use gives a note, once for each kind.
+/// The limits that a CapabilityStatement states: resource types, search parameters (composites too) and includes. A
+/// statement cannot state modifiers, prefixes, chains or reverse chains, and often leaves out result parameters, so
+/// their use gives a note, once for each kind.
 /// </summary>
 internal sealed class CapabilityRules : ServerRules
 {
@@ -103,7 +103,7 @@ internal sealed class CapabilityRules : ServerRules
     {
         private readonly FhirDefinitions _definitions = FhirDefinitions.For(request.Version);
         private readonly Positions _positions = new(request);
-        private readonly IReadOnlyList<string> _types = ScopeTypes(request.Scope);
+        private readonly IReadOnlyList<string> _types = SearchPaths.ScopeTypes(request.Scope, FhirDefinitions.For(request.Version));
         private int _position;
 
         public void Run()
@@ -117,15 +117,7 @@ internal sealed class CapabilityRules : ServerRules
             for (var i = 0; i < request.Criteria.Count; i++)
             {
                 _position = Positions.Criterion(i);
-                switch (request.Criteria[i])
-                {
-                    case ParameterCriterion criterion:
-                        CheckCriterion(criterion);
-                        break;
-                    case RawCriterion raw:
-                        CheckRaw(raw);
-                        break;
-                }
+                CheckCriterion(CriterionParts.Of(request.Criteria[i], _types, _definitions));
             }
 
             for (var i = 0; i < request.Includes.Count; i++)
@@ -137,14 +129,6 @@ internal sealed class CapabilityRules : ServerRules
             _position = _positions.Options;
             CheckOptions(request.Options);
         }
-
-        private static IReadOnlyList<string> ScopeTypes(SearchScope scope) => scope switch
-        {
-            TypeScope t => [t.ResourceType],
-            CompartmentScope { ResourceType: { } type } => [type],
-            AllTypesScope all => [.. all.Types.Distinct(StringComparer.Ordinal)],
-            _ => [],
-        };
 
         // False when the statement lists resources and this is not one of them.
         private bool CheckResource(string type)
@@ -164,8 +148,15 @@ internal sealed class CapabilityRules : ServerRules
             return false;
         }
 
-        private void CheckCriterion(ParameterCriterion criterion)
+        private void CheckCriterion(CriterionParts criterion)
         {
+            // R68: _count, _format and _pretty give nothing, and the other result options are checked as options. A
+            // raw one is not a search parameter either.
+            if (criterion.Option is not null)
+            {
+                return;
+            }
+
             // R68: a chain is checked by its first parameter on the type searched; a _has by the parameters on the
             // other type. Past a chain, the statement of that type is not used.
             var types = _types;
@@ -190,22 +181,22 @@ internal sealed class CapabilityRules : ServerRules
                 CheckParameter(types, has.ReferenceCode);
             }
 
-            if (checkFinal)
+            if (checkFinal && criterion.Code is { } code)
             {
-                CheckParameter(types, criterion.Code);
+                CheckParameter(types, code);
             }
 
-            if (criterion.Steps.Any(s => s is ChainStep))
+            if (criterion.Chained)
             {
                 Note("A capability statement cannot say whether the server supports chained parameters.");
             }
 
-            if (criterion.Steps.Any(s => s is HasStep))
+            if (criterion.ReverseChained)
             {
                 Note("A capability statement cannot say whether the server supports reverse chains (_has).");
             }
 
-            if (criterion.Modifier is not null)
+            if (criterion.HasModifier)
             {
                 Note("A capability statement cannot say whether the server supports search modifiers.");
             }
@@ -213,27 +204,6 @@ internal sealed class CapabilityRules : ServerRules
             if (criterion.Values.Any(HasPrefix))
             {
                 Note("A capability statement cannot say whether the server supports comparison prefixes.");
-            }
-        }
-
-        private void CheckRaw(RawCriterion raw)
-        {
-            var end = raw.Name.IndexOfAny([':', '.']);
-            var name = end < 0 ? raw.Name : raw.Name[..end];
-            if (name == "_has")
-            {
-                Note("A capability statement cannot say whether the server supports reverse chains (_has).");
-                return;
-            }
-
-            CheckParameter(_types, name);
-            if (end >= 0 && raw.Name[end] == '.')
-            {
-                Note("A capability statement cannot say whether the server supports chained parameters.");
-            }
-            else if (end >= 0)
-            {
-                Note("A capability statement cannot say whether the server supports search modifiers.");
             }
         }
 
@@ -280,10 +250,6 @@ internal sealed class CapabilityRules : ServerRules
                 else if (entry.Parameters.Contains(code))
                 {
                     continue;
-                }
-                else if (_definitions.Find(type, code) is { Type: ParameterType.Composite })
-                {
-                    Note("The capability statement does not say whether the server supports the composite parameters of the request.");
                 }
                 else
                 {

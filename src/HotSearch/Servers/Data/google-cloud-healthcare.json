@@ -19,7 +19,8 @@
         { "kind": "revincludeWildcard", "source": "conformance", "section": "STU3" },
         { "kind": "xml", "source": "conformance", "section": "STU3" },
         { "kind": "maxCount", "source": "search", "section": "Pagination and sorting", "value": 1000 },
-        { "kind": "contentNeedsType", "source": "advancedSearch", "section": "Text search" }
+        { "kind": "contentNeedsType", "source": "advancedSearch", "section": "Text search" },
+        { "kind": "parameterModifiers", "source": "advancedSearch", "section": "Text search", "values": ["_text:contains", "_text:exact", "_content:contains", "_content:exact", "_content:missing"] }
       ]
     },
     "R4": {
@@ -39,7 +40,8 @@
         { "kind": "revincludeWildcard", "source": "conformance", "section": "R4" },
         { "kind": "xml", "source": "conformance", "section": "R4" },
         { "kind": "maxCount", "source": "search", "section": "Pagination and sorting", "value": 1000 },
-        { "kind": "contentNeedsType", "source": "advancedSearch", "section": "Text search" }
+        { "kind": "contentNeedsType", "source": "advancedSearch", "section": "Text search" },
+        { "kind": "parameterModifiers", "source": "advancedSearch", "section": "Text search", "values": ["_text:contains", "_text:exact", "_content:contains", "_content:exact", "_content:missing"] }
       ]
     },
     "R5": {
@@ -51,7 +53,7 @@
         { "kind": "contentOperators", "source": "conformance", "section": "R5" },
         { "kind": "specialParameters", "source": "conformance", "section": "R5", "values": ["_query", "_filter", "_language", "_in", "_list"] },
         { "kind": "sortTypes", "source": "conformance", "section": "R5", "values": ["number", "date", "string", "token", "quantity"] },
-        { "kind": "modifiers", "source": "conformance", "section": "R5", "values": ["token:of-type", "token:code-text", "token:text-advanced", "token:text", "reference:identifier", "reference:not-in", "reference:text-advanced", "reference:code-text", "uri:contains", "reference:above", "reference:below"] },
+        { "kind": "modifiers", "source": "conformance", "section": "R5", "values": ["token:of-type", "token:code-text", "token:text-advanced", "token:text", "reference:identifier", "reference:not-in", "reference:text-advanced", "reference:code-text", "uri:contains", "token:above", "token:below", "uri:above", "uri:below", "reference:above", "reference:below"] },
         { "kind": "canonicalReferences", "source": "conformance", "section": "R5" },
         { "kind": "typeCommonOnly", "source": "conformance", "section": "R5" },
         { "kind": "composites", "source": "conformance", "section": "R5", "values": ["Observation-code-value-concept", "Observation-code-value-date", "Observation-code-value-quantity", "Observation-code-value-string", "Observation-combo-code-value-concept", "Observation-combo-code-value-quantity", "Observation-component-code-value-concept", "Observation-component-code-value-quantity"] },
@@ -59,7 +61,8 @@
         { "kind": "revincludeWildcard", "source": "conformance", "section": "R5" },
         { "kind": "xml", "source": "conformance", "section": "R5" },
         { "kind": "maxCount", "source": "search", "section": "Pagination and sorting", "value": 1000 },
-        { "kind": "contentNeedsType", "source": "advancedSearch", "section": "Text search" }
+        { "kind": "contentNeedsType", "source": "advancedSearch", "section": "Text search" },
+        { "kind": "parameterModifiers", "source": "advancedSearch", "section": "Text search", "values": ["_text:contains", "_text:exact", "_content:contains", "_content:exact", "_content:missing"] }
       ]
     }
   }
