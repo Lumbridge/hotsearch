@@ -638,6 +638,12 @@ public class FilterTests
     [InlineData("Patient?_filter=general-practitioner[_lastUpdated+gt+2020-01-01T10:00+01:00].name+eq+x", "general-practitioner[_lastUpdated gt 2020-01-01T10:00+01:00].name eq x")]
     [InlineData("Patient?_filter=not+(birthdate+ge+2014-10-10T10:00+10:00)", "not (birthdate ge 2014-10-10T10:00+10:00)")]
     [InlineData("Patient?_filter=name+eq+a+7+10:30", "name eq a 7 10:30")]
+    [InlineData("Patient?_filter=name+eq+a(\"b+and+birthdate+ge+2014-10-10T10:00+01:00", "name eq a(\"b and birthdate ge 2014-10-10T10:00+01:00")]
+    [InlineData("Patient?_filter=name+eq+a[\"b+and+birthdate+ge+2014-10-10T10:00+01:00", "name eq a[\"b and birthdate ge 2014-10-10T10:00+01:00")]
+    [InlineData("Patient?_filter=name+eq+a+\"b\"+and+birthdate+ge+2014-10-10T10:00+01:00", "name eq a \"b\" and birthdate ge 2014-10-10T10:00+01:00")]
+    [InlineData("Patient?_filter=general-practitioner[name+eq+\"x+T10:00+y\"].name+eq+z", "general-practitioner[name eq \"x T10:00 y\"].name eq z")]
+    [InlineData("Patient?_filter=(name+eq+\"x+T10:00+y\")+and+birthdate+ge+2014-10-10T10:00+01:00", "name eq \"x T10:00 y\" and birthdate ge 2014-10-10T10:00+01:00")]
+    [InlineData("Patient?_filter=not+(name+eq+%22x+T10:00+y%22)", "not (name eq \"x T10:00 y\")")]
     [InlineData("Patient?_filter=name+eq+a\"b+and+birthdate+ge+2014-10-10T10:30+01:00", "name eq a\"b and birthdate ge 2014-10-10T10:30+01:00")]
     [InlineData("Patient?_filter=name+eq+2014+10:00", "name eq 2014 10:00")]
     public void Readable_plus_in_a_filter_is_a_space_except_after_a_time(string query, string filter)
@@ -738,6 +744,15 @@ public class FilterTests
         Assert.Empty(Check($"{type}?_filter={example} pr true"));
         var message = One($"{type}?_filter={name}.{example[(example.IndexOf(']', StringComparison.Ordinal) + 2)..]} pr true", "bad-filter");
         Assert.Contains(example, message.Text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Unknown_name_in_a_filter_says_the_filter_is_passed_on()
+    {
+        var message = One("Patient?_filter=nmae co x", "unknown-parameter");
+        Assert.StartsWith("In _filter, nmae is not a search parameter of Patient", message.Text, StringComparison.Ordinal);
+        Assert.EndsWith("The filter is passed on as it is.", message.Text, StringComparison.Ordinal);
+        Assert.EndsWith("The filter is passed on as it is.", One("Patient?_filter=_in eq x", "not-in-version").Text, StringComparison.Ordinal);
     }
 
     [Fact]

@@ -55,6 +55,9 @@ internal sealed record CriterionParts(
             null,
             null),
         RawCriterion raw => FromRaw(raw.Name, raw.Value, scopeTypes, definitions),
+
+        // The parameter _filter, with no modifier and no chain. Nothing inside the filter is taken apart or kept.
+        FilterCriterion => new("_filter", [], "_filter", null, false, false, false, [], null, null),
         _ => throw new ArgumentException($"The server check does not know the kind of criterion {criterion.GetType().Name}.", nameof(criterion)),
     };
 

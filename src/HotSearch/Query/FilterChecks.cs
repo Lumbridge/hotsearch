@@ -215,8 +215,8 @@ internal static class FilterChecks
 
         if (candidates.Count == 0)
         {
-            var problem = NameReader.UnknownCode(code, types, definitions);
-            problems.Add(problem with { Text = "In _filter, " + problem.Text.Replace("The parameter is", "The filter is", StringComparison.Ordinal) });
+            var problem = NameReader.UnknownCode(code, types, definitions, "filter");
+            problems.Add(problem with { Text = "In _filter, " + problem.Text });
             return false;
         }
 

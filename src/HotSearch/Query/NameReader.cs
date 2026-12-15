@@ -157,7 +157,11 @@ internal static class NameReader
             Suggestions.For(type, definitions.ResourceTypes)));
 
     /// <summary>The warning for a code that the types do not have.</summary>
-    public static NameProblem UnknownCode(string code, IReadOnlyList<string> types, FhirDefinitions definitions)
+    /// <param name="code">The code.</param>
+    /// <param name="types">The types; empty for any type.</param>
+    /// <param name="definitions">The definitions.</param>
+    /// <param name="passedOn">What is passed on as it is: the parameter, or the filter for a name inside <c>_filter</c>.</param>
+    public static NameProblem UnknownCode(string code, IReadOnlyList<string> types, FhirDefinitions definitions, string passedOn = "parameter")
     {
         var version = SearchPaths.VersionName(definitions.Version);
         if (SearchPaths.OtherVersionWith(code, definitions.Version) is { } other)
@@ -165,7 +169,7 @@ internal static class NameReader
             return new NameProblem(
                 Severity.Warning,
                 MessageCodes.NotInVersion,
-                $"{code} is in {SearchPaths.VersionName(other)}, not {version}. The parameter is passed on as it is.",
+                $"{code} is in {SearchPaths.VersionName(other)}, not {version}. The {passedOn} is passed on as it is.",
                 []);
         }
 
@@ -178,7 +182,7 @@ internal static class NameReader
         return new NameProblem(
             Severity.Warning,
             MessageCodes.UnknownParameter,
-            $"{code} is not a search parameter of {where} in {version}. The parameter is passed on as it is.",
+            $"{code} is not a search parameter of {where} in {version}. The {passedOn} is passed on as it is.",
             Suggestions.For(code, SearchPaths.Codes(types, definitions)));
     }
 

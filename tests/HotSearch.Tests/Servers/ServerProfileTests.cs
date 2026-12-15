@@ -424,10 +424,12 @@ public class ServerProfileTests
     {
         var wide = FromRest("""{ "mode": "server", "resource": [ { "type": "Patient", "searchParam": [ { "name": "name" }, { "name": "_filter" } ] } ] }""");
         Assert.Empty(wide.With(Statement).Check(Read("Patient?name=x")));
-        Assert.Empty(wide.Check(Read("Patient?_filter=name eq x")));
+        One(wide.Check(Read("Patient?_filter=name eq x")), MessageCodes.ServerNotStated, Severity.Note);
 
         var combined = wide.With(ServerProfile.GoogleCloudHealthcare(FhirVersion.R4));
-        One(combined.Check(Read("Patient?_filter=name eq x")), MessageCodes.ServerUnsupported, Severity.Warning);
+        Assert.Equal(
+            [MessageCodes.ServerNotStated, MessageCodes.ServerUnsupported],
+            combined.Check(Read("Patient?_filter=name eq x")).Select(m => m.Code).Order(StringComparer.Ordinal));
         Assert.Empty(combined.Check(Read("Patient?name=x")));
     }
 
@@ -502,6 +504,49 @@ public class ServerProfileTests
         Assert.Contains("_filter", One(Google("Patient?_filter=name eq x"), MessageCodes.ServerUnsupported, Severity.Warning).Text, StringComparison.Ordinal);
         Assert.Contains("near", One(Google("Location?near=1|2|3|km"), MessageCodes.ServerUnsupported, Severity.Warning).Text, StringComparison.Ordinal);
         Assert.Contains("identifier", One(Google("Observation?subject:identifier=a|1"), MessageCodes.ServerUnsupported, Severity.Warning).Text, StringComparison.Ordinal);
+    }
+
+    // _filter: checked by its name, as the raw one was, and never quoted.
+    private const string WithFilter = """{ "mode": "server", "resource": [ { "type": "Patient", "searchParam": [ { "name": "name" }, { "name": "gender" }, { "name": "_filter" } ] } ] }""";
+
+    [Fact]
+    public void Statement_that_lists_filter_gives_one_note_about_what_is_inside()
+    {
+        var statement = FromRest(WithFilter);
+        var note = One(statement.Check(Read("Patient?_filter=name eq Zyxwv and gender eq male&_filter=name co Qwvx")), MessageCodes.ServerNotStated, Severity.Note);
+        Assert.Contains("_filter", note.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain("Zyxwv", note.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain("Qwvx", note.Text, StringComparison.Ordinal);
+        Assert.IsType<FilterCriterion>(Read("Patient?_filter=name eq x").Criteria[0]);
+
+        var system = FromRest("""{ "mode": "server", "searchParam": [ { "name": "_filter" } ], "resource": [ { "type": "Patient", "searchParam": [ { "name": "name" } ] } ] }""");
+        One(system.Check(Read("Patient?_filter=name eq x")), MessageCodes.ServerNotStated, Severity.Note);
+    }
+
+    [Fact]
+    public void Statement_that_does_not_list_filter_gives_server_parameter()
+    {
+        var message = One(Statement.Check(Read("Patient?_filter=name eq Zyxwv")), MessageCodes.ServerParameter, Severity.Warning);
+        Assert.Contains("_filter", message.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain("Zyxwv", message.Text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Filter_next_to_other_parameters()
+    {
+        var statement = FromRest(WithFilter);
+        Assert.Equal(
+            [MessageCodes.ServerParameter, MessageCodes.ServerNotStated],
+            statement.Check(Read("Patient?birthdate=2000&_filter=name eq Zyxwv&name=x&gender=male")).Select(m => m.Code));
+
+        var google = Google("Patient?name=x&_filter=name eq Zyxwv&_query=Qwvx&gender=male");
+        Assert.Equal(2, google.Count);
+        Assert.All(google, m => Assert.Equal(MessageCodes.ServerUnsupported, m.Code));
+        Assert.Contains("_filter", google[0].Text, StringComparison.Ordinal);
+        Assert.All(google, m => Assert.DoesNotContain("Zyxwv", m.Text, StringComparison.Ordinal));
+
+        var both = Statement.With(ServerProfile.GoogleCloudHealthcare(FhirVersion.R4)).Check(Read("Patient?_filter=name eq Zyxwv&name=x"));
+        Assert.Equal([MessageCodes.ServerParameter, MessageCodes.ServerUnsupported], both.Select(m => m.Code).Order(StringComparer.Ordinal));
     }
 
     [Fact]

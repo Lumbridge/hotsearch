@@ -181,9 +181,9 @@ internal sealed class CapabilityRules : ServerRules
                 CheckParameter(types, has.ReferenceCode);
             }
 
-            if (checkFinal && criterion.Code is { } code)
+            if (checkFinal && criterion.Code is { } code && CheckParameter(types, code) && criterion.Name == "_filter")
             {
-                CheckParameter(types, code);
+                Note("A capability statement cannot say which operators and search parameters the server supports inside _filter.");
             }
 
             if (criterion.Chained)
@@ -214,11 +214,12 @@ internal sealed class CapabilityRules : ServerRules
             _ => false,
         };
 
-        private void CheckParameter(IReadOnlyList<string> types, string code)
+        // True when the statement lists the parameter for every type that it lists.
+        private bool CheckParameter(IReadOnlyList<string> types, string code)
         {
             if (rules._systemParameters?.Contains(code) == true)
             {
-                return;
+                return true;
             }
 
             if (types.Count == 0)
@@ -232,20 +233,23 @@ internal sealed class CapabilityRules : ServerRules
                     Add(Severity.Warning, MessageCodes.ServerParameter, $"The server's capability statement does not list the search parameter {code} for a search of all types.");
                 }
 
-                return;
+                return false;
             }
 
+            var listed = true;
             foreach (var type in types)
             {
                 // A type that is not listed has its own warning, or the statement lists no types.
                 if (rules._resources?.GetValueOrDefault(type) is not { } entry)
                 {
+                    listed = false;
                     continue;
                 }
 
                 if (entry.Parameters is null)
                 {
                     Note($"The capability statement does not list the search parameters of {type}.");
+                    listed = false;
                 }
                 else if (entry.Parameters.Contains(code))
                 {
@@ -254,8 +258,11 @@ internal sealed class CapabilityRules : ServerRules
                 else
                 {
                     Add(Severity.Warning, MessageCodes.ServerParameter, $"The server's capability statement does not list the search parameter {code} for {type}.");
+                    listed = false;
                 }
             }
+
+            return listed;
         }
 
         private void CheckInclude(Include include)

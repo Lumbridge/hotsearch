@@ -645,9 +645,10 @@ public static class QueryReader
 
                 i++;
             }
-            else if (chars[i] == '"' && (inString || i == 0 || char.IsWhiteSpace(chars[i - 1]) || chars[i - 1] is '+' or '(' or '['))
+            else if (chars[i] == '"' && (inString || (i > 0 && char.IsWhiteSpace(chars[i - 1]))))
             {
-                // A string starts a value, after white space; a quote inside a token, as in a"b, is part of it.
+                // A string starts a value, which follows white space (a + before it is a space by now). A quote inside a
+                // token, as in a"b, a("b or a["b, is part of the token.
                 inString = !inString;
             }
         }
