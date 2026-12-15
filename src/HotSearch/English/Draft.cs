@@ -244,6 +244,21 @@ internal sealed record ListState(ItemReader Reader, string Code, int ClauseStart
     /// <summary>Whether <c>without a system</c> covers the other codes of the list (R101).</summary>
     public NoSystemShare NoSystem { get; init; }
 
+    /// <summary>
+    /// The index of the first value of the group: the values since the name was last said (R108). Nothing is shared
+    /// across a group.
+    /// </summary>
+    public int GroupStart { get; init; }
+
+    /// <summary>The parts that a value of this group has: a system, a unit, a type.</summary>
+    public Parts Had { get; init; }
+
+    /// <summary>The parts that a value of an earlier group had, which this group does not share (R108).</summary>
+    public Parts Earlier { get; init; }
+
+    /// <summary>The first and next token of the ids with no type after an earlier group had one, or null.</summary>
+    public (int From, int To)? TypeNotShared { get; init; }
+
     /// <summary>The resource type that was named, which the ids after it with none share; or null.</summary>
     public string? Type { get; init; }
 
@@ -255,6 +270,23 @@ internal sealed record ListState(ItemReader Reader, string Code, int ClauseStart
     /// <see cref="Unit"/> (R100).
     /// </summary>
     public UnitRun? Unitless { get; init; }
+}
+
+/// <summary>The parts that values of a list can share.</summary>
+[Flags]
+internal enum Parts
+{
+    /// <summary>None.</summary>
+    None = 0,
+
+    /// <summary>A code system.</summary>
+    System = 1,
+
+    /// <summary>A unit.</summary>
+    Unit = 2,
+
+    /// <summary>A resource type.</summary>
+    Type = 4,
 }
 
 /// <summary>Numbers of a list with no unit, one after another.</summary>

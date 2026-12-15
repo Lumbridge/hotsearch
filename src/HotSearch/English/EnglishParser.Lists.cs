@@ -295,6 +295,15 @@ internal sealed partial class EnglishParser
             case TokenValue { System: null, Code: not null } when plainValue && list.Written:
                 next = next with { NotShared = (list.NotShared?.From ?? value.From, value.To) };
                 break;
+            case TokenValue { System: "" } when value.Next == value.To:
+                // "|2" is written with an empty system, its own (R99).
+                if (list.NotShared is { } empty)
+                {
+                    notes.Add(NotSharedNote(empty));
+                }
+
+                next = next with { System = null, Written = true, NotShared = null };
+                break;
             case TokenValue { System: { Length: > 0 } url }:
                 // A system ends the codes that had none after a written one.
                 if (list.NotShared is { } run)
@@ -313,11 +322,15 @@ internal sealed partial class EnglishParser
             case ReferenceValue { Type: null } when plainValue && list.Reader.LinkType is { } link:
                 notes.Add(TypeNote(value, link));
                 break;
+            case ReferenceValue { Type: null } when plainValue && list.Earlier.HasFlag(Parts.Type):
+                next = next with { TypeNotShared = (list.TypeNotShared?.From ?? value.From, value.To) };
+                break;
             case ReferenceValue { Type: { } own }:
                 next = next with { Type = own };
                 break;
         }
 
+        next = next with { Had = next.Had | PartsOf(value.Value) };
         var readings = new List<(ValueParse Value, Draft Draft, ListState List, List<Message> Notes)> { (value, draft, next, notes) };
         readings = [.. readings.SelectMany(r => ShareUnit(list, r.Value, r.Draft, r.List, r.Notes))];
         return [.. readings.SelectMany(r => ShareNoSystem(list, plainValue, r.Value, r.Draft, r.List, r.Notes))];
@@ -360,14 +373,14 @@ internal sealed partial class EnglishParser
     private static List<(ValueParse Value, Draft Draft, ListState List, List<Message> Notes)> ShareNoSystem(
         ListState list, bool plainValue, ValueParse value, Draft draft, ListState next, List<Message> notes)
     {
-        if (value.Value is TokenValue { System: "" })
+        if (value.Value is TokenValue { System: "" } && value.Next > value.To)
         {
             if (list.NoSystem != NoSystemShare.None)
             {
                 return [(value, draft, next, notes)];
             }
 
-            var all = MapList(draft, list, 0, v => v is TokenValue { System: null, Code: not null } t ? t with { System = string.Empty } : v);
+            var all = MapList(draft, list, list.GroupStart, v => v is TokenValue { System: null, Code: not null } t ? t with { System = string.Empty } : v);
             return
             [
                 (value, all, next with { NoSystem = NoSystemShare.Shared }, notes),
@@ -393,6 +406,15 @@ internal sealed partial class EnglishParser
         };
     }
 
+    // The parts that a value has.
+    private static Parts PartsOf(SearchValue value) => value switch
+    {
+        TokenValue { System.Length: > 0 } => Parts.System,
+        QuantityValue { Unit: not null } => Parts.Unit,
+        ReferenceValue { Type: not null } => Parts.Type,
+        _ => Parts.None,
+    };
+
     // The draft with the unit given to the run of numbers.
     private static Draft GiveUnit(Draft draft, ListState list, UnitRun run, QuantityValue unit) =>
         MapList(draft, list, run.Index, v => v is QuantityValue { Unit: null, System: null } n ? n with { System = unit.System, Unit = unit.Unit } : v);
@@ -409,17 +431,28 @@ internal sealed partial class EnglishParser
         Message(
             Severity.Note,
             MessageCodes.SystemNotShared,
-            $"\"{Original(run.From, run.To)}\" is read with no code system: a system written in a value is that value's own. To give a code a system, write it for each code, or name it once, as in \"LOINC 1234-5 or 5678-9\".",
+            $"\"{Original(run.From, run.To)}\" is read with no code system: a system written in a value, or given before the name is said again, is not shared. To give a code a system, write it for each code, or name it once, as in \"LOINC 1234-5 or 5678-9\".",
             run.From,
             run.To);
 
     // The draft and list with what the list left open settled before it closes or another clause joins it: numbers
-    // with no unit after a unit take that unit, and codes with no system after a written one get their note.
-    private (Draft Draft, ListState List) Settle(Draft draft, ListState list)
+    // with no unit after a unit take that unit, and codes, numbers and ids that did not take a part of an earlier group
+    // get their note. True for laterUnit when the clause after it, with the name said again, has a unit (R108).
+    private (Draft Draft, ListState List) Settle(Draft draft, ListState list, bool laterUnit = false)
     {
         if (list.Unitless is { } run && list.Unit is { } unit)
         {
             draft = GiveUnit(draft, list, run, unit).Add(UnitRunNote(run, unit, "given before it"));
+            list = list with { Unitless = null };
+        }
+        else if (list.Unitless is { } numbers && (laterUnit || list.Earlier.HasFlag(Parts.Unit)))
+        {
+            draft = draft.Add(Message(
+                Severity.Note,
+                MessageCodes.UnitNotShared,
+                $"\"{Original(numbers.From, numbers.To)}\" is read with no unit: a unit is not shared across a name that is said again. Give the unit for each number, or name the parameter once.",
+                numbers.From,
+                numbers.To));
             list = list with { Unitless = null };
         }
 
@@ -427,6 +460,17 @@ internal sealed partial class EnglishParser
         {
             draft = draft.Add(NotSharedNote(codes));
             list = list with { NotShared = null };
+        }
+
+        if (list.TypeNotShared is { } ids)
+        {
+            draft = draft.Add(Message(
+                Severity.Note,
+                MessageCodes.TypeNotShared,
+                $"\"{Original(ids.From, ids.To)}\" is read as an id with no type: a type is not shared across a name that is said again. Give the type for each id, as in Group/6.",
+                ids.From,
+                ids.To));
+            list = list with { TypeNotShared = null };
         }
 
         return (draft, list);
@@ -568,8 +612,9 @@ internal sealed partial class EnglishParser
     // The list with the value of a clause after "or", and the messages of the clause.
     private Draft MergeClause(Draft draft, ListState list, Draft basis, Draft read, ParsedCriterion added, int next, ListNeeds needs)
     {
-        // A clause with its own name ends what the values before it share.
-        (draft, list) = Settle(draft, list);
+        // A clause with its own name starts a new group, which shares nothing with the values before it (R108).
+        var own = read.List!;
+        (draft, list) = Settle(draft, list, own.Had.HasFlag(Parts.Unit));
         var messages = new List<Message>();
         for (var node = read.Messages; node is not null && !ReferenceEquals(node, basis.Messages); node = node.Tail)
         {
@@ -582,7 +627,10 @@ internal sealed partial class EnglishParser
             merged = merged.Add(messages[i]);
         }
 
-        var own = read.List!;
+        var value = ((ParameterCriterion)added.Criterion).Values[0];
+        var earlier = list.Earlier | list.Had;
+        var noSystem = earlier.HasFlag(Parts.System) && value is TokenValue { System: null, Code: not null };
+        var noType = earlier.HasFlag(Parts.Type) && value is ReferenceValue { Type: null } && own.Reader.LinkType is null;
         return merged with
         {
             OpenValue = read.OpenValue,
@@ -595,9 +643,14 @@ internal sealed partial class EnglishParser
                 Needs = needs,
                 Compared = own.Compared,
                 System = own.System,
-                Written = own.Written,
-                NoSystem = list.NoSystem == NoSystemShare.None ? own.NoSystem : list.NoSystem,
-                Type = own.Type ?? list.Type,
+                Written = own.Written || noSystem,
+                NotShared = noSystem ? (own.HeadTo, own.End) : null,
+                NoSystem = own.NoSystem,
+                GroupStart = list.Values,
+                Had = own.Had,
+                Earlier = earlier,
+                Type = own.Type,
+                TypeNotShared = noType ? (own.HeadTo, own.End) : null,
                 Unit = own.Unit,
                 Unitless = own.Unitless is { } run ? run with { Index = list.Values } : null,
             },
@@ -795,9 +848,10 @@ internal sealed partial class EnglishParser
             Range = value.Second is not null,
             Compared = !value.Negated && PrefixOf(value.Value) is not null && headTo < value.From ? Original(headTo, value.From) : null,
         };
+        list = list with { Had = PartsOf(value.Value) };
         return value.Value switch
         {
-            TokenValue { System: "" } => list with { NoSystem = NoSystemShare.Pending },
+            TokenValue { System: "" } when value.Next > value.To => list with { NoSystem = NoSystemShare.Pending },
             TokenValue { System: { } system } when headTo < value.From => list with { System = new CodeSystemName(system, Original(headTo, value.From)) },
             TokenValue { System: not null } => list with { Written = true },
             ReferenceValue { Type: { } type } => list with { Type = type },

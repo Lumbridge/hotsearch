@@ -342,6 +342,39 @@ public class AndOrTests
     [InlineData("observations with code 1 without a system or LOINC 2 or 3", "Observation?code=|1,http://loinc.org|2,http://loinc.org|3")]
     public void Without_a_system_with_nothing_to_share_has_one_reading(string text, string query) => Assert.Equal(query, Query(text));
 
+    // R108: a name said again starts a new group, which shares nothing with the values before it.
+    [Theory]
+    [InlineData("observations with code 1 without a system or code 2 or 3", "Observation?code=|1,2,3")]
+    [InlineData("observations with code 1 without a system or code 2 or 3 or 4", "Observation?code=|1,2,3,4")]
+    [InlineData("observations with code LOINC 1 or code LOINC 2 or 3", "Observation?code=http://loinc.org|1,http://loinc.org|2,http://loinc.org|3")]
+    public void A_name_said_again_shares_no_system_without_a_system(string text, string query) => Assert.Equal(query, Query(text));
+
+    [Fact]
+    public void Without_a_system_is_shared_only_inside_its_group() =>
+        Assert.Equal(
+            ["Observation?code=|1,2,3,4", "Observation?code=|1,|2,3,4"],
+            Readings("observations with code 1 without a system or 2 or code 3 or 4"));
+
+    [Theory]
+    [InlineData("observations with code LOINC 1 or code 2 or 3", "Observation?code=http://loinc.org|1,2,3", "system-not-shared", "2 or 3")]
+    [InlineData("observations with code LOINC 1 or |2 or 3", "Observation?code=http://loinc.org|1,|2,3", "system-not-shared", "3")]
+    [InlineData("observations with value 5 mg or value 6 or 7", "Observation?value-quantity=5||mg,6,7", "unit-not-shared", "6 or 7")]
+    [InlineData("observations with value 5 or value 6 mg", "Observation?value-quantity=5,6||mg", "unit-not-shared", "5")]
+    [InlineData("observations with subject Group/5 or subject 6", "Observation?subject=Group/5,6", "type-not-shared", "6")]
+    public void A_part_is_not_shared_across_a_name_said_again(string text, string query, string code, string at)
+    {
+        var result = Success(text);
+        Assert.Equal(query, result.Query!.Readable);
+        var message = Assert.Single(result.Messages);
+        Assert.Equal((code, Severity.Note), (message.Code, message.Severity));
+        Assert.Equal(at, At(text, message));
+    }
+
+    [Theory]
+    [InlineData("observations with value 5 mg or value 6 or 7 g", "Observation?value-quantity=5||mg,6||g,7||g")]
+    [InlineData("observations with subject Group/5 or subject Patient/6 or 7", "Observation?subject=Group/5,Patient/6,Patient/7")]
+    public void Sharing_works_inside_the_new_group(string text, string query) => Assert.Equal(query, Query(text));
+
     // R45: a quantity that can be a range is not said never to match.
     [Fact]
     public void A_quantity_that_can_be_a_range_does_not_warn() =>
