@@ -32,6 +32,15 @@ internal sealed class ParameterNames(FhirDefinitions definitions, CodeSystems co
 
     private readonly ConcurrentDictionary<string, PhraseTable<ParameterName>> _byType = new(StringComparer.Ordinal);
 
+    /// <summary>
+    /// The names that stand for the value parameters of each kind, such as <c>value</c> for value-quantity,
+    /// value-string, value-concept and value-date, when the type has no parameter of that name.
+    /// </summary>
+    public static IReadOnlyList<string> ValueGroups { get; } = ["value", "component-value", "combo-value"];
+
+    /// <summary>The kinds of value parameter that a value group stands for: value-quantity, value-date and so on.</summary>
+    public static IReadOnlyList<string> ValueSuffixes { get; } = ["quantity", "date", "concept", "string"];
+
     /// <summary>Every parameter name of the type that starts at the position, not only the longest.</summary>
     public IEnumerable<(ParameterName Name, int Next)> Match(string type, IReadOnlyList<Token> tokens, int position) =>
         For(type).Match(tokens, position);
@@ -57,6 +66,17 @@ internal sealed class ParameterNames(FhirDefinitions definitions, CodeSystems co
         entries.AddRange(Everyday
             .Where(e => definitions.Find(type, e.Code) is not null)
             .Select(e => (e.Phrase, new ParameterName(e.Code, null))));
+
+        // "value" for value-quantity, value-string, value-concept and value-date, on a type with no value of its own.
+        foreach (var group in ValueGroups)
+        {
+            if (definitions.Find(type, group) is null && ValueSuffixes.Any(s => definitions.Find(type, $"{group}-{s}") is not null))
+            {
+                var name = new ParameterName(group, null);
+                entries.Add((group, name));
+                entries.Add((group.Replace('-', ' '), name));
+            }
+        }
 
         if (definitions.Find(type, "identifier") is { Type: ParameterType.Token })
         {

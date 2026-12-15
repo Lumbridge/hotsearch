@@ -397,18 +397,6 @@ public class SimpleRequestTests
         Assert.Equal(Outcome.Failed, Translate(text).Outcome);
 
     [Theory]
-    [InlineData("patients with birthdate 1980")]
-    [InlineData("patients with date of birth 1980")]
-    [InlineData("patients with DOB 1980")]
-    [InlineData("observations with value-quantity 5")]
-    public void Dates_numbers_and_quantities_are_not_read_yet(string text)
-    {
-        var result = Translate(text);
-        Assert.Equal(Outcome.Failed, result.Outcome);
-        Assert.Contains(result.Messages, m => m.Severity == Severity.Error);
-    }
-
-    [Theory]
     [InlineData("date of birth")]
     [InlineData("birth date")]
     [InlineData("DOB")]
@@ -588,7 +576,7 @@ public class SimpleRequestTests
         const string text = "patients named Smith and gender male";
         var vocabulary = new Vocabulary(FhirDefinitions.For(FhirVersion.R4), new TranslatorOptions());
         var (tokens, _) = Tokenizer.Tokenize(text);
-        var draft = Assert.Single(new EnglishParser(vocabulary, text, tokens).Parse());
+        var draft = Assert.Single(new EnglishParser(vocabulary, text, tokens, DateTimeOffset.UnixEpoch).Parse());
         var criteria = draft.CriteriaInOrder();
         Assert.Equal(["named Smith", "gender male"], criteria.Select(c => text.Substring(c.Start, c.Length)));
         Assert.All(criteria, c => Assert.Equal(draft.Noun, c.Noun));

@@ -17,6 +17,18 @@ internal sealed class Vocabulary
 
     private static readonly FrozenSet<string> Reserved = ReservedWords.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
 
+    // The first words of clauses and of comparisons, which are never a unit after a number unless quoted. A later
+    // clause family adds the words that start its clauses here.
+    private static readonly string[] ClauseStartWords =
+    [
+        "with", "having", "who", "that", "whose", "named", "for", "born", "aged",
+        "after", "before", "since", "from", "to", "up", "until", "on", "in", "about", "around", "approximately",
+        "starting", "ending", "between", "over", "under", "at", "more", "greater", "less", "last", "this", "past", "next",
+        ">", ">=", "<", "<=",
+    ];
+
+    private static readonly FrozenSet<string> ClauseStarts = ClauseStartWords.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
+
     public Vocabulary(FhirDefinitions definitions, TranslatorOptions options)
     {
         Definitions = definitions;
@@ -45,6 +57,9 @@ internal sealed class Vocabulary
 
     /// <summary>True for a word that is never an unquoted value, in any case.</summary>
     public static bool IsReserved(string word) => Reserved.Contains(word);
+
+    /// <summary>True for a word that starts a clause or a comparison, in any case, so it is not a unit.</summary>
+    public static bool IsClauseStart(string word) => ClauseStarts.Contains(word);
 }
 
 /// <summary>

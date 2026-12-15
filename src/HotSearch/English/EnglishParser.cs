@@ -44,20 +44,26 @@ internal sealed partial class EnglishParser
     private readonly string _text;
     private readonly IReadOnlyList<Token> _tokens;
     private readonly ClauseParser[] _clauses;
+    private readonly DateTimeOffset _now;
+    private readonly DateOnly _today;
     private int _steps;
     private (int Position, int Priority, Message Message)? _failure;
 
     /// <param name="vocabulary">The words of the translator.</param>
     /// <param name="text">The original text.</param>
     /// <param name="tokens">The tokens of the text, at least one.</param>
-    public EnglishParser(Vocabulary vocabulary, string text, IReadOnlyList<Token> tokens)
+    /// <param name="now">The time now, in the caller's time zone, for dates such as today and ages.</param>
+    public EnglishParser(Vocabulary vocabulary, string text, IReadOnlyList<Token> tokens, DateTimeOffset now)
     {
         _vocabulary = vocabulary;
         _text = Tokenizer.Normalise(text);
         _tokens = tokens;
+        _now = now;
+        _today = DateOnly.FromDateTime(now.DateTime);
 
-        // The clause families. A later task adds its parser here.
-        _clauses = [SimpleClause, LinkClause];
+        // The clause families. A later task adds its parser here. Comparisons come first, so that at a tie their
+        // message about a comparison word wins over "not a parameter".
+        _clauses = [ComparisonClause, SimpleClause, LinkClause];
     }
 
     /// <summary>Reads one clause at a position, with every reading.</summary>
@@ -141,7 +147,10 @@ internal sealed partial class EnglishParser
                     throw new InvalidOperationException("A clause parser must read at least one token.");
                 }
 
-                results.Add(result);
+                // Only a comparison clause keeps a comparison to repeat; any other clause clears it.
+                results.Add(result.Draft.LastComparison is not null && ReferenceEquals(result.Draft.LastComparison, draft.LastComparison)
+                    ? (result.Draft with { LastComparison = null }, result.Next)
+                    : result);
             }
         }
     }

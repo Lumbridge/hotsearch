@@ -174,4 +174,16 @@ public static class MessageCodes
     /// <c>gender LOINC male</c>. The suggestion is the code alone, or the closest codes.
     /// </summary>
     public const string SystemNotAllowed = "system-not-allowed";
+
+    /// <summary>
+    /// Note: how a date such as 01/02/1980, whose day and month could be either way round, was read. Every such date
+    /// of a request is read the same way, so the note shows when another date settled the order.
+    /// </summary>
+    public const string DateOrder = "date-order";
+
+    /// <summary>
+    /// Note: a period such as <c>in the last 7 days</c> also matches later dates. The suggestion adds
+    /// <c>up to today</c>.
+    /// </summary>
+    public const string IncludesLaterDates = "includes-later-dates";
 }

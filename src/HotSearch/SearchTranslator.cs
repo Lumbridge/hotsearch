@@ -15,6 +15,7 @@ public sealed class SearchTranslator
 
     private readonly FhirDefinitions _definitions;
     private readonly Vocabulary _vocabulary;
+    private readonly TimeProvider _clock;
 
     /// <summary>Makes a translator.</summary>
     /// <param name="version">The FHIR version of the searches.</param>
@@ -34,6 +35,7 @@ public sealed class SearchTranslator
         var definitions = FhirDefinitions.For(version);
         _definitions = options.ExtraParameters.Count > 0 ? definitions.WithParameters(options.ExtraParameters) : definitions;
         _vocabulary = new Vocabulary(_definitions, options);
+        _clock = options.Clock;
     }
 
     /// <summary>Translates English into a search.</summary>
@@ -54,7 +56,8 @@ public sealed class SearchTranslator
             return Failed(new Message(Severity.Error, MessageCodes.EmptyRequest, "Say what to find, such as patients named Smith.", 0, 0, []));
         }
 
-        var parser = new EnglishParser(_vocabulary, text, tokens);
+        // Today is read once, so that every date of one translation uses the same day.
+        var parser = new EnglishParser(_vocabulary, text, tokens, _clock.GetLocalNow());
         try
         {
             var parses = parser.Parse().Select(d => (d.ToRequest(_definitions.Version), d.MessagesInOrder(), d.CriteriaInOrder()));

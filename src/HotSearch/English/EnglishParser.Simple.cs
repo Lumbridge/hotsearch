@@ -90,7 +90,7 @@ internal sealed partial class EnglishParser
                 continue;
             }
 
-            foreach (var value in Values(parameter, valueStart, system))
+            foreach (var value in Values(draft, parameter, valueStart, system))
             {
                 // The value words finish the longer name: "family name" is not family=name.
                 if (value.From == nameEnd && longer.Any(end => end <= value.To))
@@ -134,7 +134,7 @@ internal sealed partial class EnglishParser
             yield break;
         }
 
-        foreach (var value in Values(parameter, position + 1, null))
+        foreach (var value in Values(draft, parameter, position + 1, null))
         {
             yield return (Criterion(draft, parameter.Code, value, position, -1, -1), value.Next);
         }
@@ -174,18 +174,23 @@ internal sealed partial class EnglishParser
         }
     }
 
-    /// <summary>The draft with a criterion of one value, with the spans of its clause, name and value.</summary>
+    /// <summary>
+    /// The draft with the criterion of a value, with the spans of its clause, name and value: two criteria when the
+    /// value has a second one, such as <c>between</c>. A comparison sets <see cref="Draft.LastComparison"/>, a date
+    /// that needs an order of day and month sets <see cref="Draft.DateOrder"/>, and the value's notes are added.
+    /// </summary>
     /// <param name="draft">The draft.</param>
-    /// <param name="code">The parameter code.</param>
+    /// <param name="code">The parameter code, unless the value gives its own.</param>
     /// <param name="value">The value.</param>
     /// <param name="clauseStart">The first token of the clause.</param>
     /// <param name="nameFrom">The first token of the parameter name, or -1 when the clause names no parameter.</param>
     /// <param name="nameTo">The token after the name.</param>
     private Draft Criterion(Draft draft, string code, ValueParse value, int clauseStart, int nameFrom, int nameTo)
     {
+        var originalCode = code;
+        code = value.Code ?? code;
         var start = _tokens[clauseStart].Start;
-        var criterion = new ParameterCriterion([], code, null, [value.Value]);
-        var parsed = new ParsedCriterion(criterion, start, _tokens[value.Next - 1].End - start, draft.Noun)
+        var parsed = new ParsedCriterion(new ParameterCriterion([], code, null, [value.Value]), start, _tokens[value.Next - 1].End - start, draft.Noun)
         {
             ValueStart = _tokens[value.From].Start,
             ValueLength = _tokens[value.To - 1].End - _tokens[value.From].Start,
@@ -195,9 +200,32 @@ internal sealed partial class EnglishParser
             parsed = parsed with { NameStart = _tokens[nameFrom].Start, NameLength = _tokens[nameTo - 1].End - _tokens[nameFrom].Start };
         }
 
-        return draft.Add(parsed) with
+        var result = draft.Add(parsed);
+        if (value.Second is { } second)
+        {
+            result = result.Add(parsed with { Criterion = new ParameterCriterion([], code, null, [second]) });
+        }
+
+        Message? openNote = null;
+        foreach (var note in value.Notes)
+        {
+            result = result.Add(note);
+            openNote = note.Code == MessageCodes.IncludesLaterDates ? note : null;
+        }
+
+        var compared = value.Value is OrderedValue or QuantityValue && FindParameter(draft, code) is { } parameter
+            ? new LastComparison(
+                parameter,
+                value.IsAge,
+                openNote,
+                new[] { value.Value, value.Second }.OfType<QuantityValue>().FirstOrDefault(q => q.Unit is not null),
+                value.Code is not null && value.Code != originalCode ? ValueGroup(draft, originalCode) : null)
+            : null;
+        return result with
         {
             OpenValue = value.Open ? value.Next - 1 : -1,
+            DateOrder = value.Order == DateOrder.Unknown ? draft.DateOrder : value.Order,
+            LastComparison = compared,
         };
     }
 
@@ -215,6 +243,10 @@ internal sealed partial class EnglishParser
             if (FindParameter(draft, name.Code) is { } parameter)
             {
                 names.Add((parameter, name.IdentifierSystem, next));
+            }
+            else if (ValueGroup(draft, name.Code) is { } group)
+            {
+                names.Add((group, null, next));
             }
         }
 

@@ -25,12 +25,27 @@ internal enum ValueWarning
 /// <param name="Warning">A warning about the value.</param>
 internal readonly record struct ValueParse(SearchValue Value, int From, int To, int Next, bool Open, ValueWarning Warning = ValueWarning.None)
 {
+    /// <summary>A second value of the same parameter, as its own criterion, such as the upper end of <c>between</c>.</summary>
+    public SearchValue? Second { get; init; }
+
+    /// <summary>The parameter that the value is for, when it is not the one named, such as value-quantity for <c>value</c>.</summary>
+    public string? Code { get; init; }
+
+    /// <summary>The order of day and month that the value needs, or <see cref="DateOrder.Unknown"/>.</summary>
+    public DateOrder Order { get; init; }
+
+    /// <summary>Notes about the value, such as how a date was read.</summary>
+    public IReadOnlyList<Message> Notes { get; init; } = [];
+
+    /// <summary>True for an age, such as <c>aged over 18</c>, whose values are birth dates.</summary>
+    public bool IsAge { get; init; }
+
     /// <summary>A value of one token.</summary>
     public static ValueParse One(SearchValue value, int position, Token token, ValueWarning warning = ValueWarning.None) =>
         new(value, position, position + 1, position + 1, !token.Quoted, warning);
 }
 
-// Values by parameter type. Dates, numbers and quantities are added by a later task.
+// Values by parameter type. Dates, numbers and quantities are read in EnglishParser.Comparisons.cs.
 internal sealed partial class EnglishParser
 {
     private static readonly string[] Booleans = ["true", "false"];
@@ -39,10 +54,11 @@ internal sealed partial class EnglishParser
         new([("without a system", "without a system"), ("with no system", "with no system")]);
 
     /// <summary>The values of a parameter at the position.</summary>
+    /// <param name="draft">The draft so far, whose order of day and month a date must keep.</param>
     /// <param name="parameter">The parameter.</param>
     /// <param name="position">The position of the value.</param>
     /// <param name="identifierSystem">The system that the parameter name gave, such as NHS number, or null.</param>
-    private List<ValueParse> Values(ParameterDefinition parameter, int position, string? identifierSystem)
+    private List<ValueParse> Values(Draft draft, ParameterDefinition parameter, int position, string? identifierSystem)
     {
         if (position == _tokens.Count)
         {
@@ -50,8 +66,15 @@ internal sealed partial class EnglishParser
             return [];
         }
 
+        if (_valueGroups.TryGetValue(parameter, out var members))
+        {
+            return ValueGroupValues(draft, members, position);
+        }
+
         return parameter.Type switch
         {
+            ParameterType.Date or ParameterType.Number or ParameterType.Quantity =>
+                ComparisonValues(draft, parameter, position, new ReadMode()),
             ParameterType.Token => TokenValues(parameter, position, identifierSystem),
             ParameterType.String or ParameterType.Uri => TextValues(position),
             ParameterType.Reference => ReferenceValues(parameter, position),
@@ -309,6 +332,12 @@ internal sealed partial class EnglishParser
             }
 
             Fail(position, Specific, Error(MessageCodes.MissingValue, "The quotes are empty. Give a value.", position, position + 1));
+            return null;
+        }
+
+        if (ComparisonPhraseEnd(position) is { } end)
+        {
+            ComparisonAsValue(position, end);
             return null;
         }
 

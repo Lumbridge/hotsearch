@@ -1,3 +1,5 @@
+using HotSearch.Definitions;
+
 namespace HotSearch.English;
 
 /// <summary>A criterion with the part of the text that gave it and the noun it belongs to.</summary>
@@ -19,6 +21,18 @@ internal sealed record ParsedCriterion(Criterion Criterion, int Start, int Lengt
     /// <summary>The length of the value text.</summary>
     public int ValueLength { get; init; }
 }
+
+/// <summary>How a comparison clause compared, so that a comparison with no name after it can repeat it.</summary>
+/// <param name="Parameter">The parameter, such as birthdate or value-quantity.</param>
+/// <param name="IsAge">True for an age, such as <c>aged over 18</c>, which a repeat also reads as an age.</param>
+/// <param name="OpenNote">
+/// The note that a period such as <c>in the last 7 days</c> also matches later dates, while it is the newest message;
+/// an upper limit by today that repeats the parameter takes it away.
+/// </param>
+/// <param name="Unit">The quantity of the clause when it has a unit, so a repeat with no unit can also be read with it.</param>
+/// <param name="Group">The pseudo parameter of <c>value</c> when the clause named it, so a repeat chooses by shape again.</param>
+internal sealed record LastComparison(
+    ParameterDefinition Parameter, bool IsAge, Message? OpenNote, QuantityValue? Unit = null, ParameterDefinition? Group = null);
 
 /// <summary>An immutable list that shares its tail, so each parse adds an item without a copy. Newest first.</summary>
 /// <typeparam name="T">The item type.</typeparam>
@@ -68,6 +82,18 @@ internal sealed record Draft(
 {
     /// <summary>The noun id of the subject.</summary>
     public const int SubjectNoun = 0;
+
+    /// <summary>
+    /// The order of day and month that dates such as 01/02/1980 use, once a date has settled it. Every such date of
+    /// one request uses one order.
+    /// </summary>
+    public DateOrder DateOrder { get; init; }
+
+    /// <summary>
+    /// The comparison of the clause just read, or null. A comparison with no parameter name straight after it, such
+    /// as the second half of <c>born after 1980 and before 1990</c>, repeats its parameter. Any other clause clears it.
+    /// </summary>
+    public LastComparison? LastComparison { get; init; }
 
     /// <summary>A draft for a search on one type.</summary>
     public static Draft ForType(string type) =>
