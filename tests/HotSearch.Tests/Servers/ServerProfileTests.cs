@@ -1,0 +1,509 @@
+using System.Text.Json;
+using HotSearch.Definitions;
+using HotSearch.Query;
+using HotSearch.Servers;
+
+namespace HotSearch.Tests.Servers;
+
+public class ServerProfileTests
+{
+    // A small hand-written statement: Patient with name only.
+    private const string PatientNameOnly = """
+        {
+          "resourceType": "CapabilityStatement",
+          "status": "active",
+          "kind": "instance",
+          "fhirVersion": "4.0.1",
+          "format": ["json"],
+          "rest": [
+            {
+              "mode": "server",
+              "resource": [
+                { "type": "Patient", "searchParam": [ { "name": "name", "type": "string" } ] }
+              ]
+            }
+          ]
+        }
+        """;
+
+    private static readonly ServerProfile Statement = ServerProfile.FromCapabilityStatement(PatientNameOnly);
+
+    private static SearchRequest Read(string query, FhirVersion version = FhirVersion.R4)
+    {
+        var (request, messages) = QueryReader.Read(query, FhirDefinitions.For(version));
+        Assert.NotNull(request);
+        Assert.DoesNotContain(messages, m => m.Severity == Severity.Error);
+        return request;
+    }
+
+    private static ServerProfile FromRest(string rest) => ServerProfile.FromCapabilityStatement(
+        $$"""{ "resourceType": "CapabilityStatement", "rest": [ {{rest}} ] }""");
+
+    private static IReadOnlyList<Message> Google(string query, FhirVersion version = FhirVersion.R4, bool asPost = false) =>
+        ServerProfile.GoogleCloudHealthcare(version).Check(Read(query, version), asPost);
+
+    private static Message One(IReadOnlyList<Message> messages, string code, Severity severity)
+    {
+        var message = Assert.Single(messages);
+        Assert.Equal(code, message.Code);
+        Assert.Equal(severity, message.Severity);
+        return message;
+    }
+
+    // The brief's cases.
+    [Fact]
+    public void Listed_parameter_gives_nothing() => Assert.Empty(Statement.Check(Read("Patient?name=x")));
+
+    [Fact]
+    public void Unlisted_parameter_is_a_warning()
+    {
+        var message = One(Statement.Check(Read("Patient?gender=male")), MessageCodes.ServerParameter, Severity.Warning);
+        Assert.Contains("gender", message.Text, StringComparison.Ordinal);
+        Assert.Contains("Patient", message.Text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Unlisted_resource_is_a_warning()
+    {
+        var message = One(Statement.Check(Read("Observation?code=x")), MessageCodes.ServerResource, Severity.Warning);
+        Assert.Contains("Observation", message.Text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Modifier_is_not_stated() =>
+        One(Statement.Check(Read("Patient?name:exact=x")), MessageCodes.ServerNotStated, Severity.Note);
+
+    [Fact]
+    public void Codes_are_the_message_code_constants()
+    {
+        Assert.Equal("server-resource", MessageCodes.ServerResource);
+        Assert.Equal("server-parameter", MessageCodes.ServerParameter);
+        Assert.Equal("server-include", MessageCodes.ServerInclude);
+        Assert.Equal("server-not-stated", MessageCodes.ServerNotStated);
+        Assert.Equal("server-unsupported", MessageCodes.ServerUnsupported);
+    }
+
+    // R67: text that is not a capability statement throws, without the text in the message.
+    [Theory]
+    [InlineData("not json Zyxwv")]
+    [InlineData("{ \"resourceType\": \"Zyxwv\" ")]
+    [InlineData("[\"Zyxwv\"]")]
+    [InlineData("\"Zyxwv\"")]
+    [InlineData("{ \"resourceType\": \"Patient\", \"id\": \"Zyxwv\" }")]
+    [InlineData("{ \"resourceType\": \"CapabilityStatement\", \"id\": \"Zyxwv\" }")]
+    [InlineData("{ \"resourceType\": \"CapabilityStatement\", \"id\": \"Zyxwv\", \"rest\": [] }")]
+    [InlineData("{ \"resourceType\": \"CapabilityStatement\", \"id\": \"Zyxwv\", \"rest\": [ { \"mode\": \"client\" } ] }")]
+    [InlineData("{ \"resourceType\": \"CapabilityStatement\", \"id\": \"Zyxwv\", \"rest\": [ { \"resource\": [] } ] }")]
+    [InlineData("{ \"resourceType\": \"CapabilityStatement\", \"id\": \"Zyxwv\", \"rest\": { \"mode\": \"server\" } }")]
+    [InlineData("")]
+    public void Not_a_capability_statement_throws(string json)
+    {
+        var e = Assert.Throws<ArgumentException>(() => ServerProfile.FromCapabilityStatement(json));
+        Assert.DoesNotContain("Zyxwv", e.Message, StringComparison.Ordinal);
+        Assert.Null(e.InnerException);
+    }
+
+    [Fact]
+    public void Null_throws()
+    {
+        Assert.Throws<ArgumentNullException>(() => ServerProfile.FromCapabilityStatement(null!));
+        Assert.Throws<ArgumentNullException>(() => Statement.Check(null!));
+        Assert.Throws<ArgumentNullException>(() => Statement.With(null!));
+        Assert.Throws<ArgumentOutOfRangeException>(() => ServerProfile.GoogleCloudHealthcare((FhirVersion)99));
+    }
+
+    [Fact]
+    public void Missing_resources_are_not_stated()
+    {
+        var profile = FromRest("""{ "mode": "server" }""");
+        One(profile.Check(Read("Patient?name=x")), MessageCodes.ServerNotStated, Severity.Note);
+    }
+
+    [Fact]
+    public void Missing_search_parameters_are_not_stated()
+    {
+        var profile = FromRest("""{ "mode": "server", "resource": [ { "type": "Patient" } ] }""");
+        var message = One(profile.Check(Read("Patient?name=x&gender=male")), MessageCodes.ServerNotStated, Severity.Note);
+        Assert.Contains("Patient", message.Text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Wrong_kinds_inside_a_statement_are_not_stated()
+    {
+        var profile = FromRest("""{ "mode": "server", "resource": [ 5, { "type": 7 }, { "type": "Patient", "searchParam": "x" } ] }""");
+        One(profile.Check(Read("Patient?name=x")), MessageCodes.ServerNotStated, Severity.Note);
+    }
+
+    [Fact]
+    public void The_server_entry_is_used_when_there_is_also_a_client_entry()
+    {
+        var profile = FromRest("""
+            { "mode": "client", "resource": [ { "type": "Observation", "searchParam": [ { "name": "code" } ] } ] },
+            { "mode": "server", "resource": [ { "type": "Patient", "searchParam": [ { "name": "name" } ] } ] }
+            """);
+        Assert.Empty(profile.Check(Read("Patient?name=x")));
+        One(profile.Check(Read("Observation?code=x")), MessageCodes.ServerResource, Severity.Warning);
+    }
+
+    // R68: what is checked.
+    [Fact]
+    public void System_level_parameter_is_listed_for_every_type()
+    {
+        var profile = FromRest("""
+            { "mode": "server", "searchParam": [ { "name": "_id" } ],
+              "resource": [ { "type": "Patient", "searchParam": [ { "name": "name" } ] } ] }
+            """);
+        Assert.Empty(profile.Check(Read("Patient?_id=1&name=x")));
+        Assert.Empty(profile.Check(Read("?_id=1")));
+        One(profile.Check(Read("?_type=Patient&_lastUpdated=2020")), MessageCodes.ServerParameter, Severity.Warning);
+    }
+
+    [Fact]
+    public void Each_type_of_a_type_list_is_checked()
+    {
+        var messages = Statement.Check(Read("?_type=Patient,Observation&_id=1"));
+        Assert.Equal(
+            [MessageCodes.ServerResource, MessageCodes.ServerParameter],
+            messages.Select(m => m.Code));
+        Assert.Contains("Observation", messages[0].Text, StringComparison.Ordinal);
+        Assert.Contains("_id", messages[1].Text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Compartment_type_is_checked()
+    {
+        One(Statement.Check(Read("Patient/23/Observation?code=x")), MessageCodes.ServerResource, Severity.Warning);
+        Assert.Empty(Statement.Check(Read("Patient/23/Patient?name=x")));
+    }
+
+    private const string Includes = """
+        { "mode": "server", "resource": [
+          { "type": "Patient", "searchParam": [ { "name": "name" } ],
+            "searchInclude": [ "Patient:organization" ], "searchRevInclude": [ "Encounter:patient" ] },
+          { "type": "Observation", "searchParam": [ { "name": "code" } ] },
+          { "type": "Encounter", "searchParam": [ { "name": "status" } ], "searchInclude": [ "*" ] } ] }
+        """;
+
+    [Theory]
+    [InlineData("Patient?_include=Patient:organization")]
+    [InlineData("Patient?_revinclude=Encounter:patient")]
+    [InlineData("Encounter?_include=Encounter:subject")]
+    [InlineData("Encounter?_include=Encounter:*")]
+    public void Listed_include_gives_nothing(string query) => Assert.Empty(FromRest(Includes).Check(Read(query)));
+
+    [Theory]
+    [InlineData("Patient?_include=Patient:general-practitioner", "general-practitioner")]
+    [InlineData("Patient?_include=Patient:*", "*")]
+    [InlineData("Patient?_revinclude=Observation:subject", "Observation:subject")]
+    public void Unlisted_include_is_a_warning(string query, string named)
+    {
+        var message = One(FromRest(Includes).Check(Read(query)), MessageCodes.ServerInclude, Severity.Warning);
+        Assert.Contains(named, message.Text, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("Observation?_include=Observation:subject")]
+    [InlineData("Observation?_revinclude=Provenance:target")]
+    [InlineData("Encounter?_revinclude=Observation:encounter")]
+    public void Include_with_no_list_is_not_stated(string query) =>
+        One(FromRest(Includes).Check(Read(query)), MessageCodes.ServerNotStated, Severity.Note);
+
+    [Fact]
+    public void Include_with_a_target_type_matches_the_list_without_one() =>
+        Assert.Empty(FromRest(Includes).Check(Read("Patient?_include=Patient:organization:Organization")));
+
+    [Theory]
+    [InlineData("Patient?name:exact=x&name:contains=y")]
+    [InlineData("Patient?name=x&_sort=name&_elements=name&_summary=data")]
+    [InlineData("Patient?name=x&_include:iterate=Patient:organization&_revinclude:iterate=Encounter:patient")]
+    public void Each_kind_is_noted_once(string query)
+    {
+        var profile = FromRest("""
+            { "mode": "server", "resource": [ { "type": "Patient", "searchParam": [ { "name": "name" } ],
+              "searchInclude": [ "Patient:organization" ], "searchRevInclude": [ "Encounter:patient" ] } ] }
+            """);
+        One(profile.Check(Read(query)), MessageCodes.ServerNotStated, Severity.Note);
+    }
+
+    [Fact]
+    public void Each_kind_has_its_own_note()
+    {
+        var profile = FromRest("""
+            { "mode": "server", "resource": [ { "type": "Observation", "searchParam": [
+              { "name": "code" }, { "name": "date" }, { "name": "subject" }, { "name": "derived-from" } ] } ] }
+            """);
+        var messages = profile.Check(Read(
+            "Observation?code:text=x&date=gt2020&subject.name=y&_has:Observation:derived-from:code=z&code-value-quantity=a$5&_sort=date"));
+        Assert.All(messages, m => Assert.Equal(MessageCodes.ServerNotStated, m.Code));
+        Assert.All(messages, m => Assert.Equal(Severity.Note, m.Severity));
+
+        // modifiers, prefixes, chains, _has, composites, result parameters.
+        Assert.Equal(6, messages.Count);
+        Assert.Equal(6, messages.Select(m => m.Text).Distinct().Count());
+    }
+
+    [Fact]
+    public void Listed_composite_and_result_parameter_give_nothing()
+    {
+        var profile = FromRest("""
+            { "mode": "server", "searchParam": [ { "name": "_sort" } ],
+              "resource": [ { "type": "Observation", "searchParam": [ { "name": "code-value-quantity" } ] } ] }
+            """);
+        Assert.Empty(profile.Check(Read("Observation?code-value-quantity=a$5&_sort=code-value-quantity")));
+    }
+
+    [Fact]
+    public void Count_format_and_pretty_give_nothing() =>
+        Assert.Empty(Statement.Check(Read("Patient?name=x&_count=10&_format=json&_pretty=true")));
+
+    [Fact]
+    public void Chain_checks_the_first_parameter_on_the_type_searched()
+    {
+        var messages = Statement.Check(Read("Patient?general-practitioner:Practitioner.name=x"));
+        Assert.Equal(
+            [(MessageCodes.ServerParameter, Severity.Warning), (MessageCodes.ServerNotStated, Severity.Note)],
+            messages.Select(m => (m.Code, m.Severity)));
+        Assert.Contains("general-practitioner", messages[0].Text, StringComparison.Ordinal);
+        Assert.DoesNotContain(messages, m => m.Code == MessageCodes.ServerResource);
+    }
+
+    [Fact]
+    public void Has_checks_the_parameter_on_the_other_type()
+    {
+        var profile = FromRest("""
+            { "mode": "server", "resource": [ { "type": "Patient", "searchParam": [ { "name": "name" } ] },
+              { "type": "Observation", "searchParam": [ { "name": "code" } ] } ] }
+            """);
+        var messages = profile.Check(Read("Patient?_has:Observation:patient:code=x"));
+        Assert.Equal(
+            [(MessageCodes.ServerParameter, Severity.Warning), (MessageCodes.ServerNotStated, Severity.Note)],
+            messages.Select(m => (m.Code, m.Severity)));
+        Assert.Contains("patient", messages[0].Text, StringComparison.Ordinal);
+        Assert.Contains("Observation", messages[0].Text, StringComparison.Ordinal);
+
+        var other = Statement.Check(Read("Patient?_has:Observation:patient:code=x"));
+        Assert.Equal([MessageCodes.ServerResource, MessageCodes.ServerNotStated], other.Select(m => m.Code));
+    }
+
+    // R69: messages.
+    [Fact]
+    public void Messages_are_about_the_whole_request_have_no_value_and_no_suggestions()
+    {
+        var messages = Statement.Check(Read("Observation?code=Zyxwv&subject.name=Zyxwv"))
+            .Concat(Statement.Check(Read("Patient?gender=male&family=Zyxwv&name:exact=Zyxwv&birthdate=gt1999-01-01")))
+            .Concat(ServerProfile.GoogleCloudHealthcare(FhirVersion.R4).Check(Read("Patient?_content=Zyxwv and Qwvx&_filter=name eq Zyxwv&_query=Zyxwv")))
+            .ToList();
+        Assert.NotEmpty(messages);
+        Assert.All(messages, m =>
+        {
+            Assert.Equal(0, m.Start);
+            Assert.Equal(0, m.Length);
+            Assert.Empty(m.Suggestions);
+            Assert.DoesNotContain("Zyxwv", m.Text, StringComparison.Ordinal);
+            Assert.DoesNotContain("Qwvx", m.Text, StringComparison.Ordinal);
+        });
+    }
+
+    [Fact]
+    public void Equal_messages_appear_once() =>
+        One(Statement.Check(Read("Patient?gender=male&gender=female")), MessageCodes.ServerParameter, Severity.Warning);
+
+    [Fact]
+    public void Messages_are_in_the_order_of_the_request()
+    {
+        var messages = Statement.Check(Read("Patient?gender=male&name:exact=x&birthdate=2000&_revinclude=Encounter:patient"));
+        Assert.Equal(4, messages.Count);
+        Assert.Contains("gender", messages[0].Text, StringComparison.Ordinal);
+        Assert.Equal(MessageCodes.ServerNotStated, messages[1].Code);
+        Assert.Contains("birthdate", messages[2].Text, StringComparison.Ordinal);
+        Assert.Equal(MessageCodes.ServerNotStated, messages[3].Code);
+    }
+
+    // R70: With.
+    [Fact]
+    public void With_gives_the_messages_of_both_once_each()
+    {
+        var gender = FromRest("""{ "mode": "server", "resource": [ { "type": "Patient", "searchParam": [ { "name": "gender" } ] } ] }""");
+        var both = Statement.With(gender);
+
+        var name = One(both.Check(Read("Patient?gender=male")), MessageCodes.ServerParameter, Severity.Warning);
+        Assert.Contains("gender", name.Text, StringComparison.Ordinal);
+        One(both.Check(Read("Patient?name=x")), MessageCodes.ServerParameter, Severity.Warning);
+        One(both.Check(Read("Observation?code=x")), MessageCodes.ServerResource, Severity.Warning);
+        Assert.Equal(2, both.Check(Read("Patient?name=x&gender=male")).Count);
+    }
+
+    [Fact]
+    public void With_passes_only_what_both_allow()
+    {
+        var wide = FromRest("""{ "mode": "server", "resource": [ { "type": "Patient", "searchParam": [ { "name": "name" }, { "name": "_filter" } ] } ] }""");
+        Assert.Empty(wide.With(Statement).Check(Read("Patient?name=x")));
+        Assert.Empty(wide.Check(Read("Patient?_filter=name eq x")));
+
+        var combined = wide.With(ServerProfile.GoogleCloudHealthcare(FhirVersion.R4));
+        One(combined.Check(Read("Patient?_filter=name eq x")), MessageCodes.ServerUnsupported, Severity.Warning);
+        Assert.Empty(combined.Check(Read("Patient?name=x")));
+    }
+
+    [Fact]
+    public void With_keeps_the_order_of_the_request()
+    {
+        var google = ServerProfile.GoogleCloudHealthcare(FhirVersion.R4);
+        var messages = google.With(Statement).Check(Read("Patient?gender=male&_query=x&_format=xml"));
+        Assert.Equal(
+            [MessageCodes.ServerParameter, MessageCodes.ServerUnsupported, MessageCodes.ServerParameter, MessageCodes.ServerUnsupported],
+            messages.Select(m => m.Code));
+    }
+
+    // R71: the Google profile. One case for each item in the design's list, in R4.
+    [Theory]
+    [InlineData("Patient?_filter=name eq x")]
+    [InlineData("Patient?_query=x")]
+    [InlineData("Patient?_list=42")]
+    [InlineData("Observation?subject:identifier=http://acme.org/mrn|123")]
+    [InlineData("Patient?identifier:of-type=http://terminology.hl7.org/CodeSystem/v2-0203|MR|446053")]
+    [InlineData("Patient?_contained=true")]
+    [InlineData("Patient?_containedType=contained")]
+    [InlineData("Patient?_summary=count")]
+    [InlineData("Patient?_summary=true")]
+    [InlineData("Location?near=-83.694810|42.256500|11.20|km")]
+    [InlineData("Patient?_revinclude=Encounter:*")]
+    [InlineData("Patient?_format=xml")]
+    [InlineData("Patient?_format=application/fhir+xml")]
+    [InlineData("CodeSystem?context-type-value=focus$x")]
+    [InlineData("?_type=Patient&gender=male")]
+    [InlineData("Observation?_sort=subject")]
+    [InlineData("ValueSet?_sort=url")]
+    public void Google_r4_limits_of_the_design(string query) =>
+        One(Google(query), MessageCodes.ServerUnsupported, Severity.Warning);
+
+    [Fact]
+    public void Google_rejects_a_form_body() =>
+        One(Google("Patient?name=x", asPost: true), MessageCodes.ServerUnsupported, Severity.Warning);
+
+    [Theory]
+    [InlineData("Patient?name=x")]
+    [InlineData("Patient?_revinclude=Encounter:patient")]
+    [InlineData("Observation?code-value-quantity=http://loinc.org|11557-6$6.2")]
+    [InlineData("DocumentReference?relationship=DocumentReference/1$replaces")]
+    [InlineData("?_type=Patient,Observation&_id=1")]
+    [InlineData("Observation?_sort=status,-date,value-quantity,code,_lastUpdated")]
+    [InlineData("Patient?_include=Patient:*&_count=1000&_format=json&_summary=data")]
+    [InlineData("Patient?_content=cancer -metastases")]
+    [InlineData("?_type=Patient&_content=cancer")]
+    [InlineData("?_type=Patient&_has:Observation:patient:code=x")]
+    [InlineData("Observation?subject:Patient.name=x&_has:Provenance:target:agent=y")]
+    public void Google_r4_allows(string query) => Assert.Empty(Google(query));
+
+    // Limits that the conformance page adds to the design's list.
+    [Theory]
+    [InlineData("Patient?phonetic=smith")]
+    [InlineData("Group?characteristic-value=gender$mixed")]
+    [InlineData("Bundle?composition=Composition/1")]
+    [InlineData("Bundle?composition.title=x")]
+    [InlineData("ActivityDefinition?depends-on=http://example.org/Library/1")]
+    [InlineData("Patient?_content=(bone or liver)")]
+    [InlineData("Patient?_content=bone AND liver")]
+    [InlineData("Patient?_count=1001")]
+    [InlineData("?_content=cancer")]
+    [InlineData("Observation?subject:Location.near=1|2|3|km")]
+    public void Google_r4_limits_from_the_pages(string query) =>
+        One(Google(query), MessageCodes.ServerUnsupported, Severity.Warning);
+
+    [Fact]
+    public void Google_messages_name_the_parameter()
+    {
+        Assert.Contains("_filter", One(Google("Patient?_filter=name eq x"), MessageCodes.ServerUnsupported, Severity.Warning).Text, StringComparison.Ordinal);
+        Assert.Contains("near", One(Google("Location?near=1|2|3|km"), MessageCodes.ServerUnsupported, Severity.Warning).Text, StringComparison.Ordinal);
+        Assert.Contains("identifier", One(Google("Observation?subject:identifier=a|1"), MessageCodes.ServerUnsupported, Severity.Warning).Text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Google_filter_is_checked_by_name()
+    {
+        var request = new SearchRequest(
+            FhirVersion.R4, new TypeScope("Patient"), [new RawCriterion("_filter", "name eq x")], [], new ResultOptions());
+        One(ServerProfile.GoogleCloudHealthcare(FhirVersion.R4).Check(request), MessageCodes.ServerUnsupported, Severity.Warning);
+    }
+
+    [Fact]
+    public void Google_gives_one_message_for_each_limit()
+    {
+        var messages = Google("Patient?_query=a&_list=1&_list=2&_format=xml&_summary=count", asPost: true);
+        Assert.Equal(5, messages.Count);
+        Assert.Equal(5, messages.Select(m => m.Text).Distinct().Count());
+    }
+
+    // STU3 and R5 come from their own sections of the conformance page.
+    [Theory]
+    [InlineData("Patient?_filter=name eq x")]
+    [InlineData("Patient?_query=x")]
+    [InlineData("Patient?_list=42")]
+    [InlineData("Patient?_contained=true")]
+    [InlineData("Patient?_summary=count")]
+    [InlineData("Location?near=42.256500:-83.694810")]
+    [InlineData("Location?near-distance=11.20|http://unitsofmeasure.org|km")]
+    [InlineData("Sequence?coordinate=1$lt45$gt10")]
+    [InlineData("Patient?_revinclude=Encounter:*")]
+    [InlineData("Patient?_format=xml")]
+    [InlineData("Observation?_sort=subject")]
+    [InlineData("Patient?phonetic=smith")]
+    public void Google_stu3_limits(string query) =>
+        One(Google(query, FhirVersion.Stu3), MessageCodes.ServerUnsupported, Severity.Warning);
+
+    [Theory]
+    [InlineData("?_type=Patient&gender=male")]
+    [InlineData("Observation?related=Observation/1$has-member")]
+    [InlineData("ActivityDefinition?depends-on=Library/1")]
+    [InlineData("Patient?name=x&_revinclude=Encounter:patient")]
+    public void Google_stu3_has_no_r4_only_limits(string query) => Assert.Empty(Google(query, FhirVersion.Stu3));
+
+    [Theory]
+    [InlineData("Patient?_filter=name eq x")]
+    [InlineData("Patient?_language=en")]
+    [InlineData("Patient?_in=Group/1")]
+    [InlineData("Observation?code:text=headache")]
+    [InlineData("Observation?code:code-text=headache")]
+    [InlineData("Observation?subject:identifier=a|1")]
+    [InlineData("Observation?subject:not-in=http://example.org/vs")]
+    [InlineData("ValueSet?url:contains=example")]
+    [InlineData("Observation?subject:below=Patient/1")]
+    [InlineData("Location?contains=1|2")]
+    [InlineData("DocumentReference?relationship=a$b")]
+    [InlineData("Observation?value-canonical=http://example.org/a")]
+    [InlineData("QuestionnaireResponse?item-subject=true")]
+    public void Google_r5_limits(string query) =>
+        One(Google(query, FhirVersion.R5), MessageCodes.ServerUnsupported, Severity.Warning);
+
+    [Theory]
+    [InlineData("Observation?code:text=headache")]
+    [InlineData("Observation?subject:below=Patient/1")]
+    public void Google_r4_has_no_r5_only_limits(string query) => Assert.Empty(Google(query));
+
+    [Fact]
+    public void Google_profile_is_for_one_version() =>
+        Assert.Throws<ArgumentException>(() => ServerProfile.GoogleCloudHealthcare(FhirVersion.R4).Check(Read("Patient?name=x", FhirVersion.R5)));
+
+    [Fact]
+    public void Google_data_file_has_its_sources_and_the_date_read()
+    {
+        using var stream = typeof(ServerProfile).Assembly.GetManifestResourceStream("HotSearch.Servers.Data.google-cloud-healthcare.json");
+        Assert.NotNull(stream);
+        using var document = JsonDocument.Parse(stream);
+        var sources = document.RootElement.GetProperty("sources").EnumerateObject().ToList();
+        Assert.NotEmpty(sources);
+        Assert.All(sources, s =>
+        {
+            Assert.StartsWith("https://cloud.google.com/healthcare-api/docs/", s.Value.GetProperty("url").GetString(), StringComparison.Ordinal);
+            Assert.Equal("2026-12-15", s.Value.GetProperty("read").GetString());
+        });
+
+        var versions = document.RootElement.GetProperty("versions");
+        foreach (var version in (string[])["STU3", "R4", "R5"])
+        {
+            var limits = versions.GetProperty(version).GetProperty("limits").EnumerateArray().ToList();
+            Assert.NotEmpty(limits);
+            Assert.All(limits, l => Assert.Contains(sources, s => s.Name == l.GetProperty("source").GetString()));
+        }
+    }
+}

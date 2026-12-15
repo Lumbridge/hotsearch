@@ -1,0 +1,66 @@
+{
+  "server": "Google Cloud Healthcare API",
+  "sources": {
+    "conformance": { "url": "https://cloud.google.com/healthcare-api/docs/fhir", "read": "2026-12-15" },
+    "search": { "url": "https://cloud.google.com/healthcare-api/docs/how-tos/fhir-search", "read": "2026-12-15" },
+    "advancedSearch": { "url": "https://cloud.google.com/healthcare-api/docs/how-tos/fhir-advanced-search", "read": "2026-12-15" }
+  },
+  "versions": {
+    "STU3": {
+      "limits": [
+        { "kind": "parameters", "source": "conformance", "section": "STU3", "values": ["Group-characteristic-value", "Sequence-coordinate", "Location-near", "Location-near-distance", "Bundle-composition", "Bundle-message"] },
+        { "kind": "phonetic", "source": "conformance", "section": "STU3" },
+        { "kind": "resultParameters", "source": "conformance", "section": "STU3", "values": ["_contained", "_containedType"] },
+        { "kind": "summaryValues", "source": "conformance", "section": "STU3", "values": ["count", "true"] },
+        { "kind": "contentOperators", "source": "conformance", "section": "STU3" },
+        { "kind": "specialParameters", "source": "conformance", "section": "STU3", "values": ["_query", "_filter", "_list"] },
+        { "kind": "sortTypes", "source": "conformance", "section": "STU3", "values": ["number", "date", "string", "token", "quantity"] },
+        { "kind": "postForm", "source": "conformance", "section": "STU3" },
+        { "kind": "revincludeWildcard", "source": "conformance", "section": "STU3" },
+        { "kind": "xml", "source": "conformance", "section": "STU3" },
+        { "kind": "maxCount", "source": "search", "section": "Pagination and sorting", "value": 1000 },
+        { "kind": "contentNeedsType", "source": "advancedSearch", "section": "Text search" }
+      ]
+    },
+    "R4": {
+      "limits": [
+        { "kind": "parameters", "source": "conformance", "section": "R4", "values": ["Group-characteristic-value", "Location-near", "Bundle-composition", "Bundle-message"] },
+        { "kind": "phonetic", "source": "conformance", "section": "R4" },
+        { "kind": "resultParameters", "source": "conformance", "section": "R4", "values": ["_contained", "_containedType"] },
+        { "kind": "summaryValues", "source": "conformance", "section": "R4", "values": ["count", "true"] },
+        { "kind": "contentOperators", "source": "conformance", "section": "R4" },
+        { "kind": "specialParameters", "source": "conformance", "section": "R4", "values": ["_query", "_filter", "_list"] },
+        { "kind": "sortTypes", "source": "conformance", "section": "R4", "values": ["number", "date", "string", "token", "quantity"] },
+        { "kind": "modifiers", "source": "conformance", "section": "R4", "values": ["token:of-type", "reference:identifier"] },
+        { "kind": "canonicalReferences", "source": "conformance", "section": "R4" },
+        { "kind": "typeCommonOnly", "source": "conformance", "section": "R4" },
+        { "kind": "composites", "source": "conformance", "section": "R4", "values": ["DocumentReference-relationship", "Observation-code-value-concept", "Observation-code-value-date", "Observation-code-value-quantity", "Observation-code-value-string", "Observation-combo-code-value-concept", "Observation-combo-code-value-quantity", "Observation-component-code-value-concept", "Observation-component-code-value-quantity"] },
+        { "kind": "postForm", "source": "conformance", "section": "R4" },
+        { "kind": "revincludeWildcard", "source": "conformance", "section": "R4" },
+        { "kind": "xml", "source": "conformance", "section": "R4" },
+        { "kind": "maxCount", "source": "search", "section": "Pagination and sorting", "value": 1000 },
+        { "kind": "contentNeedsType", "source": "advancedSearch", "section": "Text search" }
+      ]
+    },
+    "R5": {
+      "limits": [
+        { "kind": "parameters", "source": "conformance", "section": "R5", "values": ["Group-characteristic-value", "Location-near", "Location-contains", "DocumentReference-relationship", "Bundle-composition", "Bundle-message", "Observation-component-value-canonical", "Observation-value-canonical", "QuestionnaireResponse-item-subject", "Composition-section-text"] },
+        { "kind": "phonetic", "source": "conformance", "section": "R5" },
+        { "kind": "resultParameters", "source": "conformance", "section": "R5", "values": ["_contained", "_containedType"] },
+        { "kind": "summaryValues", "source": "conformance", "section": "R5", "values": ["count", "true"] },
+        { "kind": "contentOperators", "source": "conformance", "section": "R5" },
+        { "kind": "specialParameters", "source": "conformance", "section": "R5", "values": ["_query", "_filter", "_language", "_in", "_list"] },
+        { "kind": "sortTypes", "source": "conformance", "section": "R5", "values": ["number", "date", "string", "token", "quantity"] },
+        { "kind": "modifiers", "source": "conformance", "section": "R5", "values": ["token:of-type", "token:code-text", "token:text-advanced", "token:text", "reference:identifier", "reference:not-in", "reference:text-advanced", "reference:code-text", "uri:contains", "reference:above", "reference:below"] },
+        { "kind": "canonicalReferences", "source": "conformance", "section": "R5" },
+        { "kind": "typeCommonOnly", "source": "conformance", "section": "R5" },
+        { "kind": "composites", "source": "conformance", "section": "R5", "values": ["Observation-code-value-concept", "Observation-code-value-date", "Observation-code-value-quantity", "Observation-code-value-string", "Observation-combo-code-value-concept", "Observation-combo-code-value-quantity", "Observation-component-code-value-concept", "Observation-component-code-value-quantity"] },
+        { "kind": "postForm", "source": "conformance", "section": "R5" },
+        { "kind": "revincludeWildcard", "source": "conformance", "section": "R5" },
+        { "kind": "xml", "source": "conformance", "section": "R5" },
+        { "kind": "maxCount", "source": "search", "section": "Pagination and sorting", "value": 1000 },
+        { "kind": "contentNeedsType", "source": "advancedSearch", "section": "Text search" }
+      ]
+    }
+  }
+}

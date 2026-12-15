@@ -5,6 +5,7 @@
   </PropertyGroup>
   <ItemGroup>
     <EmbeddedResource Include="Definitions/Data/*.json" LogicalName="HotSearch.Definitions.Data.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="Servers/Data/*.json" LogicalName="HotSearch.Servers.Data.%(Filename)%(Extension)" />
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="HotSearch.Tests" />

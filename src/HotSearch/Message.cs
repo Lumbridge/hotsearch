@@ -192,4 +192,27 @@ public static class MessageCodes
     /// <c>over 5 mg/dL and under 10</c>. The text says how the number was read.
     /// </summary>
     public const string UnitShared = "unit-shared";
+
+    // Server check. The messages have position 0 and length 0, because the check works on a request, not on text.
+
+    /// <summary>Warning: a resource type that the server's capability statement does not list.</summary>
+    public const string ServerResource = "server-resource";
+
+    /// <summary>
+    /// Warning: a search parameter that the server's capability statement does not list for the type or at system
+    /// level.
+    /// </summary>
+    public const string ServerParameter = "server-parameter";
+
+    /// <summary>Warning: an include or reverse include that is not in the list of the server's capability statement.</summary>
+    public const string ServerInclude = "server-include";
+
+    /// <summary>
+    /// Note: the server's capability statement does not say whether the server supports a part of the request, such
+    /// as modifiers or chains. One note for each kind of part.
+    /// </summary>
+    public const string ServerNotStated = "server-not-stated";
+
+    /// <summary>Warning: a part of the request that the server's documentation says it does not support.</summary>
+    public const string ServerUnsupported = "server-unsupported";
 }
