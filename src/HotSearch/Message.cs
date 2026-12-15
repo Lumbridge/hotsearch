@@ -222,6 +222,9 @@ public static class MessageCodes
     /// </summary>
     public const string ServerVersion = "server-version";
 
+    /// <summary>Warning: a compartment that the server's capability statement does not list in <c>rest.compartment</c>.</summary>
+    public const string ServerCompartment = "server-compartment";
+
     /// <summary>
     /// Note: <c>not</c> on a token, such as <c>gender:not=male</c>, also finds resources with no value. The suggestion
     /// adds <c>with any</c> and the name.

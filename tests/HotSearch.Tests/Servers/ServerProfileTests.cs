@@ -180,8 +180,11 @@ public class ServerProfileTests
     [Fact]
     public void Compartment_type_is_checked()
     {
-        One(Statement.Check(Read("Patient/23/Observation?code=x")), MessageCodes.ServerResource, Severity.Warning);
-        Assert.Empty(Statement.Check(Read("Patient/23/Patient?name=x")));
+        // The statement has no compartment list, so each compartment search also has that note (R134).
+        Assert.Equal(
+            [MessageCodes.ServerNotStated, MessageCodes.ServerResource],
+            Statement.Check(Read("Patient/23/Observation?code=x")).Select(m => m.Code));
+        One(Statement.Check(Read("Patient/23/Patient?name=x")), MessageCodes.ServerNotStated, Severity.Note);
     }
 
     private const string Includes = """
@@ -899,6 +902,129 @@ public class ServerProfileTests
         Assert.Contains("Practitioner", message.Text, StringComparison.Ordinal);
         Assert.Empty(profile.Check(translator.Translate("patients and practitioners tagged X").Request!));
         Assert.Empty(profile.Check(translator.Translate("everything tagged X").Request!));
+    }
+
+    // Additions, R134: compartments in a statement, by the official URL of the compartment definition.
+    private static ServerProfile WithCompartments(string compartments) => FromRest(
+        $$"""
+        { "mode": "server", "compartment": {{compartments}}, "resource": [
+          { "type": "Patient", "searchParam": [ { "name": "name" } ] },
+          { "type": "Observation", "searchParam": [ { "name": "code" } ] } ] }
+        """);
+
+    [Theory]
+    [InlineData("""["http://hl7.org/fhir/CompartmentDefinition/patient"]""", "Patient/23/Observation?code=x", FhirVersion.R4)]
+    [InlineData("""["http://hl7.org/fhir/CompartmentDefinition/patient|4.0.1"]""", "Patient/23/Observation?code=x", FhirVersion.R4)]
+    [InlineData("""["http://hl7.org/fhir/CompartmentDefinition/encounter", "http://hl7.org/fhir/CompartmentDefinition/patient"]""", "Patient/23/Observation", FhirVersion.Stu3)]
+    [InlineData("""["http://hl7.org/fhir/CompartmentDefinition/patient|5.0.0"]""", "Patient/23/*", FhirVersion.R5)]
+    [InlineData("""["http://hl7.org/fhir/CompartmentDefinition/relatedPerson"]""", "RelatedPerson/7/Observation", FhirVersion.R4)]
+    public void Listed_compartment_gives_nothing(string compartments, string query, FhirVersion version) =>
+        Assert.Empty(WithCompartments(compartments).Check(Read(query, version)));
+
+    [Theory]
+    [InlineData("""["http://hl7.org/fhir/CompartmentDefinition/encounter"]""", "Patient/23/Observation?code=x")]
+    [InlineData("[]", "Patient/23/Observation?code=x")]
+    [InlineData("""["http://hl7.org/fhir/CompartmentDefinition/Patient"]""", "Patient/23/Observation?code=x")]
+    [InlineData("""["https://hl7.org/fhir/CompartmentDefinition/patient"]""", "Patient/23/Observation?code=x")]
+    [InlineData("""["http://hl7.org/fhir/CompartmentDefinition/patient2"]""", "Patient/23/Observation?code=x")]
+    [InlineData("""["http://hl7.org/fhir/CompartmentDefinition/patient"]""", "RelatedPerson/7/Observation?code=x")]
+    public void Unlisted_compartment_is_a_warning(string compartments, string query)
+    {
+        var message = One(WithCompartments(compartments).Check(ReadAny(query)), MessageCodes.ServerCompartment, Severity.Warning);
+        Assert.Contains(query[..query.IndexOf('/', StringComparison.Ordinal)], message.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain("23", message.Text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Statement_with_no_compartment_list_is_not_stated()
+    {
+        var message = One(Statement.Check(Read("Patient/23/Patient?name=x")), MessageCodes.ServerNotStated, Severity.Note);
+        Assert.Contains("compartment", message.Text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Compartment_code_constant() => Assert.Equal("server-compartment", MessageCodes.ServerCompartment);
+
+    // R135: the search-type page lists the supported result parameters, read as complete.
+    [Theory]
+    [InlineData("Patient?_total=accurate", FhirVersion.R4, "_total")]
+    [InlineData("Patient?_total=accurate", FhirVersion.R5, "_total")]
+    [InlineData("Patient?_maxresults=10", FhirVersion.R5, "_maxresults")]
+    [InlineData("Patient?_graph=http://example.org/GraphDefinition/1", FhirVersion.R5, "_graph")]
+    [InlineData("Patient?_score=true", FhirVersion.R5, "_score")]
+    public void Google_unlisted_result_parameters(string query, FhirVersion version, string named)
+    {
+        var message = One(Google(query, version), MessageCodes.ServerUnsupported, Severity.Warning);
+        Assert.Contains(named, message.Text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Google_each_result_parameter_once()
+    {
+        var messages = Google("Patient?_total=accurate&_maxresults=10&_score=true&_graph=http://example.org/GraphDefinition/1", FhirVersion.R5);
+        Assert.Equal(4, messages.Count);
+        Assert.All(messages, m => Assert.Equal(MessageCodes.ServerUnsupported, m.Code));
+    }
+
+    [Fact]
+    public void Google_raw_total_criterion()
+    {
+        var request = new SearchRequest(FhirVersion.R4, new TypeScope("Patient"), [new RawCriterion("_total", "x")], [], new ResultOptions());
+        One(ServerProfile.GoogleCloudHealthcare(FhirVersion.R4).Check(request), MessageCodes.ServerUnsupported, Severity.Warning);
+    }
+
+    // _total=x is read as an option with an error; _total twice stays raw. Both are still sent.
+    [Theory]
+    [InlineData("Patient?_total=x")]
+    [InlineData("Patient?_total=accurate&_total=none")]
+    public void Google_total_that_cannot_be_read(string query)
+    {
+        var request = ReadAny(query);
+        Assert.Contains("_total", One(ServerProfile.GoogleCloudHealthcare(FhirVersion.R4).Check(request), MessageCodes.ServerUnsupported, Severity.Warning).Text, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("Patient?_summary=false", FhirVersion.R4)]
+    [InlineData("Patient?_summary=text", FhirVersion.R4)]
+    [InlineData("Patient?_summary=data", FhirVersion.R5)]
+    [InlineData("Patient?_sort=name&_count=10&_elements=name&_include=Patient:organization&_revinclude=Encounter:patient", FhirVersion.R4)]
+    [InlineData("Patient?_format=json&_pretty=true", FhirVersion.R4)]
+    [InlineData("Patient?_summary=false", FhirVersion.Stu3)]
+    [InlineData("Patient?_sort=_score", FhirVersion.R5)]
+    public void Google_listed_result_parameters_give_nothing(string query, FhirVersion version) =>
+        Assert.Empty(Google(query, version));
+
+    // R136: the parameters of a named query.
+    [Fact]
+    public void Named_query_parameters_are_not_stated()
+    {
+        var profile = FromRest("""{ "mode": "server", "resource": [ { "type": "Patient", "searchParam": [ { "name": "name" }, { "name": "_query" } ] } ] }""");
+        var message = One(profile.Check(ReadAny("Patient?_query=X&a=1&b=2&name=x")), MessageCodes.ServerNotStated, Severity.Note);
+        Assert.Contains("named query", message.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain("1", message.Text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Named_query_keeps_the_other_checks()
+    {
+        var messages = Statement.Check(ReadAny("Patient?_query=X&a=1&gender=male"));
+        Assert.Equal(
+            [(MessageCodes.ServerParameter, Severity.Warning), (MessageCodes.ServerNotStated, Severity.Note), (MessageCodes.ServerParameter, Severity.Warning)],
+            messages.Select(m => (m.Code, m.Severity)));
+        Assert.Contains("_query", messages[0].Text, StringComparison.Ordinal);
+        Assert.Contains("gender", messages[2].Text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Undefined_parameter_without_a_named_query_is_still_a_warning() =>
+        One(Statement.Check(ReadAny("Patient?a=1")), MessageCodes.ServerParameter, Severity.Warning);
+
+    [Fact]
+    public void Named_query_parameters_from_english()
+    {
+        var translation = new SearchTranslator(FhirVersion.R4, new TranslatorOptions { Clock = FixedClock.Default }).Translate("patients using query X with a=1");
+        var profile = FromRest("""{ "mode": "server", "resource": [ { "type": "Patient", "searchParam": [ { "name": "_query" } ] } ] }""");
+        One(profile.Check(translation.Request!), MessageCodes.ServerNotStated, Severity.Note);
     }
 }
 

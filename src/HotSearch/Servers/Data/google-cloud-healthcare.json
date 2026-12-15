@@ -44,6 +44,7 @@
         { "kind": "maxCount", "source": "search", "section": "Pagination and sorting", "value": 1000 },
         { "kind": "contentNeedsType", "source": "advancedSearch", "section": "Text search" },
         { "kind": "compartments", "source": "searchMethod", "section": "Method: fhir.search-type" },
+        { "kind": "resultParameters", "source": "searchMethod", "section": "Method: fhir.search-type", "values": ["_total"] },
         { "kind": "parameterModifiers", "source": "advancedSearch", "section": "Text search", "values": ["_text:contains", "_text:exact", "_content:contains", "_content:exact", "_content:missing"] }
       ]
     },
@@ -66,6 +67,7 @@
         { "kind": "maxCount", "source": "search", "section": "Pagination and sorting", "value": 1000 },
         { "kind": "contentNeedsType", "source": "advancedSearch", "section": "Text search" },
         { "kind": "compartments", "source": "searchMethod", "section": "Method: fhir.search-type" },
+        { "kind": "resultParameters", "source": "searchMethod", "section": "Method: fhir.search-type", "values": ["_total", "_maxresults", "_graph", "_score"] },
         { "kind": "parameterModifiers", "source": "advancedSearch", "section": "Text search", "values": ["_text:contains", "_text:exact", "_content:contains", "_content:exact", "_content:missing"] }
       ]
     }

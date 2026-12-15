@@ -354,6 +354,26 @@ internal sealed class GoogleRules : ServerRules
                 CheckResultParameter("_containedType");
             }
 
+            if (options.Total is not null)
+            {
+                CheckResultParameter("_total");
+            }
+
+            if (options.MaxResults is not null)
+            {
+                CheckResultParameter("_maxresults");
+            }
+
+            if (options.Graph is not null)
+            {
+                CheckResultParameter("_graph");
+            }
+
+            if (options.Score is not null)
+            {
+                CheckResultParameter("_score");
+            }
+
             CheckCount(options.Count);
             CheckFormat(options.Format);
         }
@@ -372,7 +392,7 @@ internal sealed class GoogleRules : ServerRules
                     }
 
                     break;
-                case "_contained" or "_containedType":
+                case "_contained" or "_containedType" or "_total" or "_maxresults" or "_graph" or "_score":
                     CheckResultParameter(name);
                     break;
                 case "_count":

@@ -22,9 +22,12 @@ internal sealed partial class CapabilityRules : ServerRules
     private readonly Dictionary<string, ResourceEntry>? _resources;
     private readonly HashSet<string>? _systemParameters;
     private readonly StatementVersion? _version;
+    private readonly HashSet<string>? _compartments;
 
-    private CapabilityRules(Dictionary<string, ResourceEntry>? resources, HashSet<string>? systemParameters, StatementVersion? version)
+    private CapabilityRules(
+        Dictionary<string, ResourceEntry>? resources, HashSet<string>? systemParameters, StatementVersion? version, HashSet<string>? compartments)
     {
+        _compartments = compartments;
         _version = version;
         _resources = resources;
         _systemParameters = systemParameters;
@@ -75,7 +78,8 @@ internal sealed partial class CapabilityRules : ServerRules
                 }
             }
 
-            return new CapabilityRules(resources, Names(rest, "searchParam"), StatementVersion.Parse(String(root, "fhirVersion")));
+            return new CapabilityRules(resources, Names(rest, "searchParam"), StatementVersion.Parse(String(root, "fhirVersion")),
+                Strings(rest, "compartment"));
         }
     }
 
@@ -146,6 +150,17 @@ internal sealed partial class CapabilityRules : ServerRules
         }
     }
 
+    // R134: the official URL of each compartment definition, the same in STU3, R4 and R5, as the definitions at
+    // https://hl7.org/fhir/{STU3,R4,R5}/compartmentdefinition-*.json give it. A statement may add |version to it.
+    private static readonly Dictionary<string, string> CompartmentUrls = new(StringComparer.Ordinal)
+    {
+        ["Patient"] = "http://hl7.org/fhir/CompartmentDefinition/patient",
+        ["Encounter"] = "http://hl7.org/fhir/CompartmentDefinition/encounter",
+        ["RelatedPerson"] = "http://hl7.org/fhir/CompartmentDefinition/relatedPerson",
+        ["Practitioner"] = "http://hl7.org/fhir/CompartmentDefinition/practitioner",
+        ["Device"] = "http://hl7.org/fhir/CompartmentDefinition/device",
+    };
+
     /// <summary>One resource of the statement. Each list is null when the statement does not have it.</summary>
     private sealed record ResourceEntry(HashSet<string>? Parameters, HashSet<string>? Includes, HashSet<string>? RevIncludes);
 
@@ -155,6 +170,7 @@ internal sealed partial class CapabilityRules : ServerRules
         private readonly Positions _positions = new(request);
         private readonly IReadOnlyList<string> _types = SearchPaths.ScopeTypes(request.Scope, FhirDefinitions.For(request.Version));
         private int _position;
+        private bool _namedQuery;
 
         public void Run()
         {
@@ -170,15 +186,19 @@ internal sealed partial class CapabilityRules : ServerRules
             }
 
             _position = Positions.Scope;
+            CheckCompartment();
             foreach (var type in _types)
             {
                 CheckResource(type);
             }
 
+            var parts = request.Criteria.Select(c => CriterionParts.Of(c, _types, _definitions)).ToList();
+            _namedQuery = parts.Any(p => p.FirstName == "_query");
+
             for (var i = 0; i < request.Criteria.Count; i++)
             {
                 _position = Positions.Criterion(i);
-                CheckCriterion(CriterionParts.Of(request.Criteria[i], _types, _definitions));
+                CheckCriterion(parts[i]);
             }
 
             for (var i = 0; i < request.Includes.Count; i++)
@@ -189,6 +209,24 @@ internal sealed partial class CapabilityRules : ServerRules
 
             _position = _positions.Options;
             CheckOptions(request.Options);
+        }
+
+        // R134. A compartment that is not one of FHIR's has an error from the validator, and no message here.
+        private void CheckCompartment()
+        {
+            if (request.Scope is not CompartmentScope scope || !CompartmentUrls.TryGetValue(scope.Compartment, out var url))
+            {
+                return;
+            }
+
+            if (rules._compartments is null)
+            {
+                Note("The capability statement does not list the compartments that the server supports.");
+            }
+            else if (!rules._compartments.Any(c => c == url || c.StartsWith(url + "|", StringComparison.Ordinal)))
+            {
+                Add(Severity.Warning, MessageCodes.ServerCompartment, $"The server's capability statement does not list the {scope.Compartment} compartment.");
+            }
         }
 
         // False when the statement lists resources and this is not one of them.
@@ -215,6 +253,15 @@ internal sealed partial class CapabilityRules : ServerRules
             // raw one is not a search parameter either.
             if (criterion.Option is not null)
             {
+                return;
+            }
+
+            // R136: with _query, a parameter that the version does not define belongs to the named query, which a
+            // statement describes as an operation.
+            if (_namedQuery && criterion.Steps.Count == 0 && criterion.Code is { } own && own != "_query"
+                && !_definitions.Rules.HasParameter(own) && SearchPaths.Find(_types, own, _definitions) is null)
+            {
+                Note("A capability statement describes the parameters of a named query (_query) as part of an operation, so it cannot say whether the server supports them.");
                 return;
             }
 
