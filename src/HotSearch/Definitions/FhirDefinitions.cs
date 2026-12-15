@@ -9,6 +9,14 @@ public sealed class FhirDefinitions
     private static readonly Lazy<FhirDefinitions>[] Cache =
         [.. Enum.GetValues<FhirVersion>().Select(v => new Lazy<FhirDefinitions>(() => Create(v)))];
 
+    private static readonly ParameterDefinition[] HandWritten =
+    [
+        Special("_has", "Return resources that are referred to by other resources that match a search (a reverse chain)."),
+        Special("_type", "Search more than one resource type, as a comma-separated list of types."),
+        Special("_list", "Return the resources that a List resource refers to."),
+        Special("_filter", "Search with the filter expression language."),
+    ];
+
     private readonly DefinitionData _data;
     private readonly Dictionary<string, IReadOnlyList<ParameterDefinition>> _parametersByType = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Dictionary<string, ParameterDefinition>> _lookup = new(StringComparer.Ordinal);
@@ -18,6 +26,7 @@ public sealed class FhirDefinitions
     private FhirDefinitions(FhirVersion version, DefinitionData data)
     {
         Version = version;
+        Rules = VersionRules.For(version);
         _data = data;
         var resources = data.Resources.ToDictionary(r => r.Name, StringComparer.Ordinal);
         var parametersByResource = data.Parameters.ToLookup(p => p.Resource, StringComparer.Ordinal);
@@ -70,6 +79,9 @@ public sealed class FhirDefinitions
 
     /// <summary>The FHIR version.</summary>
     public FhirVersion Version { get; }
+
+    /// <summary>The modifier, prefix and parameter rules of this version.</summary>
+    public VersionRules Rules { get; }
 
     /// <summary>The concrete resource types, in ordinal order. Abstract types such as DomainResource are not included.</summary>
     public IReadOnlyList<string> ResourceTypes { get; }
@@ -144,5 +156,19 @@ public sealed class FhirDefinitions
         }
     }
 
-    private static FhirDefinitions Create(FhirVersion version) => new(version, DefinitionData.Load(version));
+    private static FhirDefinitions Create(FhirVersion version)
+    {
+        var data = DefinitionData.Load(version);
+        if (version == FhirVersion.R5)
+        {
+            return new FhirDefinitions(version, data);
+        }
+
+        // The official STU3 and R4 files do not list these parameters. R5 does.
+        var missing = HandWritten.Where(h => !data.Parameters.Any(p => p.Resource == h.Resource && p.Code == h.Code));
+        return new FhirDefinitions(version, data with { Parameters = [.. data.Parameters, .. missing] });
+    }
+
+    private static ParameterDefinition Special(string code, string description) =>
+        new("Resource", code, ParameterType.Special, description, null, false, false, [], [], [], []);
 }
