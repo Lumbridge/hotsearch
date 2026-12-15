@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>HotSearch.Cli</RootNamespace>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <PackAsTool>true</PackAsTool>
+    <ToolCommandName>hotsearch</ToolCommandName>
+    <Description>Turns plain English into search queries, from the command line.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../HotSearch/HotSearch.csproj" />
+  </ItemGroup>
+</Project>

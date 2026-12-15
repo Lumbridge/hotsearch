@@ -1,0 +1,456 @@
+using HotSearch.Cli;
+
+namespace HotSearch.Tests.Cli;
+
+public sealed class CommandLineTests
+{
+    // A small statement: Patient with name only.
+    private const string PatientNameOnly = """
+        {
+          "resourceType": "CapabilityStatement",
+          "status": "active",
+          "kind": "instance",
+          "fhirVersion": "4.0.1",
+          "format": ["json"],
+          "rest": [
+            {
+              "mode": "server",
+              "resource": [
+                { "type": "Patient", "searchParam": [ { "name": "name", "type": "string" } ] }
+              ]
+            }
+          ]
+        }
+        """;
+
+    private sealed record Ran(int Code, string Out, string Err)
+    {
+        public string[] OutLines => Lines(Out);
+
+        public string[] ErrLines => Lines(Err);
+
+        private static string[] Lines(string text) => text.Length == 0 ? [] : text.TrimEnd('\r', '\n').Split(["\r\n", "\n"], StringSplitOptions.None);
+    }
+
+    private static Ran Run(string[] args, string input = "", bool showPrompt = false)
+    {
+        var output = new StringWriter();
+        var error = new StringWriter();
+        var code = Program.Run(args, new StringReader(input), output, error, showPrompt);
+        return new Ran(code, output.ToString(), error.ToString());
+    }
+
+    /// <summary>A new folder, deleted afterwards, for a test that needs a file.</summary>
+    private sealed class TempFolder : IDisposable
+    {
+        private readonly DirectoryInfo _folder = Directory.CreateTempSubdirectory("hotsearch-test-");
+
+        public string Write(string name, string content)
+        {
+            var path = Path.Combine(_folder.FullName, name);
+            File.WriteAllText(path, content);
+            return path;
+        }
+
+        public string PathOf(string name) => Path.Combine(_folder.FullName, name);
+
+        public void Dispose() => _folder.Delete(true);
+    }
+
+    // The result: standard output, exit code 0.
+
+    [Fact]
+    public void A_text_prints_only_the_query_on_standard_output()
+    {
+        var result = Run(["patients named Smith"]);
+
+        Assert.Equal(0, result.Code);
+        Assert.Equal(["Patient?name=Smith"], result.OutLines);
+        Assert.Equal("", result.Err);
+    }
+
+    [Fact]
+    public void A_warning_goes_to_standard_error_and_the_code_stays_0()
+    {
+        var result = Run(["observations with code headache"]);
+
+        Assert.Equal(0, result.Code);
+        Assert.Equal(["Observation?code=headache"], result.OutLines);
+        Assert.Contains("warning: ", result.Err);
+        Assert.Contains("headache", result.Err);
+    }
+
+    // Not understood: exit code 1, messages with carets.
+
+    [Fact]
+    public void A_text_that_is_not_understood_returns_1_with_carets_under_the_words_on_standard_error()
+    {
+        var result = Run(["pateints named Smith"]);
+
+        Assert.Equal(1, result.Code);
+        Assert.Equal("", result.Out);
+        Assert.Contains("  pateints named Smith", result.ErrLines);
+        Assert.Contains("  ^^^^^^^^", result.ErrLines);
+        Assert.Contains(result.ErrLines, l => l.StartsWith("error: ", StringComparison.Ordinal));
+        Assert.Contains(result.ErrLines, l => l.Contains("patients", StringComparison.Ordinal) && l.Contains("Suggestion", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void A_message_for_the_whole_text_shows_neither_text_nor_carets()
+    {
+        var result = Run([""]);
+
+        Assert.Equal(1, result.Code);
+        Assert.Single(result.ErrLines);
+        Assert.DoesNotContain("^", result.Err);
+    }
+
+    [Fact]
+    public void Carets_count_text_elements_not_utf16_units()
+    {
+        // The emoji is two UTF-16 units and the e with an accent is two, each is one place on the screen.
+        var emoji = Run(["patients named \"\U0001F600\U0001F600\" zzz"]);
+        var accent = Run(["patients named \"e\u0301\" zzz"]);
+
+        Assert.Equal("  " + new string(' ', 20) + "^^^", emoji.ErrLines.Last(l => l.Contains('^')));
+        Assert.Equal("  " + new string(' ', 19) + "^^^", accent.ErrLines.Last(l => l.Contains('^')));
+    }
+
+    [Fact]
+    public void Control_characters_are_shown_as_spaces()
+    {
+        var result = Run(["patients\tnamed Smith zzz\u0007"]);
+
+        Assert.Equal(1, result.Code);
+        Assert.DoesNotContain(result.Err, c => char.IsControl(c) && c is not '\n' and not '\r');
+        Assert.Contains("  patients named Smith zzz ", result.ErrLines);
+    }
+
+    [Fact]
+    public void Control_characters_in_a_query_are_percent_encoded()
+    {
+        var result = Run(["patients named \"Sm\u0001th\""]);
+
+        Assert.Equal(["Patient?name=Sm%01th"], result.OutLines);
+    }
+
+    // Ambiguous: exit code 2.
+
+    [Fact]
+    public void An_ambiguous_text_returns_2_prints_nothing_and_lists_each_reading_on_standard_error()
+    {
+        var result = Run(["patients born after 01/02/1980"]);
+
+        Assert.Equal(2, result.Code);
+        Assert.Equal("", result.Out);
+        Assert.Contains("Patient?birthdate=gt1980-02-01", result.Err);
+        Assert.Contains("Patient?birthdate=gt1980-01-02", result.Err);
+        Assert.Contains(result.ErrLines, l => l.StartsWith("  1. ", StringComparison.Ordinal));
+        Assert.Contains(result.ErrLines, l => l.StartsWith("  2. ", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void A_text_with_one_reading_is_not_ambiguous()
+    {
+        var result = Run(["patients born after 13/02/1980"]);
+
+        Assert.Equal(0, result.Code);
+        Assert.Equal(["Patient?birthdate=gt1980-02-13"], result.OutLines);
+    }
+
+    // Options.
+
+    [Theory]
+    [InlineData("stu3")]
+    [InlineData("R4")]
+    [InlineData("r5")]
+    [InlineData("Stu3")]
+    public void Fhir_takes_each_version_in_any_case(string version)
+    {
+        var result = Run(["--fhir", version, "patients named Smith"]);
+
+        Assert.Equal(0, result.Code);
+        Assert.Equal(["Patient?name=Smith"], result.OutLines);
+    }
+
+    [Fact]
+    public void Fhir_changes_the_definitions()
+    {
+        var r4 = Run(["params", "Patient"]);
+        var r5 = Run(["--fhir", "r5", "params", "Patient"]);
+        var stu3 = Run(["params", "Patient", "--fhir", "stu3"]);
+
+        Assert.NotEqual(r4.Out, r5.Out);
+        Assert.NotEqual(r4.Out, stu3.Out);
+    }
+
+    [Fact]
+    public void An_unknown_fhir_version_returns_1()
+    {
+        var result = Run(["--fhir", "r6", "patients"]);
+
+        Assert.Equal(1, result.Code);
+        Assert.Equal("", result.Out);
+        Assert.Contains("r6", result.Err);
+        Assert.Contains("stu3", result.Err);
+    }
+
+    [Fact]
+    public void Encoded_prints_the_encoded_query()
+    {
+        var plain = Run(["patients named \"Smith, John\""]);
+        var encoded = Run(["--encoded", "patients named \"Smith, John\""]);
+
+        Assert.Equal(["Patient?name=Smith\\, John"], plain.OutLines);
+        Assert.Equal(["Patient?name=Smith%5C%2C%20John"], encoded.OutLines);
+    }
+
+    [Fact]
+    public void Post_prints_the_path_and_the_encoded_body()
+    {
+        var result = Run(["--post", "patients named \"Smith, John\""]);
+
+        Assert.Equal(0, result.Code);
+        Assert.Equal(["POST Patient/_search", "name=Smith%5C%2C%20John"], result.OutLines);
+    }
+
+    [Fact]
+    public void A_server_file_checks_the_query_and_shows_server_messages_for_a_success()
+    {
+        using var folder = new TempFolder();
+        var path = folder.Write("metadata.json", PatientNameOnly);
+
+        var result = Run(["--server", path, "patients born after 1980"]);
+
+        Assert.Equal(0, result.Code);
+        Assert.Equal(["Patient?birthdate=gt1980"], result.OutLines);
+        Assert.Contains(result.ErrLines, l => l.StartsWith("server warning: ", StringComparison.Ordinal) && l.Contains("birthdate", StringComparison.Ordinal));
+        Assert.DoesNotContain("^", result.Err);
+    }
+
+    [Fact]
+    public void Server_messages_are_not_shown_when_the_text_fails_or_is_ambiguous()
+    {
+        using var folder = new TempFolder();
+        var path = folder.Write("metadata.json", PatientNameOnly);
+
+        var failed = Run(["--server", path, "pateints named Smith"]);
+        var ambiguous = Run(["--server", path, "patients born after 01/02/1980"]);
+
+        Assert.Equal(1, failed.Code);
+        Assert.Equal(2, ambiguous.Code);
+        Assert.DoesNotContain("server", failed.Err);
+        Assert.DoesNotContain("server", ambiguous.Err);
+    }
+
+    [Fact]
+    public void Server_google_uses_the_built_in_profile()
+    {
+        var get = Run(["--server", "google", "patients named Smith"]);
+        var post = Run(["--server", "google", "--post", "patients named Smith"]);
+
+        Assert.Equal(0, get.Code);
+        Assert.Equal(["Patient?name=Smith"], get.OutLines);
+        Assert.Equal("", get.Err);
+        Assert.Equal(0, post.Code);
+        Assert.Equal(["POST Patient/_search", "name=Smith"], post.OutLines);
+        Assert.Contains(post.ErrLines, l => l.StartsWith("server warning: ", StringComparison.Ordinal) && l.Contains("POST", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Two_servers_are_checked_together()
+    {
+        using var folder = new TempFolder();
+        var path = folder.Write("metadata.json", PatientNameOnly);
+
+        var result = Run(["--server", path, "--server", "google", "--post", "patients born after 1980"]);
+
+        Assert.Equal(0, result.Code);
+        Assert.Contains("birthdate", result.Err);
+        Assert.Contains("POST", result.Err);
+    }
+
+    [Fact]
+    public void A_file_named_google_is_given_with_a_path()
+    {
+        using var folder = new TempFolder();
+        var path = folder.Write("google", PatientNameOnly);
+
+        var result = Run(["--server", path, "patients born after 1980"]);
+
+        Assert.Equal(0, result.Code);
+        Assert.Contains("birthdate", result.Err);
+    }
+
+    [Fact]
+    public void A_server_file_that_is_missing_or_is_not_a_capability_statement_returns_1()
+    {
+        using var folder = new TempFolder();
+        var notJson = folder.Write("bad.json", "this is not json");
+        var notStatement = folder.Write("other.json", "{\"resourceType\":\"Patient\"}");
+
+        var missing = Run(["--server", folder.PathOf("none.json"), "patients"]);
+        var bad = Run(["--server", notJson, "patients"]);
+        var other = Run(["--server", notStatement, "patients"]);
+
+        foreach (var result in new[] { missing, bad, other })
+        {
+            Assert.Equal(1, result.Code);
+            Assert.Equal("", result.Out);
+            Assert.Contains("server", result.Err);
+        }
+    }
+
+    // R118, one text argument.
+
+    [Fact]
+    public void Two_text_arguments_are_an_error_that_says_to_use_quotes()
+    {
+        var result = Run(["patients", "named", "Smith"]);
+
+        Assert.Equal(1, result.Code);
+        Assert.Equal("", result.Out);
+        Assert.Contains("quotes", result.Err);
+    }
+
+    [Fact]
+    public void Two_dashes_end_the_options()
+    {
+        var result = Run(["--", "--fhir r4 patients"]);
+
+        Assert.Equal(1, result.Code);
+        Assert.DoesNotContain("option", result.Err);
+        Assert.Contains("--fhir", result.Err);
+    }
+
+    [Fact]
+    public void A_word_that_looks_like_an_option_is_an_error_and_names_the_two_dashes()
+    {
+        var result = Run(["--nonsense", "patients"]);
+
+        Assert.Equal(1, result.Code);
+        Assert.Equal("", result.Out);
+        Assert.Contains("--nonsense", result.Err);
+        Assert.Contains("--", result.Err);
+    }
+
+    [Theory]
+    [InlineData("--fhir")]
+    [InlineData("--server")]
+    public void An_option_without_a_value_returns_1(string option)
+    {
+        var result = Run(["patients", option]);
+
+        Assert.Equal(1, result.Code);
+        Assert.Equal("", result.Out);
+        Assert.Contains(option, result.Err);
+    }
+
+    [Fact]
+    public void Help_is_a_result_on_standard_output()
+    {
+        var result = Run(["--help"]);
+
+        Assert.Equal(0, result.Code);
+        Assert.Equal("", result.Err);
+        Assert.Contains("hotsearch", result.Out);
+        Assert.Contains("--post", result.Out);
+        Assert.Contains("params", result.Out);
+    }
+
+    // The prompt.
+
+    [Fact]
+    public void Without_a_text_lines_are_read_until_exit()
+    {
+        var result = Run([], "patients named Smith\n\n  \nobservations with code headache\nexit\npatients named Never\n");
+
+        Assert.Equal(0, result.Code);
+        Assert.Equal(["Patient?name=Smith", "Observation?code=headache"], result.OutLines);
+    }
+
+    [Fact]
+    public void Without_a_text_lines_are_read_until_the_end_of_input()
+    {
+        var result = Run([], "patients named Smith");
+
+        Assert.Equal(0, result.Code);
+        Assert.Equal(["Patient?name=Smith"], result.OutLines);
+    }
+
+    [Fact]
+    public void A_line_that_fails_or_is_ambiguous_does_not_change_the_code_of_the_prompt()
+    {
+        var result = Run([], "pateints named Smith\npatients born after 01/02/1980\npatients named Smith\n");
+
+        Assert.Equal(0, result.Code);
+        Assert.Equal(["Patient?name=Smith"], result.OutLines);
+        Assert.Contains("^^^^^^^^", result.Err);
+    }
+
+    [Fact]
+    public void Options_without_a_text_apply_to_every_line()
+    {
+        var result = Run(["--post", "--fhir", "r5"], "patients named Smith\npatients named Jones\n");
+
+        Assert.Equal(["POST Patient/_search", "name=Smith", "POST Patient/_search", "name=Jones"], result.OutLines);
+    }
+
+    [Fact]
+    public void The_prompt_is_shown_only_when_input_is_a_console()
+    {
+        var console = Run([], "patients named Smith\n", showPrompt: true);
+        var pipe = Run([], "patients named Smith\n", showPrompt: false);
+
+        Assert.Contains("hotsearch>", console.Err);
+        Assert.Equal("", console.Out.Replace("Patient?name=Smith", "").Trim());
+        Assert.Equal("", pipe.Err);
+    }
+
+    // params.
+
+    [Fact]
+    public void Params_prints_a_line_for_each_parameter_sorted_by_code()
+    {
+        var result = Run(["params", "Patient"]);
+
+        Assert.Equal(0, result.Code);
+        Assert.Equal("", result.Err);
+        var codes = result.OutLines.Select(l => l.Split(' ', StringSplitOptions.RemoveEmptyEntries)[0]).ToArray();
+        Assert.Equal(codes.Order(StringComparer.Ordinal), codes);
+        Assert.Contains("_id", codes);
+        Assert.Contains("birthdate", codes);
+        var name = Assert.Single(result.OutLines, l => l.StartsWith("name ", StringComparison.Ordinal));
+        var columns = name.Split(' ', 3, StringSplitOptions.RemoveEmptyEntries);
+        Assert.Equal("string", columns[1]);
+        Assert.False(string.IsNullOrWhiteSpace(columns[2]));
+    }
+
+    [Fact]
+    public void Params_matches_the_type_without_regard_to_case()
+    {
+        Assert.Equal(Run(["params", "Patient"]).Out, Run(["params", "patient"]).Out);
+        Assert.Equal(Run(["params", "DiagnosticReport"]).Out, Run(["params", "DIAGNOSTICREPORT"]).Out);
+    }
+
+    [Fact]
+    public void Params_for_an_unknown_type_returns_1_with_the_nearest_names()
+    {
+        var result = Run(["params", "Pateint"]);
+
+        Assert.Equal(1, result.Code);
+        Assert.Equal("", result.Out);
+        Assert.Contains("Pateint", result.Err);
+        Assert.Contains("Patient", result.Err);
+    }
+
+    [Fact]
+    public void Params_without_a_type_returns_1()
+    {
+        var result = Run(["params"]);
+
+        Assert.Equal(1, result.Code);
+        Assert.Equal("", result.Out);
+        Assert.Contains("params", result.Err);
+    }
+}

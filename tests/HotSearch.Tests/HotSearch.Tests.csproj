@@ -14,5 +14,6 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/HotSearch/HotSearch.csproj" />
+    <ProjectReference Include="../../src/HotSearch.Cli/HotSearch.Cli.csproj" />
   </ItemGroup>
 </Project>

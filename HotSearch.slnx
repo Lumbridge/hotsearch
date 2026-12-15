@@ -1,5 +1,6 @@
 <Solution>
   <Folder Name="/src/">
+    <Project Path="src/HotSearch.Cli/HotSearch.Cli.csproj" />
     <Project Path="src/HotSearch/HotSearch.csproj" />
   </Folder>
   <Folder Name="/tests/">
