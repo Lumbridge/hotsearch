@@ -11,11 +11,14 @@ internal sealed record PathResult(bool Resolved, bool Repeats, IReadOnlyList<Pat
 }
 
 /// <summary>
-/// Follows the simple FHIRPath used by search parameter expressions: member steps, where(), as(), ofType(),
-/// the "as" operator, first() and indexers. Anything else leaves the path unresolved.
+/// the "as" operator, first() and indexers, and a test of whether an element exists, which is a boolean. Anything else
+/// leaves the path unresolved.
 /// </summary>
 internal sealed class PathResolver(StructureIndex structures)
 {
+    // The result of a test such as exists(): one value, true or false.
+    private static readonly PathResult BooleanTest = new(true, false, [new PathPosition(null, string.Empty, null, new ElementType("boolean", []), [])]);
+
     /// <summary>The first name of an expression part, after any opening brackets.</summary>
     public static string RootName(string part)
     {
@@ -65,6 +68,11 @@ internal sealed class PathResolver(StructureIndex structures)
     public PathResult Resolve(string part)
     {
         var s = StripOuterBrackets(part.Trim());
+        if (IsExistsTest(s))
+        {
+            return BooleanTest;
+        }
+
         var position = 0;
         List<PathPosition> positions;
         var repeats = false;
@@ -174,6 +182,51 @@ internal sealed class PathResolver(StructureIndex structures)
         }
 
         return new PathResult(true, repeats, positions);
+    }
+
+    /// <summary>
+    /// True for an expression that is a test of whether an element exists, such as <c>Patient.deceased.exists()</c> or
+    /// <c>Patient.deceased.exists() and Patient.deceased != false</c>: its value is true or false. An exists() inside
+    /// brackets, as in <c>where(extension('...').exists())</c>, only filters, so it does not count.
+    /// </summary>
+    public static bool IsExistsTest(string expression)
+    {
+        var operands = new List<string>();
+        var depth = 0;
+        var quoted = false;
+        var start = 0;
+        for (var i = 0; i < expression.Length; i++)
+        {
+            var c = expression[i];
+            if (c == '\'')
+            {
+                quoted = !quoted;
+            }
+            else if (!quoted && c is '(' or '[')
+            {
+                depth++;
+            }
+            else if (!quoted && c is ')' or ']')
+            {
+                depth--;
+            }
+            else if (!quoted && depth == 0 && c == ' ')
+            {
+                foreach (var word in (string[])["and ", "or "])
+                {
+                    if (string.CompareOrdinal(expression, i + 1, word, 0, word.Length) == 0)
+                    {
+                        operands.Add(expression[start..i]);
+                        start = i + 1 + word.Length;
+                        i = start - 1;
+                        break;
+                    }
+                }
+            }
+        }
+
+        operands.Add(expression[start..]);
+        return operands.Any(o => StripOuterBrackets(o.Trim()).EndsWith(".exists()", StringComparison.Ordinal));
     }
 
     private (bool Repeats, List<PathPosition> Positions)? Member(List<PathPosition> positions, string name)

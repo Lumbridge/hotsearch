@@ -24,6 +24,18 @@ public class FhirDefinitionsTests
         Assert.False(d.Find("Observation", "subject")!.AnyTarget);
     }
 
+    // An expression such as Patient.deceased.exists() is true or false (R84).
+    [Theory]
+    [InlineData(FhirVersion.Stu3, "Patient"), InlineData(FhirVersion.R4, "Patient"), InlineData(FhirVersion.R5, "Patient"),
+     InlineData(FhirVersion.R5, "Person"), InlineData(FhirVersion.R5, "Practitioner")]
+    public void Deceased_is_boolean(FhirVersion v, string type)
+    {
+        var p = FhirDefinitions.For(v).Find(type, "deceased")!;
+        Assert.Equal(["boolean"], p.ElementTypes);
+        Assert.False(p.Repeats);
+        Assert.Empty(p.Codes);
+    }
+
     [Fact] public void Links_from_observation_to_patient() =>
         Assert.Equal(["focus", "patient", "performer", "subject"],
             FhirDefinitions.For(FhirVersion.R4).Links("Observation", "Patient").Select(p => p.Code).Order());

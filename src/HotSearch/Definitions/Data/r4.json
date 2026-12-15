@@ -1360,7 +1360,7 @@
 {"resource":"Patient","code":"address-use","type":"token","expression":"Patient.address.use","repeats":true,"elementTypes":["code"],"codes":["billing","home","old","temp","work"],"description":"A use code specified in an address"},
 {"resource":"Patient","code":"birthdate","type":"date","expression":"Patient.birthDate","elementTypes":["date"],"description":"The patient's date of birth"},
 {"resource":"Patient","code":"death-date","type":"date","expression":"(Patient.deceased as dateTime)","elementTypes":["dateTime"],"description":"The date of death has been provided and satisfies this search value"},
-{"resource":"Patient","code":"deceased","type":"token","expression":"Patient.deceased.exists() and Patient.deceased != false","repeats":true,"description":"This patient has been marked as deceased, or as a death date entered"},
+{"resource":"Patient","code":"deceased","type":"token","expression":"Patient.deceased.exists() and Patient.deceased != false","elementTypes":["boolean"],"description":"This patient has been marked as deceased, or as a death date entered"},
 {"resource":"Patient","code":"email","type":"token","expression":"Patient.telecom.where(system='email')","repeats":true,"elementTypes":["ContactPoint"],"description":"A value in an email contact"},
 {"resource":"Patient","code":"family","type":"string","expression":"Patient.name.family","repeats":true,"elementTypes":["string"],"description":"A portion of the family name of the patient"},
 {"resource":"Patient","code":"gender","type":"token","expression":"Patient.gender","elementTypes":["code"],"codes":["female","male","other","unknown"],"description":"Gender of the patient"},

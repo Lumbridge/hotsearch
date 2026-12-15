@@ -112,7 +112,8 @@ internal sealed partial class ParameterBuilder(StructureIndex structures, ValueS
         var codes = new SortedSet<string>(StringComparer.Ordinal);
         foreach (var end in ends)
         {
-            var list = end.Element!.RequiredValueSet is { } url ? valueSets.Codes(url) : null;
+            // A test such as exists() has no element, and its values are true or false.
+            var list = end.Element is null ? null : end.Element.RequiredValueSet is { } url ? valueSets.Codes(url) : null;
             if (list is null)
             {
                 return [];
