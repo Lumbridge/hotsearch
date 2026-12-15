@@ -21,6 +21,10 @@ internal static class NeverMatches
 
     private static readonly string[] NumberTypes = ["decimal", "integer", "positiveInt", "unsignedInt"];
 
+    // Quantities that are one value. A Range or SampledData can match both ends of a gap.
+    private static readonly string[] PointQuantityTypes =
+        ["Quantity", "Age", "Duration", "Count", "Distance", "SimpleQuantity", "Money", "MoneyQuantity"];
+
     /// <summary>
     /// For each parameter whose criteria can never match together, the index of the criterion that makes it so, and
     /// the parameter code. At most one for each parameter.
@@ -111,7 +115,7 @@ internal static class NeverMatches
                 FirstEmptyDates(usable),
             ParameterType.Number when parameter.ElementTypes.Count > 0 && parameter.ElementTypes.All(t => NumberTypes.Contains(t, StringComparer.Ordinal)) =>
                 FirstEmptyNumbers(usable.Select(c => c.Criterion.Values[0] is OrderedValue o ? (c.Index, o.Prefix, o.Literal) : (c.Index, Prefix.Ne, string.Empty))),
-            ParameterType.Quantity => usable
+            ParameterType.Quantity when parameter.ElementTypes.Count > 0 && parameter.ElementTypes.All(t => PointQuantityTypes.Contains(t, StringComparer.Ordinal)) => usable
                 .Select(c => (c.Index, Value: c.Criterion.Values[0] as QuantityValue))
                 .Where(c => c.Value is not null)
                 .GroupBy(c => (c.Value!.System, c.Value.Unit))

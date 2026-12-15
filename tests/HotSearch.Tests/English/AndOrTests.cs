@@ -263,6 +263,94 @@ public class AndOrTests
     [InlineData("patients named Smith or Text", "missing-value")]
     public void Phrases_that_were_tried_and_fail(string text, string code) => FailedWith(text, code);
 
+    // R99: a system written in a value is that value's own.
+    [Theory]
+    [InlineData(
+        "observations with code LOINC 1234-5 or http://snomed.info/sct|1 or 2",
+        "Observation?code=http://loinc.org|1234-5,http://snomed.info/sct|1,2", "2")]
+    [InlineData("observations with code LOINC 1234-5 or http://acme.org|9 or 10", "Observation?code=http://loinc.org|1234-5,http://acme.org|9,10", "10")]
+    [InlineData("observations with code http://loinc.org|1234-5 or 5678-9", "Observation?code=http://loinc.org|1234-5,5678-9", "5678-9")]
+    [InlineData("observations with code http://loinc.org|1 or 2 or 3", "Observation?code=http://loinc.org|1,2,3", "2 or 3")]
+    [InlineData("observations with code LOINC 1, http://snomed.info/sct|2 or 3", "Observation?code=http://loinc.org|1,http://snomed.info/sct|2,3", "3")]
+    [InlineData("observations with code LOINC 1 or code http://a.org|2 or 3", "Observation?code=http://loinc.org|1,http://a.org|2,3", "3")]
+    [InlineData("observations with code http://loinc.org|1 or 2, 3 or 4", "Observation?code=http://loinc.org|1,2,3,4", "2, 3 or 4")]
+    public void A_system_written_in_a_value_is_not_shared(string text, string query, string at)
+    {
+        var result = Success(text);
+        Assert.Equal(query, result.Query!.Readable);
+        var message = Assert.Single(result.Messages);
+        Assert.Equal(("system-not-shared", Severity.Note), (message.Code, message.Severity));
+        Assert.Equal(at, At(text, message));
+    }
+
+    [Theory]
+    [InlineData("conditions with code neither http://loinc.org|1 nor 2", "Condition?code:not=http://loinc.org|1&code:not=2")]
+    [InlineData("observations with code http://loinc.org|1 and not 2", "Observation?code=http://loinc.org|1&code:not=2")]
+    [InlineData("observations with code not http://loinc.org|1 and not 2", "Observation?code:not=http://loinc.org|1&code:not=2")]
+    public void A_system_written_in_a_value_is_not_shared_after_nor_or_and_not(string text, string query)
+    {
+        var result = Success(text);
+        Assert.Equal(query, result.Query!.Readable);
+        Assert.Equal("2", At(text, Assert.Single(result.Messages, m => m.Code == "system-not-shared")));
+        Assert.DoesNotContain(result.Messages, m => m.Code == "system-shared");
+    }
+
+    [Fact]
+    public void A_system_named_after_a_written_one_is_shared_again()
+    {
+        const string text = "observations with code LOINC 1 or http://a.org|2 or SNOMED 3 or 4";
+        var result = Success(text);
+        Assert.Equal("Observation?code=http://loinc.org|1,http://a.org|2,http://snomed.info/sct|3,http://snomed.info/sct|4", result.Query!.Readable);
+        var message = Assert.Single(result.Messages);
+        Assert.Equal(("system-shared", "4"), (message.Code, At(text, message)));
+    }
+
+    // R100: a number between two different units takes the one before or the one after, all together.
+    [Theory]
+    [InlineData("observations with value 5 mg or 6 or 7 g", "Observation?value-quantity=5||mg,6||g,7||g", "Observation?value-quantity=5||mg,6||mg,7||g")]
+    [InlineData("observations with value 5 mg or 6 or 7 or 8 g", "Observation?value-quantity=5||mg,6||g,7||g,8||g", "Observation?value-quantity=5||mg,6||mg,7||mg,8||g")]
+    [InlineData("observations with value 5 mg, 6 or 7 g", "Observation?value-quantity=5||mg,6||g,7||g", "Observation?value-quantity=5||mg,6||mg,7||g")]
+    [InlineData("observations with value 5 mg or 6 or 7 g or 8", "Observation?value-quantity=5||mg,6||g,7||g,8||g", "Observation?value-quantity=5||mg,6||mg,7||g,8||g")]
+    [InlineData(
+        "observations with value over 5 mg or over 6 g or under 2 or under 3 kg",
+        "Observation?value-quantity=gt5||mg,gt6||g,lt2||g,lt3||kg",
+        "Observation?value-quantity=gt5||mg,gt6||g,lt2||kg,lt3||kg")]
+    [InlineData(
+        "observations with value neither 5 mg nor 6 nor 7 g",
+        "Observation?value-quantity=ne5||mg&value-quantity=ne6||g&value-quantity=ne7||g",
+        "Observation?value-quantity=ne5||mg&value-quantity=ne6||mg&value-quantity=ne7||g")]
+    public void A_number_between_two_units_has_two_readings(string text, string first, string second) =>
+        Assert.Equal(new[] { first, second }.Order(StringComparer.Ordinal), Readings(text));
+
+    [Theory]
+    [InlineData("observations with value 5 mg or 6 or 7 mg", "Observation?value-quantity=5||mg,6||mg,7||mg")]
+    [InlineData("observations with value 5 or 6 mg or 7", "Observation?value-quantity=5||mg,6||mg,7||mg")]
+    public void A_number_between_the_same_units_has_one_reading(string text, string query) => Assert.Equal(query, Query(text));
+
+    // R101: "without a system" covers the whole list or only its own code.
+    [Theory]
+    [InlineData(
+        "observations with code 1 without a system or 2 or 3 or 4 or 5 or 6 or 7",
+        "Observation?code=|1,2,3,4,5,6,7", "Observation?code=|1,|2,|3,|4,|5,|6,|7")]
+    [InlineData("observations with code 1 or 2 without a system or 3", "Observation?code=1,|2,3", "Observation?code=|1,|2,|3")]
+    [InlineData("observations with code 1 or 2 without a system or 3 or 4 without a system", "Observation?code=1,|2,3,|4", "Observation?code=|1,|2,|3,|4")]
+    public void Without_a_system_has_two_readings_for_the_list(string text, string first, string second) =>
+        Assert.Equal(new[] { first, second }.Order(StringComparer.Ordinal), Readings(text));
+
+    [Theory]
+    [InlineData("observations with code 1 without a system or 2 without a system", "Observation?code=|1,|2")]
+    [InlineData("observations with code 1 without a system or LOINC 2 or 3", "Observation?code=|1,http://loinc.org|2,http://loinc.org|3")]
+    public void Without_a_system_with_nothing_to_share_has_one_reading(string text, string query) => Assert.Equal(query, Query(text));
+
+    // R45: a quantity that can be a range is not said never to match.
+    [Fact]
+    public void A_quantity_that_can_be_a_range_does_not_warn() =>
+        Assert.DoesNotContain(Success("conditions with onset age over 5 years and onset age under 3 years").Messages, m => m.Code == "never-matches");
+
+    [Fact]
+    public void A_duration_that_can_never_match_warns() =>
+        Assert.Contains(Success("encounters with length over 10 min and length under 5 min").Messages, m => m.Code == "never-matches");
+
     // A long list is quick and does not throw.
     [Fact]
     public void A_list_of_2000_values_is_quick()

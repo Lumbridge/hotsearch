@@ -232,8 +232,17 @@ internal sealed record ListState(ItemReader Reader, string Code, int ClauseStart
     /// <summary>The code system that was named, which the codes after it with none share; or null.</summary>
     public CodeSystemName? System { get; init; }
 
-    /// <summary>True once a code was given <c>without a system</c>.</summary>
-    public bool NoSystem { get; init; }
+    /// <summary>
+    /// True when the last system was written in a value, such as <c>http://loinc.org|1234-5</c>: it is that value's own,
+    /// so the codes after it with none have no system (R99).
+    /// </summary>
+    public bool Written { get; init; }
+
+    /// <summary>The first and next token of the codes with no system after a written system, for one note; or null.</summary>
+    public (int From, int To)? NotShared { get; init; }
+
+    /// <summary>Whether <c>without a system</c> covers the other codes of the list (R101).</summary>
+    public NoSystemShare NoSystem { get; init; }
 
     /// <summary>The resource type that was named, which the ids after it with none share; or null.</summary>
     public string? Type { get; init; }
@@ -241,8 +250,33 @@ internal sealed record ListState(ItemReader Reader, string Code, int ClauseStart
     /// <summary>The last quantity with a unit, whose unit the numbers after it with none share; or null.</summary>
     public QuantityValue? Unit { get; init; }
 
-    /// <summary>The first and next token of the numbers with no unit before any unit, or null.</summary>
-    public (int From, int To)? Unitless { get; init; }
+    /// <summary>
+    /// The numbers with no unit since the last unit, or null. They take the unit after them, or the one before them in
+    /// <see cref="Unit"/> (R100).
+    /// </summary>
+    public UnitRun? Unitless { get; init; }
+}
+
+/// <summary>Numbers of a list with no unit, one after another.</summary>
+/// <param name="Index">The index of the first, among the list's values, oldest first.</param>
+/// <param name="From">Its first token.</param>
+/// <param name="To">The token after the last.</param>
+internal sealed record UnitRun(int Index, int From, int To);
+
+/// <summary>Whether <c>without a system</c> on one code of a list covers its other codes (R101).</summary>
+internal enum NoSystemShare
+{
+    /// <summary>No code was given without a system.</summary>
+    None,
+
+    /// <summary>The first value was given without a system, and no code with no system has followed yet.</summary>
+    Pending,
+
+    /// <summary>Every code of the list with no system is without a system.</summary>
+    Shared,
+
+    /// <summary>Only the codes that say so are without a system.</summary>
+    NotShared,
 }
 
 /// <summary>A code system as the text named it.</summary>

@@ -431,10 +431,9 @@ public class RequestValidatorTests
     [InlineData("Patient?birthdate=1980&birthdate=1990")]
     [InlineData("Patient?birthdate=1980&birthdate=gt1985")]
     [InlineData("Patient?death-date=lt1980-01-01&death-date=gt1990-01-01")]
-    [InlineData("Observation?value-quantity=gt10&value-quantity=lt5")]
-    [InlineData("Observation?value-quantity=gt10||mg&value-quantity=lt5||mg")]
-    [InlineData("Observation?value-quantity=ge10&value-quantity=le5")]
     [InlineData("Encounter?length=gt10|http://unitsofmeasure.org|min&length=lt5|http://unitsofmeasure.org|min")]
+    [InlineData("Encounter?length=gt10||min&length=lt5||min")]
+    [InlineData("Encounter?length=ge10&length=le5")]
     public void A_condition_that_can_never_match_warns(string query)
     {
         var message = One(ReadMessages(query), "never-matches");
@@ -475,6 +474,13 @@ public class RequestValidatorTests
     [InlineData("Observation?value-quantity=ge5&value-quantity=le5")]
     [InlineData("Observation?component-value-quantity=gt10&component-value-quantity=lt5")]
     [InlineData("RiskAssessment?probability=gt0.8&probability=lt0.2")]
+
+    // A Range or SampledData can match both ends (R45: only when it is certain).
+    [InlineData("Observation?value-quantity=gt10&value-quantity=lt5")]
+    [InlineData("Observation?value-quantity=gt10||mg&value-quantity=lt5||mg")]
+    [InlineData("Observation?value-quantity=ge10&value-quantity=le5")]
+    [InlineData("Condition?onset-age=gt5||years&onset-age=lt3||years")]
+    [InlineData("Condition?onset-age=gt5|http://unitsofmeasure.org|a&onset-age=lt3|http://unitsofmeasure.org|a")]
     public void A_condition_that_can_match_does_not_warn(string query) =>
         Assert.DoesNotContain(ReadMessages(query), m => m.Code == "never-matches");
 

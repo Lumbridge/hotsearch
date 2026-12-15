@@ -234,6 +234,9 @@ public static class MessageCodes
     /// </summary>
     public const string AndOrUnclear = "and-or-unclear";
 
+    /// <summary>Note: codes with no system after a system written in a value have none, as in <c>http://loinc.org|1 or 2</c> (R99).</summary>
+    public const string SystemNotShared = "system-not-shared";
+
     /// <summary>Note: a code with no system took the code system named before it in a list, as in <c>LOINC 1234-5 or 5678-9</c>.</summary>
     public const string SystemShared = "system-shared";
 
