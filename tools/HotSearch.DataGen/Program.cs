@@ -1,0 +1,68 @@
+using System.Text.Json;
+using HotSearch.DataGen;
+
+// Downloads the official definitions of each version into memory and writes one data file for each.
+// Usage: dotnet run --project tools/HotSearch.DataGen -- --out src/HotSearch/Definitions/Data
+
+if (args.Length != 2 || args[0] != "--out")
+{
+    Console.Error.WriteLine("Usage: HotSearch.DataGen --out <directory>");
+    return 2;
+}
+
+var outDirectory = args[1];
+Directory.CreateDirectory(outDirectory);
+using var sources = new Sources();
+foreach (var (version, file) in new[] { ("STU3", "stu3"), ("R4", "r4"), ("R5", "r5") })
+{
+    Console.WriteLine($"{version}: downloading");
+    using var data = await sources.LoadAsync(version);
+
+    var structures = new StructureIndex(data.ProfilesResources.RootElement, data.ProfilesTypes.RootElement);
+    var resources = structures.Resources.OrderBy(r => r.Name, StringComparer.Ordinal).ToList();
+    var concrete = resources.Where(r => !r.IsAbstract).Select(r => r.Name).ToList();
+
+    if (version == "R4")
+    {
+        ParameterBuilder.CheckComparators(data.SearchParameters.RootElement);
+    }
+
+    var builder = new ParameterBuilder(structures, new ValueSetIndex(data.ValueSets.RootElement), concrete);
+    var parameters = builder.Build(data.SearchParameters.RootElement);
+
+    var generatedResources = resources.Select(r => new GeneratedResource(
+        r.Name,
+        r.Base is { } b && structures.Get(b) is { IsResource: true } ? b : null,
+        r.IsAbstract,
+        r.IsAbstract ? [] : RootElements(r)));
+    var compartments = data.Compartments
+        .Select(c => Compartment(c.RootElement))
+        .OrderBy(c => c.Name, StringComparer.Ordinal)
+        .ToList();
+
+    DataFileWriter.Write(Path.Combine(outDirectory, file + ".json"), version, generatedResources, compartments, parameters);
+    Console.WriteLine($"{version}: {concrete.Count} resource types, {parameters.Count} parameters, "
+        + $"{builder.Unresolved.Count} expression parts not resolved");
+    foreach (var part in builder.Unresolved)
+    {
+        Console.WriteLine("  not resolved: " + part);
+    }
+}
+
+return 0;
+
+static List<string> RootElements(StructureInfo resource) =>
+    resource.Elements.Keys
+        .Where(path => path.Count(c => c == '.') == 1)
+        .Select(path => path[(path.IndexOf('.', StringComparison.Ordinal) + 1)..].Replace("[x]", "", StringComparison.Ordinal))
+        .Distinct()
+        .Order(StringComparer.Ordinal)
+        .ToList();
+
+static GeneratedCompartment Compartment(JsonElement definition) => new(
+    Json.String(definition, "code")!,
+    definition.GetProperty("resource").EnumerateArray()
+        .Where(r => Json.Strings(r, "param").Any())
+        .Select(r => Json.String(r, "code")!)
+        .Order(StringComparer.Ordinal)
+        .ToList());

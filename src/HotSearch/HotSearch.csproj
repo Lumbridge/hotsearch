@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>HotSearch</RootNamespace>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="Definitions/Data/*.json" LogicalName="HotSearch.Definitions.Data.%(Filename)%(Extension)" />
+  </ItemGroup>
+</Project>

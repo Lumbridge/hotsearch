@@ -1,0 +1,14 @@
+Hotsearch
+
+The files in src/HotSearch/Definitions/Data are generated from the FHIR
+specification, versions STU3, R4 and R5, published by HL7 at https://hl7.org/fhir/.
+The source files are search-parameters.json, profiles-resources.json,
+profiles-types.json, valuesets.json and the compartment definitions of each
+version. HL7 publishes these definitions under the Creative Commons CC0 1.0
+public domain dedication: https://creativecommons.org/publicdomain/zero/1.0/
+
+To make the files again, run:
+
+    dotnet run --project tools/HotSearch.DataGen -- --out src/HotSearch/Definitions/Data
+
+FHIR is a registered trademark of HL7. HL7 does not endorse this project.
