@@ -75,6 +75,8 @@ internal sealed partial class EnglishParser
 
         foreach (var (parameter, system, nameEnd) in names)
         {
+            // A longer name at the same position, such as "family name" against "family".
+            var longer = names.Where(n => n.Next > nameEnd).Select(n => n.Next).ToList();
             var valueStart = nameEnd;
             if (isForm != IsForm.None && IsWords.Match(_tokens, nameEnd).Any())
             {
@@ -90,19 +92,34 @@ internal sealed partial class EnglishParser
 
             foreach (var value in Values(parameter, valueStart, system))
             {
+                // The value words finish the longer name: "family name" is not family=name.
+                if (value.From == nameEnd && longer.Any(end => end <= value.To))
+                {
+                    continue;
+                }
+
                 var result = draft;
-                if (value.WordAsCode)
+                if (value.Warning == ValueWarning.WordAsCode)
                 {
                     result = result.Add(Message(
                         Severity.Warning,
                         MessageCodes.WordUsedAsCode,
-                        $"\"{_tokens[valueStart].Text}\" is used as a code of {parameter.Code}. A code is not a word: give the code, such as LOINC 1234-5, or search the text of the code.",
+                        $"\"{_tokens[value.From].Text}\" is used as a code of {parameter.Code}. A code is not a word: give the code, such as LOINC 1234-5, or search the text of the code.",
                         position,
-                        value.Next,
-                        [Original(position, nameEnd) + " text" + _text[_tokens[nameEnd - 1].End.._tokens[value.Next - 1].End]]));
+                        value.To,
+                        [Original(position, nameEnd) + " text" + _text[_tokens[nameEnd - 1].End.._tokens[value.To - 1].End]]));
+                }
+                else if (value.Warning == ValueWarning.WordAsId)
+                {
+                    result = result.Add(Message(
+                        Severity.Warning,
+                        MessageCodes.WordUsedAsId,
+                        $"\"{_tokens[value.From].Text}\" is read as the id of a resource, not as its name.",
+                        value.From,
+                        value.To));
                 }
 
-                yield return (Criterion(result, parameter.Code, value, clauseStart), value.Next);
+                yield return (Criterion(result, parameter.Code, value, clauseStart, position, nameEnd), value.Next);
             }
         }
     }
@@ -119,7 +136,7 @@ internal sealed partial class EnglishParser
 
         foreach (var value in Values(parameter, position + 1, null))
         {
-            yield return (Criterion(draft, parameter.Code, value, position), value.Next);
+            yield return (Criterion(draft, parameter.Code, value, position, -1, -1), value.Next);
         }
     }
 
@@ -142,18 +159,35 @@ internal sealed partial class EnglishParser
             {
                 if (identifierSystem is null && parameter.Type == ParameterType.Token && !IsBoolean(parameter))
                 {
-                    var value = new ValueParse(new TokenValue(system.Url, null), end, false, false);
-                    yield return (Criterion(draft, parameter.Code, value, clauseStart), end);
+                    var value = new ValueParse(new TokenValue(system.Url, null), position + 1, next, end, false);
+                    yield return (Criterion(draft, parameter.Code, value, clauseStart, next, end), end);
                 }
             }
         }
     }
 
-    private Draft Criterion(Draft draft, string code, ValueParse value, int clauseStart)
+    /// <summary>The draft with a criterion of one value, with the spans of its clause, name and value.</summary>
+    /// <param name="draft">The draft.</param>
+    /// <param name="code">The parameter code.</param>
+    /// <param name="value">The value.</param>
+    /// <param name="clauseStart">The first token of the clause.</param>
+    /// <param name="nameFrom">The first token of the parameter name, or -1 when the clause names no parameter.</param>
+    /// <param name="nameTo">The token after the name.</param>
+    private Draft Criterion(Draft draft, string code, ValueParse value, int clauseStart, int nameFrom, int nameTo)
     {
         var start = _tokens[clauseStart].Start;
         var criterion = new ParameterCriterion([], code, null, [value.Value]);
-        return draft.Add(new ParsedCriterion(criterion, start, _tokens[value.Next - 1].End - start, draft.Noun)) with
+        var parsed = new ParsedCriterion(criterion, start, _tokens[value.Next - 1].End - start, draft.Noun)
+        {
+            ValueStart = _tokens[value.From].Start,
+            ValueLength = _tokens[value.To - 1].End - _tokens[value.From].Start,
+        };
+        if (nameFrom >= 0)
+        {
+            parsed = parsed with { NameStart = _tokens[nameFrom].Start, NameLength = _tokens[nameTo - 1].End - _tokens[nameFrom].Start };
+        }
+
+        return draft.Add(parsed) with
         {
             OpenValue = value.Open ? value.Next - 1 : -1,
         };

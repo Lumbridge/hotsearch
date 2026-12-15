@@ -388,13 +388,92 @@ public class SimpleRequestTests
         Assert.True(message.Length > 0);
     }
 
-    [Fact]
-    public void A_parse_that_the_validator_rejects_gives_the_validator_messages()
+    [Theory]
+    [InlineData("patients with phone a|b", "pipe-not-allowed", "a|b")]
+    [InlineData("observations with subject \"patient 5\"", "bad-id", "\"patient 5\"")]
+    [InlineData("patients named Smith and with phone a|b", "pipe-not-allowed", "a|b")]
+    public void A_parse_that_the_validator_rejects_gives_the_validator_messages_at_the_criterion(string text, string code, string at)
     {
-        var result = Translate("patients with phone a|b");
-        Assert.Equal(Outcome.Failed, result.Outcome);
-        Assert.Equal("pipe-not-allowed", Assert.Single(result.Messages).Code);
+        var message = FailedWith(text, code);
+        Assert.Equal(at, At(text, message));
     }
+
+    [Fact]
+    public void A_validator_message_with_a_suggestion_points_at_the_part_it_replaces()
+    {
+        var draft = Draft.ForType("Patient").Add(new ParsedCriterion(
+            new ParameterCriterion([], "gender", null, [new TokenValue("http://acme.org", "mail")]), 9, 30, Draft.SubjectNoun)
+        {
+            NameStart = 14,
+            NameLength = 6,
+            ValueStart = 26,
+            ValueLength = 4,
+        });
+        var result = SearchTranslator.Choose(
+            [(draft.ToRequest(FhirVersion.R4), [], draft.CriteriaInOrder())],
+            FhirDefinitions.For(FhirVersion.R4),
+            () => throw new InvalidOperationException());
+        var message = Assert.Single(result.Messages);
+        Assert.Equal(("unknown-code", 26, 4), (message.Code, message.Start, message.Length));
+    }
+
+    [Fact]
+    public void A_validator_message_about_the_whole_request_keeps_position_zero()
+    {
+        var request = new SearchRequest(FhirVersion.R4, new TypeScope("Patient"), [], [], new ResultOptions { Count = -1 });
+        var result = SearchTranslator.Choose([(request, [], [])], FhirDefinitions.For(FhirVersion.R4), () => throw new InvalidOperationException());
+        Assert.Equal((0, 0), (Assert.Single(result.Messages).Start, Assert.Single(result.Messages).Length));
+    }
+
+    [Theory]
+    [InlineData("observations with code SNOMED CT", "CT")]
+    [InlineData("observations with code SNOMED SNOMED", "SNOMED")]
+    [InlineData("observations with code LOINC", "LOINC")]
+    public void A_word_of_a_system_name_is_not_a_code(string text, string at)
+    {
+        var message = FailedWith(text, "missing-value");
+        Assert.Equal(at, text.Substring(message.Start, message.Length).Split(' ')[^1]);
+    }
+
+    [Theory]
+    [InlineData("patients with address city")]
+    [InlineData("patients with address use")]
+    [InlineData("patients with family name")]
+    [InlineData("patients with given name")]
+    [InlineData("patients whose family name is")]
+    [InlineData("patients with gender male and family name")]
+    public void A_shorter_name_does_not_take_the_rest_of_a_longer_name_as_its_value(string text) =>
+        FailedWith(text, "missing-value");
+
+    [Theory]
+    [InlineData("patients with address \"city\"", "Patient?address=city")]
+    [InlineData("patients with address city Leeds", "Patient?address-city=Leeds")]
+    [InlineData("patients with family name Smith", "Patient?family=Smith")]
+    [InlineData("observations with code SNOMED CT 126851005", "Observation?code=http://snomed.info/sct|126851005")]
+    [InlineData("observations with code SNOMED \"CT\"", "Observation?code=http://snomed.info/sct|CT")]
+    [InlineData("encounters with status in progress", "Encounter?status=in-progress")]
+    public void Longer_names_and_quoted_values_still_work(string text, string query) =>
+        Assert.Equal(query, Success(text).Query!.Readable);
+
+    [Theory]
+    [InlineData("patients with GP Smith", "Smith")]
+    [InlineData("observations with subject Smith", "Smith")]
+    [InlineData("patients with organization Acme", "Acme")]
+    public void A_name_given_as_a_reference_id_warns(string text, string at)
+    {
+        var result = Success(text);
+        var message = Assert.Single(result.Messages);
+        Assert.Equal(("word-used-as-id", Severity.Warning), (message.Code, message.Severity));
+        Assert.Equal(at, At(text, message));
+        Assert.Empty(message.Suggestions);
+        Assert.Contains("id", message.Text, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("patients with organization Organization/Acme")]
+    [InlineData("patients with GP Practitioner/5")]
+    [InlineData("observations with subject 23")]
+    public void A_typed_or_numeric_reference_id_does_not_warn(string text) => Assert.Empty(Success(text).Messages);
 
     [Fact]
     public void Several_readings_are_ambiguous_with_only_the_shared_messages()
@@ -470,7 +549,7 @@ public class SimpleRequestTests
         var request = new SearchRequest(FhirVersion.R4, new TypeScope("Patient"), [], [], new ResultOptions());
         var warning = new Message(Severity.Warning, "word-used-as-code", "w", 0, 1, []);
         var result = SearchTranslator.Choose(
-            [(request, [warning]), (request, [])],
+            [(request, [warning], []), (request, [], [])],
             FhirDefinitions.For(FhirVersion.R4),
             () => throw new InvalidOperationException());
         Assert.Equal(Outcome.Success, result.Outcome);
@@ -482,7 +561,8 @@ public class SimpleRequestTests
     {
         var parses = Enumerable.Range(0, 40).Select(i => (
             new SearchRequest(FhirVersion.R4, new TypeScope("Patient"), [new ParameterCriterion([], "name", null, [new TextValue($"n{i}")])], [], new ResultOptions()),
-            (IReadOnlyList<Message>)[]));
+            (IReadOnlyList<Message>)[],
+            (IReadOnlyList<ParsedCriterion>)[]));
         var result = SearchTranslator.Choose(parses, FhirDefinitions.For(FhirVersion.R4), () => throw new InvalidOperationException());
         Assert.Equal(Outcome.Ambiguous, result.Outcome);
         Assert.Equal(32, result.Readings.Count);
@@ -521,7 +601,7 @@ public class SimpleRequestTests
             [new ParameterCriterion([], "gender", null, [new TokenValue(null, "x")]), new ParameterCriterion([], "phone", null, [new TokenValue("a", "b")])], [], new ResultOptions());
         var one = new SearchRequest(FhirVersion.R4, new TypeScope("Patient"),
             [new ParameterCriterion([], "gender", null, [new TokenValue(null, "x")])], [], new ResultOptions());
-        var result = SearchTranslator.Choose([(two, []), (one, [])], FhirDefinitions.For(FhirVersion.R4), () => throw new InvalidOperationException());
+        var result = SearchTranslator.Choose([(two, [], []), (one, [], [])], FhirDefinitions.For(FhirVersion.R4), () => throw new InvalidOperationException());
         Assert.Equal(Outcome.Failed, result.Outcome);
         Assert.Equal("unknown-code", Assert.Single(result.Messages).Code);
     }

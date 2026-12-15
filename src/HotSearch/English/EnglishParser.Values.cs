@@ -3,12 +3,32 @@ using HotSearch.Query;
 
 namespace HotSearch.English;
 
+/// <summary>A warning about a value.</summary>
+internal enum ValueWarning
+{
+    /// <summary>No warning.</summary>
+    None,
+
+    /// <summary>A plain word given as a code.</summary>
+    WordAsCode,
+
+    /// <summary>A name given as the id of a reference.</summary>
+    WordAsId,
+}
+
 /// <summary>A value that was read.</summary>
 /// <param name="Value">The value.</param>
+/// <param name="From">The first token of the value text, without a system name before it.</param>
+/// <param name="To">The token after the value text, before any <c>without a system</c>.</param>
 /// <param name="Next">The position after the value.</param>
 /// <param name="Open">True when the value is one unquoted word, so a word after it can be part of it.</param>
-/// <param name="WordAsCode">True when a plain word is given as a code, which gets a warning.</param>
-internal readonly record struct ValueParse(SearchValue Value, int Next, bool Open, bool WordAsCode);
+/// <param name="Warning">A warning about the value.</param>
+internal readonly record struct ValueParse(SearchValue Value, int From, int To, int Next, bool Open, ValueWarning Warning = ValueWarning.None)
+{
+    /// <summary>A value of one token.</summary>
+    public static ValueParse One(SearchValue value, int position, Token token, ValueWarning warning = ValueWarning.None) =>
+        new(value, position, position + 1, position + 1, !token.Quoted, warning);
+}
 
 // Values by parameter type. Dates, numbers and quantities are added by a later task.
 internal sealed partial class EnglishParser
@@ -50,7 +70,7 @@ internal sealed partial class EnglishParser
     }
 
     private List<ValueParse> TextValues(int position) =>
-        ValueToken(position) is { } token ? [new ValueParse(new TextValue(token.Text), position + 1, !token.Quoted, false)] : [];
+        ValueToken(position) is { } token ? [ValueParse.One(new TextValue(token.Text), position, token)] : [];
 
     private List<ValueParse> ReferenceValues(ParameterDefinition parameter, int position)
     {
@@ -66,15 +86,19 @@ internal sealed partial class EnglishParser
             return [];
         }
 
-        return [new ValueParse(read.Value, position + 1, !token.Quoted, false)];
+        var warning = read.Value is ReferenceValue reference && IsWordAsId(reference) ? ValueWarning.WordAsId : ValueWarning.None;
+        return [ValueParse.One(read.Value, position, token, warning)];
     }
+
+    /// <summary>True for an id with no type that has letters only, which is almost certainly a name.</summary>
+    private static bool IsWordAsId(ReferenceValue reference) => reference.Type is null && reference.Id.All(char.IsAsciiLetter);
 
     private List<ValueParse> TokenValues(ParameterDefinition parameter, int position, string? identifierSystem)
     {
         if (identifierSystem is not null)
         {
             return ValueToken(position) is { } token
-                ? [new ValueParse(new TokenValue(identifierSystem, token.Text), position + 1, !token.Quoted, false)]
+                ? [ValueParse.One(new TokenValue(identifierSystem, token.Text), position, token)]
                 : [];
         }
 
@@ -106,26 +130,37 @@ internal sealed partial class EnglishParser
 
         if (Booleans.FirstOrDefault(b => string.Equals(b, token.Text, StringComparison.OrdinalIgnoreCase)) is { } value)
         {
-            return [new ValueParse(new TokenValue(null, value), position + 1, false, false)];
+            return [ValueParse.One(new TokenValue(null, value), position, token) with { Open = false }];
         }
 
         Fail(position, Specific, Error(MessageCodes.UnknownCode, $"\"{token.Text}\" is not true or false.", position, position + 1, Booleans));
         return [];
     }
 
-    // "LOINC 1234-5": a code system name, then a code.
+    // "LOINC 1234-5": a code system name, then a code. A word that is part of a longer system name at the same
+    // position, or that starts a system name, is not a code: "SNOMED CT" alone and "SNOMED SNOMED" have no code.
     private List<ValueParse> CodesOfSystems(ParameterDefinition parameter, List<(CodeSystem System, int Next)> systems)
     {
+        var longest = systems.Max(s => s.Next);
         var values = new List<ValueParse>();
-        foreach (var (system, next) in systems)
+        foreach (var (system, next) in systems.Where(s => s.Next == longest))
         {
             if (next == _tokens.Count)
             {
                 Fail(next, Specific, Error(MessageCodes.MissingValue, $"Give a {system.Name} code for {parameter.Code}.", next - 1, next));
             }
+            else if (_vocabulary.CodeSystems.Match(_tokens, next).Any())
+            {
+                Fail(next, Specific, Error(
+                    MessageCodes.MissingValue,
+                    $"Give a {system.Name} code for {parameter.Code}. \"{_tokens[next].Text}\" is a code system name; to search for it as a code, put it in quotes.",
+                    next,
+                    next + 1,
+                    [Quote(next, next + 1)]));
+            }
             else if (ValueToken(next) is { } code)
             {
-                values.Add(new ValueParse(new TokenValue(system.Url, code.Text), next + 1, !code.Quoted, false));
+                values.Add(ValueParse.One(new TokenValue(system.Url, code.Text), next, code));
             }
         }
 
@@ -148,7 +183,7 @@ internal sealed partial class EnglishParser
             words += Key(token.Text);
             values.AddRange(parameter.Codes
                 .Where(code => Key(code) == words)
-                .Select(code => new ValueParse(new TokenValue(null, code), i + 1, false, false)));
+                .Select(code => new ValueParse(new TokenValue(null, code), position, i + 1, i + 1, false)));
             if (token.Quoted)
             {
                 break;
@@ -191,15 +226,16 @@ internal sealed partial class EnglishParser
                 return [];
             }
 
-            return [new ValueParse(read.Value, position + 1, true, false)];
+            return [ValueParse.One(read.Value, position, token)];
         }
 
         var values = new List<ValueParse>
         {
-            new(new TokenValue(null, token.Text), position + 1, !token.Quoted, IsWordAsCode(parameter, token.Text)),
+            ValueParse.One(
+                new TokenValue(null, token.Text), position, token, IsWordAsCode(parameter, token.Text) ? ValueWarning.WordAsCode : ValueWarning.None),
         };
         values.AddRange(NoSystemWords.Match(_tokens, position + 1)
-            .Select(m => new ValueParse(new TokenValue(string.Empty, token.Text), m.Next, false, false)));
+            .Select(m => new ValueParse(new TokenValue(string.Empty, token.Text), position, position + 1, m.Next, false)));
         return values;
     }
 

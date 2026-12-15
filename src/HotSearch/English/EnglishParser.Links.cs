@@ -46,7 +46,7 @@ internal sealed partial class EnglishParser
 
             var next = idStart + 1;
             var result = draft;
-            if (token.Text.All(char.IsAsciiLetter))
+            if (IsWordAsId(reference))
             {
                 var plural = _vocabulary.Resources.Plural(type);
                 result = result.Add(Message(
@@ -58,7 +58,7 @@ internal sealed partial class EnglishParser
                     [$"{plural} named {Original(idStart, next)}"]));
             }
 
-            yield return (Criterion(result, parameter.Code, new ValueParse(reference, next, !token.Quoted, false), position), next);
+            yield return (Criterion(result, parameter.Code, ValueParse.One(reference, idStart, token), position, nounStart, idStart), next);
         }
     }
 

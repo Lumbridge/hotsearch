@@ -5,7 +5,20 @@ namespace HotSearch.English;
 /// <param name="Start">The position of the clause in the text.</param>
 /// <param name="Length">The length of the clause.</param>
 /// <param name="Noun">The id of the noun the criterion belongs to. The subject is <see cref="Draft.SubjectNoun"/>.</param>
-internal sealed record ParsedCriterion(Criterion Criterion, int Start, int Length, int Noun);
+internal sealed record ParsedCriterion(Criterion Criterion, int Start, int Length, int Noun)
+{
+    /// <summary>The position of the parameter name, or -1 when the clause has none of its own, such as <c>named</c>.</summary>
+    public int NameStart { get; init; } = -1;
+
+    /// <summary>The length of the parameter name.</summary>
+    public int NameLength { get; init; }
+
+    /// <summary>The position of the value text, without a system name or <c>without a system</c>, or -1.</summary>
+    public int ValueStart { get; init; } = -1;
+
+    /// <summary>The length of the value text.</summary>
+    public int ValueLength { get; init; }
+}
 
 /// <summary>An immutable list that shares its tail, so each parse adds an item without a copy. Newest first.</summary>
 /// <typeparam name="T">The item type.</typeparam>

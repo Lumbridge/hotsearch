@@ -392,4 +392,29 @@ public class RequestValidatorTests
         Assert.Throws<ArgumentNullException>(() => RequestValidator.Validate(null!, R4));
         Assert.Throws<ArgumentNullException>(() => RequestValidator.Validate(Request(new TypeScope("Patient")), null!));
     }
+
+    [Fact]
+    public void Each_message_says_which_criterion_and_part_it_is_about()
+    {
+        var request = Request(
+            new TypeScope("Patient"),
+            [
+                new RawCriterion("x", "y"),
+                P("nmae", new TextValue("Smith")),
+                P("gender", new TokenValue(null, "mail")),
+                P("gender", Modifier.Not, new TokenValue(null, "male"), new TokenValue(null, "female")),
+            ],
+            options: new ResultOptions { Count = -1 });
+        var sources = RequestValidator.ValidateWithSources(request, R4);
+        Assert.Equal(
+            [
+                ("unknown-parameter", new MessageSource(1, MessagePart.Name)),
+                ("unknown-code", new MessageSource(2, MessagePart.Value)),
+                ("not-with-list", new MessageSource(3, MessagePart.Whole)),
+                ("bad-option-value", MessageSource.Whole),
+            ],
+            sources.Select(s => (s.Message.Code, s.Source)));
+        Assert.Equal(sources.Select(s => (s.Message.Code, s.Message.Text)), Validate(request).Select(m => (m.Code, m.Text)));
+        Assert.All(Validate(request), m => Assert.Equal((0, 0), (m.Start, m.Length)));
+    }
 }

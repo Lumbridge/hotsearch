@@ -16,7 +16,12 @@ public static class RequestValidator
     /// <returns>The problems, in a stable order. Each has position 0 and length 0, which means the whole request.</returns>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
     /// <exception cref="ArgumentException">The definitions are for another version.</exception>
-    public static IReadOnlyList<Message> Validate(SearchRequest request, FhirDefinitions definitions)
+    public static IReadOnlyList<Message> Validate(SearchRequest request, FhirDefinitions definitions) =>
+        [.. ValidateWithSources(request, definitions).Select(m => m.Message)];
+
+    /// <summary>Checks a request, and says which criterion, and which part of it, each message is about.</summary>
+    /// <returns>The same messages as <see cref="Validate"/>, in the same order, each with its source.</returns>
+    internal static IReadOnlyList<(Message Message, MessageSource Source)> ValidateWithSources(SearchRequest request, FhirDefinitions definitions)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(definitions);
@@ -30,14 +35,17 @@ public static class RequestValidator
 
     private sealed class Checker(SearchRequest request, FhirDefinitions definitions)
     {
-        private readonly List<Message> _messages = [];
+        private readonly List<(Message Message, MessageSource Source)> _messages = [];
         private readonly VersionRules _rules = definitions.Rules;
         private readonly string _version = SearchPaths.VersionName(definitions.Version);
 
         // The known types of the scope; empty means any type.
         private IReadOnlyList<string> _types = [];
 
-        public List<Message> Run()
+        // What the next message is about: the index in request.Criteria (-1 for the whole request) and the part.
+        private MessageSource _source = MessageSource.Whole;
+
+        public List<(Message Message, MessageSource Source)> Run()
         {
             if (!CheckScope())
             {
@@ -45,10 +53,16 @@ public static class RequestValidator
             }
 
             var parameters = request.Criteria.OfType<ParameterCriterion>().ToList();
-            foreach (var criterion in parameters)
+            for (var i = 0; i < request.Criteria.Count; i++)
             {
-                CheckCriterion(criterion);
+                if (request.Criteria[i] is ParameterCriterion criterion)
+                {
+                    _source = new MessageSource(i, MessagePart.Name);
+                    CheckCriterion(criterion);
+                }
             }
+
+            _source = MessageSource.Whole;
 
             CheckMissingWithValue(parameters);
             if (parameters.Where(c => c is { Code: "_query", Steps.Count: 0 }).Sum(c => c.Values.Count) > 1)
@@ -225,6 +239,7 @@ public static class RequestValidator
                 Error(MessageCodes.ModifierNotAllowed, $":{SyntaxNames.ModifierName(modifier)} cannot be used on {criterion.Code} in {_version}.");
             }
 
+            _source = _source with { Part = MessagePart.Value };
             foreach (var value in criterion.Values)
             {
                 CheckValue(value, parameter, criterion.Modifier);
@@ -232,6 +247,7 @@ public static class RequestValidator
 
             if (criterion.Modifier == Modifier.Not && criterion.Values.Count > 1)
             {
+                _source = _source with { Part = MessagePart.Whole };
                 Warning(
                     MessageCodes.NotWithList,
                     $"{criterion.Code}:not with several values matches a resource that lacks any one of them, which is almost every resource. Give each value its own {criterion.Code}:not.");
@@ -552,13 +568,35 @@ public static class RequestValidator
         private void UnknownParameter(string code, IReadOnlyList<string> types)
         {
             var problem = NameReader.UnknownCode(code, types, definitions);
-            _messages.Add(new Message(problem.Severity, problem.Code, problem.Text, 0, 0, problem.Suggestions));
+            _messages.Add((new Message(problem.Severity, problem.Code, problem.Text, 0, 0, problem.Suggestions), _source));
         }
 
         private void Error(string code, string text, IReadOnlyList<string>? suggestions = null) =>
-            _messages.Add(new Message(Severity.Error, code, text, 0, 0, suggestions ?? []));
+            _messages.Add((new Message(Severity.Error, code, text, 0, 0, suggestions ?? []), _source));
 
         private void Warning(string code, string text, IReadOnlyList<string>? suggestions = null) =>
-            _messages.Add(new Message(Severity.Warning, code, text, 0, 0, suggestions ?? []));
+            _messages.Add((new Message(Severity.Warning, code, text, 0, 0, suggestions ?? []), _source));
     }
+}
+
+/// <summary>The part of a criterion that a validator message is about.</summary>
+internal enum MessagePart
+{
+    /// <summary>The whole criterion.</summary>
+    Whole,
+
+    /// <summary>The parameter name, with its path and modifier.</summary>
+    Name,
+
+    /// <summary>The values.</summary>
+    Value,
+}
+
+/// <summary>What a validator message is about.</summary>
+/// <param name="Criterion">The index in <see cref="SearchRequest.Criteria"/>, or -1 for the whole request.</param>
+/// <param name="Part">The part of the criterion.</param>
+internal readonly record struct MessageSource(int Criterion, MessagePart Part)
+{
+    /// <summary>The whole request.</summary>
+    public static MessageSource Whole { get; } = new(-1, MessagePart.Whole);
 }

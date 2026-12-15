@@ -57,7 +57,7 @@ public sealed class SearchTranslator
         var parser = new EnglishParser(_vocabulary, text, tokens);
         try
         {
-            var parses = parser.Parse().Select(d => (d.ToRequest(_definitions.Version), d.MessagesInOrder()));
+            var parses = parser.Parse().Select(d => (d.ToRequest(_definitions.Version), d.MessagesInOrder(), d.CriteriaInOrder()));
             return Choose(parses, _definitions, parser.Failure);
         }
         catch (TooComplexException)
@@ -80,7 +80,7 @@ public sealed class SearchTranslator
     /// <param name="definitions">The definitions, for the validator.</param>
     /// <param name="failure">The message when no parse is complete.</param>
     internal static Translation Choose(
-        IEnumerable<(SearchRequest Request, IReadOnlyList<Message> Messages)> parses,
+        IEnumerable<(SearchRequest Request, IReadOnlyList<Message> Messages, IReadOnlyList<ParsedCriterion> Criteria)> parses,
         FhirDefinitions definitions,
         Func<Message> failure)
     {
@@ -88,9 +88,9 @@ public sealed class SearchTranslator
         var index = new Dictionary<SearchRequest, int>();
         IReadOnlyList<Message>? rejected = null;
         var rejectedErrors = int.MaxValue;
-        foreach (var (request, parserMessages) in parses)
+        foreach (var (request, parserMessages, criteria) in parses)
         {
-            var problems = RequestValidator.Validate(request, definitions);
+            var problems = RequestValidator.ValidateWithSources(request, definitions).Select(m => Locate(m.Message, m.Source, criteria)).ToList();
             var errors = problems.Count(m => m.Severity == Severity.Error);
             if (errors > 0)
             {
@@ -138,6 +138,30 @@ public sealed class SearchTranslator
         return new Translation(Outcome.Ambiguous, null, null, all.AsReadOnly(), shared.AsReadOnly());
 
         static int Warnings(List<Message> messages) => messages.Count(m => m.Severity == Severity.Warning);
+    }
+
+    /// <summary>
+    /// Gives a validator message the span of the criterion it is about: the name or the value when it is about that
+    /// part, else the clause. A message about the whole request, or whose part has no span, keeps 0 and 0.
+    /// </summary>
+    private static Message Locate(Message message, MessageSource source, IReadOnlyList<ParsedCriterion> criteria)
+    {
+        if (source.Criterion < 0 || source.Criterion >= criteria.Count)
+        {
+            return message;
+        }
+
+        var parsed = criteria[source.Criterion];
+        var (start, length) = source.Part switch
+        {
+            MessagePart.Name when parsed.NameStart >= 0 => (parsed.NameStart, parsed.NameLength),
+            MessagePart.Value when parsed.ValueStart >= 0 => (parsed.ValueStart, parsed.ValueLength),
+
+            // A suggestion replaces a part, so without that part's span there is no safe position.
+            _ when message.Suggestions.Count > 0 => (0, 0),
+            _ => (parsed.Start, parsed.Length),
+        };
+        return message with { Start = start, Length = length };
     }
 
     private static Translation Failed(Message message) => new(Outcome.Failed, null, null, [], [message]);
