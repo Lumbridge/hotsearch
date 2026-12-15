@@ -404,4 +404,65 @@ public class IncludeTests
     [Fact]
     public void Via_a_left_out_link_works() =>
         Assert.Equal("Observation?_include=Observation:focus:Patient", Query("observations including their patients via focus"));
+    // R79 with several types (Task 11): one include for each type that has the link, as in R114.
+    [Fact]
+    public void Several_types_each_include_by_their_own_link()
+    {
+        Assert.Contains(
+            "?_type=Observation,Patient&_include=Observation:encounter&_revinclude=Encounter:patient",
+            Readings("observations and patients including their encounters"));
+        Assert.Equal(
+            "?_type=Observation,Condition&_include=Observation:encounter&_include=Condition:encounter",
+            Query("observations and conditions including the encounter"));
+        Assert.Equal(
+            "?_type=Observation,Condition,Procedure&_include=Observation:patient&_include=Condition:patient&_include=Procedure:patient",
+            Query("observations, conditions and procedures including the patient"));
+    }
+
+    [Fact]
+    public void A_type_of_several_that_lacks_the_link_is_named()
+    {
+        var error = FailedWith("observations and organizations including the specimen", "not-shared-by-types");
+        Assert.Contains("Organization", error.Text, StringComparison.Ordinal);
+    }
+
+    // Includes on everything need a type.
+    [Theory]
+    [InlineData("everything including the patient")]
+    [InlineData("everything in the record of patient 23 including their encounters")]
+    [InlineData("everything updated since 2024 including the subject")]
+    public void Everything_cannot_include(string text)
+    {
+        var error = FailedWith(text, "include-needs-type");
+        Assert.Contains("observations in the record of patient 23 including the encounter", error.Text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_compartment_search_of_one_type_includes() =>
+        Assert.Equal("Patient/23/Observation?_include=Observation:encounter", Query("observations in the record of patient 23 including the encounter"));
+
+    // An adjective on an included noun cannot be said in FHIR.
+    [Theory]
+    [InlineData("patients including the active conditions", "patients including the conditions")]
+    [InlineData("patients including their active conditions", "patients including their conditions")]
+    [InlineData("encounters including the final observations", "encounters including the observations")]
+    public void An_adjective_on_an_included_noun_is_an_error(string text, string fixedText)
+    {
+        var error = FailedWith(text, "adjective-on-include");
+        Assert.Equal(fixedText, Replace(text, error));
+        Assert.NotEqual(Outcome.Failed, Translate(fixedText).Outcome);
+    }
+
+    [Fact]
+    public void An_adjective_on_the_subject_goes_with_an_include() =>
+        Assert.Equal("Patient?active=true&_include=Patient:general-practitioner", Query("active patients including their GP"));
+    // A long list of includes or of types does not double its readings at each comma.
+    [Fact]
+    public void Long_lists_are_not_too_complex()
+    {
+        Assert.Equal(
+            "Observation?_include=Observation:specimen&_include=Observation:device",
+            Query("observations including the specimen" + string.Concat(Enumerable.Repeat(", the device", 30))));
+        Assert.Equal("?_type=Observation,Device", Query("observations" + string.Concat(Enumerable.Repeat(", devices", 30))));
+    }
 }

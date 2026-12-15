@@ -333,8 +333,8 @@ public static class MessageCodes
     public const string CannotSort = "cannot-sort";
 
     /// <summary>
-    /// Error: <c>then including</c> after an include that can bring in almost any type. The text asks for
-    /// <c>if it is a ...</c> on the include before it.
+    /// Error: an include that needs a type: <c>then including</c> after an include that can bring in almost any type,
+    /// where the text asks for <c>if it is a ...</c> on the include before it; or an include on a search of all types.
     /// </summary>
     public const string IncludeNeedsType = "include-needs-type";
 
@@ -343,4 +343,10 @@ public static class MessageCodes
     /// <c>then</c> that is also a list item, with a value after it. The suggestion starts a condition with <c>with</c>.
     /// </summary>
     public const string ConditionInList = "condition-in-list";
+
+    /// <summary>
+    /// Error: an adjective on an included noun, as in <c>including the active conditions</c>: an include brings in
+    /// every linked resource, so FHIR cannot say it. The suggestion is the noun alone.
+    /// </summary>
+    public const string AdjectiveOnInclude = "adjective-on-include";
 }

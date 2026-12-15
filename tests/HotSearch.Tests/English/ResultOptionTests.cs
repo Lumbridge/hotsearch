@@ -491,4 +491,89 @@ public class ResultOptionTests
     [InlineData("patients, named Smith", "Patient?name=Smith")]
     [InlineData("patients, 10 per page", "Patient?_count=10")]
     public void A_comma_can_follow_the_subject(string english, string query) => Assert.Equal(query, Query(english));
+    // Result options on several types, everything and compartments (Task 11).
+    [Theory]
+    [InlineData("observations, procedures and encounters, newest first", "?_type=Observation,Procedure,Encounter&_sort=-date")]
+    [InlineData("observations and procedures newest first", "?_type=Observation,Procedure&_sort=-date")]
+    [InlineData("observations and conditions last updated first", "?_type=Observation,Condition&_sort=-_lastUpdated")]
+    [InlineData("observations and conditions, first 10", "?_type=Observation,Condition&_count=10")]
+    [InlineData("observations and conditions, only code and subject", "?_type=Observation,Condition&_elements=code,subject")]
+    [InlineData("how many observations and conditions", "?_type=Observation,Condition&_summary=count")]
+    [InlineData("first 10 patients and practitioners", "?_type=Patient,Practitioner&_count=10")]
+    [InlineData("first 10 final observations", "Observation?status=final&_count=10")]
+    [InlineData("how many final observations", "Observation?status=final&_summary=count")]
+    [InlineData("everything updated since 2024, last updated first", "?_lastUpdated=ge2024&_sort=-_lastUpdated")]
+    [InlineData("everything in the record of patient 23, first 10", "Patient/23/*?_count=10")]
+    [InlineData("everything, only id", "?_elements=id")]
+    [InlineData("observations in the record of patient 23, oldest first", "Patient/23/Observation?_sort=date")]
+    [InlineData("observations, newest first", "Observation?_sort=-date")]
+    [InlineData("final observations newest first", "Observation?status=final&_sort=-date")]
+    [InlineData("only final observations", "Observation?status=final")]
+    [InlineData("observations last updated after 2024", "Observation?_lastUpdated=gt2024")]
+    [InlineData("observations newest first, raw \"foo=bar\"", "Observation?foo=bar&_sort=-date")]
+    [InlineData("observations, first 10, raw \"foo=bar\"", "Observation?foo=bar&_count=10")]
+    public void Options_with_scopes(string english, string query) => Assert.Equal(query, Query(english));
+
+    [Fact]
+    public void Newest_first_on_types_with_no_shared_default_date_names_the_search()
+    {
+        const string Text = "observations and conditions newest first";
+        var error = FailedWith(Text, "unknown-parameter");
+        Assert.StartsWith("A search of Condition and Observation", error.Text, StringComparison.Ordinal);
+        Assert.Equal("?_type=Observation,Condition&_sort=-_lastUpdated", Query(Replace(Text, error)));
+        var everything = FailedWith("everything updated since 2024, newest first", "unknown-parameter");
+        Assert.StartsWith("A search of all types", everything.Text, StringComparison.Ordinal);
+        Assert.Contains("Procedure", FailedWith("observations, conditions and procedures, newest first", "unknown-parameter").Text, StringComparison.Ordinal);
+    }
+
+    // R116 with several types: MedicationRequest has two default dates, so date alone is not the date of every type.
+    [Theory]
+    [InlineData("observations and medication requests newest first")]
+    [InlineData("medication requests and procedures newest first")]
+    [InlineData("observations and medication requests after 2024")]
+    public void A_date_that_one_type_reads_two_ways_is_not_shared(string text) => FailedWith(text, "unknown-parameter");
+
+    [Fact]
+    public void Only_gives_elements_that_every_type_has() =>
+        FailedWith("observations and conditions, only value", "unknown-element");
+
+    [Fact]
+    public void Sorted_by_date_then_last_updated_after_is_not_a_sort_alone()
+    {
+        var readings = Readings("observations sorted by date, last updated after 2024");
+        Assert.Contains("Observation?_lastUpdated=gt2024&_sort=date", readings);
+    }
+
+    // R112: a raw result option is refused; its suggestion is the English phrase, which translates.
+    [Theory]
+    [InlineData("_count=10")]
+    [InlineData("_sort=-date")]
+    [InlineData("_sort=status,-date")]
+    [InlineData("_sort=_lastUpdated")]
+    [InlineData("_elements=code,status")]
+    [InlineData("_summary=true")]
+    [InlineData("_summary=text")]
+    [InlineData("_summary=data")]
+    [InlineData("_summary=count")]
+    [InlineData("_total=none")]
+    [InlineData("_total=accurate")]
+    [InlineData("_total=estimate")]
+    [InlineData("_contained=true")]
+    [InlineData("_contained=both")]
+    [InlineData("_format=json")]
+    [InlineData("_format=xml")]
+    [InlineData("_pretty=true")]
+    [InlineData("_include=Observation:patient")]
+    [InlineData("_include=Observation:subject:Patient")]
+    [InlineData("_revinclude=Provenance:target")]
+    public void A_raw_result_option_suggests_the_english(string parameter)
+    {
+        foreach (var text in new[] { $"observations raw \"{parameter}\"", $"observations raw {parameter}", $"observations, raw \"{parameter}\"" })
+        {
+            var error = FailedWith(text, "bad-raw");
+            var english = Replace(text, error);
+            Assert.DoesNotContain("raw", english, StringComparison.Ordinal);
+            Assert.Contains(parameter, Query(english), StringComparison.Ordinal);
+        }
+    }
 }

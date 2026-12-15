@@ -128,23 +128,71 @@ internal sealed partial class EnglishParser
             : text.Contains('&', StringComparison.Ordinal) ? "A parameter cannot have a & in it: give each parameter on its own."
             : value.Length == 0 ? $"{name} has no value after the =. A server ignores a parameter with no value."
             : value.Trim().Length != value.Length ? $"The value of {name} starts or ends with a space, which a server would read as part of it. Leave the space out."
-            : QueryReader.IsHeldName(name) ? Held(name, value)
+            : QueryReader.IsHeldName(name) ? Held(name, value, HeldEnglish(name, value))
             : null;
         return (name, value, problem);
     }
 
     // R112: a name that the query holds itself, which a parameter passed as it is would change.
-    private static string Held(string name, string value)
+    private static string Held(string name, string value, string? phrase)
     {
         var baseName = name.Split(':')[0];
         var english = baseName switch
         {
             "_type" => " Name the types at the start instead, such as \"observations and conditions\".",
             "_query" => $" Write \"using query {value}\" instead.",
+            _ when phrase is not null => $" Write \"{phrase}\" instead.",
             _ => string.Empty,
         };
         return $"{baseName} is part of the search that Hotsearch writes itself, so it cannot be passed as it is.{english}";
     }
+
+    // The English phrase for a result option or include given with raw (R112), or null when there is none, such as for
+    // an :iterate include or _graph. Each phrase translates back to the same option (EnglishParser.Options.cs).
+    private string? HeldEnglish(string name, string value)
+    {
+        var values = value.Split(',');
+        if (values.Any(v => v.Length == 0 || v.Any(char.IsWhiteSpace)))
+        {
+            return null;
+        }
+
+        return name switch
+        {
+            "_count" when int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var count) && count > 0 => $"{count} per page",
+            "_maxresults" when _vocabulary.Definitions.Rules.HasParameter("_maxresults")
+                && int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var most) && most > 0 => $"at most {most} results",
+            "_sort" => "sorted by " + string.Join(", then ", values.Select(SortPhrase)),
+            "_elements" => "only " + string.Join(", ", values),
+            "_summary" => value switch { "true" => "summary only", "text" => "text only", "data" => "without narrative", "count" => "count only", _ => null },
+            "_total" => value switch { "none" => "no total", "accurate" => "with an accurate total", "estimate" => "with an estimated total", _ => null },
+            "_contained" => value switch { "true" => "only contained resources", "both" => "with contained resources", _ => null },
+            "_format" => value switch { "json" => "as json", "xml" => "as xml", "ttl" => "as turtle", _ => null },
+            "_pretty" => value == "true" ? "indented" : null,
+            "_include" => value.Split(':') switch
+            {
+                [_, var code] when code != "*" => $"including the {code}",
+                [_, var code, var target] when code != "*" => $"including the {code} if it is a {TypeWords(target)}",
+                _ => null,
+            },
+            "_revinclude" => value.Split(':') is [var type, var code] && code != "*" && _vocabulary.Definitions.ResourceTypes.Contains(type)
+                ? $"including their {_vocabulary.Resources.Plural(type)} via {code}"
+                : null,
+            _ => null,
+        };
+
+        static string SortPhrase(string key)
+        {
+            var descending = key.StartsWith('-');
+            var code = descending ? key[1..] : key;
+            var words = code switch { "_lastUpdated" => "last updated", "_score" => "relevance", _ => code };
+            return descending ? words + " descending" : words;
+        }
+    }
+
+    // A type name as words, such as "medication request" for MedicationRequest.
+    private static string TypeWords(string type) =>
+        string.Concat(type.Select((c, i) => i > 0 && char.IsUpper(c) ? " " + char.ToLowerInvariant(c) : char.ToLowerInvariant(c).ToString()));
 
     // raw "name=value": one parameter, as it is (R92).
     private List<(Draft Draft, int Next)> Raw(Draft draft, int position)
@@ -159,6 +207,13 @@ internal sealed partial class EnglishParser
         var token = _tokens[at];
         if (!token.Quoted)
         {
+            // A result option has its English phrase (R112); any other parameter goes in quotes.
+            if (Pair(at) is { } held && QueryReader.IsHeldName(held.Name) && HeldEnglish(held.Name, held.Value) is { } phrase)
+            {
+                BadRaw(held.Problem!, position, at, [phrase]);
+                return [];
+            }
+
             BadRaw("Put the parameter in quotes after raw, so that it is passed as it is.", position, at, [$"raw {Quote(at, at + 1)}"]);
             return [];
         }
@@ -186,7 +241,8 @@ internal sealed partial class EnglishParser
             var split = pair.Name.Length > 0 && parts.Length > 1 && parts.All(p => p.IndexOf('=', StringComparison.Ordinal) > 0)
                 ? string.Join(" and ", parts.Select(p => "raw \"" + p.Replace("\"", "\\\"", StringComparison.Ordinal) + "\""))
                 : null;
-            BadRaw(pair.Problem, position, at, split is null ? null : [split]);
+            var english = QueryReader.IsHeldName(pair.Name) ? HeldEnglish(pair.Name, pair.Value) : null;
+            BadRaw(pair.Problem, position, at, split is not null ? [split] : english is not null ? [english] : null);
             return [];
         }
 

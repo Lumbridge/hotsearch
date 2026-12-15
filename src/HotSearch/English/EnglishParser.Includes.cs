@@ -101,6 +101,17 @@ internal sealed partial class EnglishParser
             return [];
         }
 
+        // An include names the type it starts from, so a search of all types cannot have one.
+        if (!iterate && draft.AllTypes)
+        {
+            Fail(start, Decisive, Error(
+                MessageCodes.IncludeNeedsType,
+                "A search of all types cannot include linked resources: an include starts from one type. Name the types to search, such as \"observations in the record of patient 23 including the encounter\".",
+                position,
+                start));
+            return [];
+        }
+
         // One or more nouns, joined by "and" or a comma: "including the encounter and the patient". What the clause
         // brings in is what all its nouns bring in together (R114).
         var results = new List<(Draft Draft, int Next)?>();
@@ -195,11 +206,13 @@ internal sealed partial class EnglishParser
             return results;
         }
 
-        // A span that names a parameter of a source type is not also read as a type name (R76): of any source without
-        // "then", where every type must have the same link; of that source after "then", where each type has its own.
-        var named = sources.SelectMany(s => ParameterNouns(s, at)).Select(p => p.End).ToHashSet();
+        // "the active conditions": FHIR cannot include only some of the linked resources.
+        AdjectiveOnInclude(at);
+
+        // A span that names a parameter of a source type is not also read as a type name for that type (R76). Each
+        // type has its own include (R79, R114), so another type can read the same words as a type name.
         var bySource = sources
-            .Select(s => IncludeLinks(s, iterate, nounStart, at, iterate ? [.. ParameterNouns(s, at).Select(p => p.End)] : named))
+            .Select(s => IncludeLinks(s, iterate, nounStart, at, [.. ParameterNouns(s, at).Select(p => p.End)]))
             .ToList();
         if (bySource.All(l => l.Count == 0))
         {
@@ -217,25 +230,74 @@ internal sealed partial class EnglishParser
             return results;
         }
 
-        var keys = bySource.SelectMany(l => l.Select(x => x.Key)).Distinct(StringComparer.Ordinal).ToList();
-        var shared = keys.Where(k => bySource.All(l => l.Any(x => x.Key == k))).ToList();
-        if (shared.Count == 0)
+        // Without "then", every type of the search must have the link, and each has its own include (R79): a reading
+        // takes one link of each type.
+        var ends = bySource.SelectMany(l => l.Select(x => x.Next)).Distinct().Order().ToList();
+        List<string>? lacking = null;
+        var lackingEnd = 0;
+        foreach (var end in ends)
         {
-            var lacking = sources.Where((_, i) => bySource[i].Count == 0).ToList();
-            Fail(bySource.SelectMany(l => l).Max(x => x.Next), Decisive, Error(
-                MessageCodes.NotSharedByTypes,
-                $"{string.Join(", ", lacking.Count > 0 ? lacking : sources)} cannot include this in the same way. Every type of the search must have the link.",
-                nounStart,
-                bySource.SelectMany(l => l).Max(x => x.Next)));
-            return results;
+            var choices = bySource.Select(l => l.Where(x => x.Next == end).GroupBy(x => x.Key, StringComparer.Ordinal).ToList()).ToList();
+            if (choices.Any(c => c.Count == 0))
+            {
+                var missing = sources.Where((_, i) => choices[i].Count == 0).ToList();
+                if (lacking is null || missing.Count <= lacking.Count)
+                {
+                    (lacking, lackingEnd) = (missing, end);
+                }
+
+                continue;
+            }
+
+            results.AddRange(Combinations(choices).Select(Together));
         }
 
-        foreach (var key in shared)
+        if (results.Count == 0 && lacking is not null)
         {
-            results.Add(Together([.. bySource.SelectMany(l => l.Where(x => x.Key == key))]));
+            Fail(lackingEnd, Decisive, Error(
+                MessageCodes.NotSharedByTypes,
+                $"{string.Join(", ", lacking.Order(StringComparer.Ordinal))} cannot include this. Every type of the search must have the link.",
+                nounStart,
+                lackingEnd));
         }
 
         return results;
+    }
+
+    // One link of each list, in every combination, up to a limit.
+    private static List<List<(string Key, Include Include, IReadOnlyList<string>? Brought, Message? Note, int Next)>> Combinations(
+        IEnumerable<List<IGrouping<string, (string Key, Include Include, IReadOnlyList<string>? Brought, Message? Note, int Next)>>> choices)
+    {
+        const int MostReadings = 16;
+        var combinations = new List<List<(string Key, Include Include, IReadOnlyList<string>? Brought, Message? Note, int Next)>> { new() };
+        foreach (var groups in choices.Where(c => c.Count > 0))
+        {
+            combinations = [.. combinations.SelectMany(c => groups.Select(g => (List<(string, Include, IReadOnlyList<string>?, Message?, int)>)[.. c, .. g])).Take(MostReadings)];
+        }
+
+        return combinations;
+    }
+
+    // "including the active conditions": an include brings in every linked resource, so FHIR cannot say an adjective
+    // on the included noun. The error suggests the noun alone.
+    private void AdjectiveOnInclude(int at)
+    {
+        foreach (var noun in Nouns(at).Where(n => n.From < n.NounStart))
+        {
+            if (Adjectives(noun.Type, noun.From, noun.NounStart, noun.Next, quiet: true).Count == 0)
+            {
+                continue;
+            }
+
+            var words = Original(noun.From, noun.NounStart);
+            var plural = Original(noun.NounStart, noun.Next);
+            Fail(noun.Next, Decisive, Error(
+                MessageCodes.AdjectiveOnInclude,
+                $"An include brings in every {noun.Type} that is linked, so FHIR cannot include only the {words} {plural}. Leave out \"{words}\" to include all of them, or search for {words} {plural} on their own.",
+                noun.From,
+                noun.Next,
+                [plural]));
+        }
     }
 
     // After "then", each source type that has the link gives its own :iterate (R78, R114). A type with more than one
@@ -248,26 +310,19 @@ internal sealed partial class EnglishParser
         List<List<(string Key, Include Include, IReadOnlyList<string>? Brought, Message? Note, int Next)>> bySource,
         List<(List<Include> Includes, IReadOnlyList<string>? Brought, List<Message> Notes, int Next)> results)
     {
-        const int MostReadings = 16;
         foreach (var end in bySource.SelectMany(l => l.Select(x => x.Next)).Distinct().Order())
         {
-            var combinations = new List<List<(string Key, Include Include, IReadOnlyList<string>? Brought, Message? Note, int Next)>> { new() };
+            var choices = new List<List<IGrouping<string, (string Key, Include Include, IReadOnlyList<string>? Brought, Message? Note, int Next)>>>();
             var selfLinks = new List<List<(string Key, Include Include, IReadOnlyList<string>? Brought, Message? Note, int Next)>>();
             for (var i = 0; i < bySource.Count; i++)
             {
                 var source = sources[i];
                 var groups = bySource[i].Where(x => x.Next == end).GroupBy(x => x.Key, StringComparer.Ordinal).ToList();
                 selfLinks.AddRange(groups.Where(g => IsSelfLink(g.Key, source)).Select(g => g.ToList()));
-                var choices = groups.Where(g => !IsSelfLink(g.Key, source)).ToList();
-                if (choices.Count == 0)
-                {
-                    continue;
-                }
-
-                combinations = [.. combinations.SelectMany(c => choices.Select(g => (List<(string, Include, IReadOnlyList<string>?, Message?, int)>)[.. c, .. g])).Take(MostReadings)];
+                choices.Add([.. groups.Where(g => !IsSelfLink(g.Key, source))]);
             }
 
-            var others = combinations.Where(c => c.Count > 0).ToList();
+            var others = Combinations(choices).Where(c => c.Count > 0).ToList();
             foreach (var combination in others)
             {
                 results.Add(Together(combination));

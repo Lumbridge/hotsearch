@@ -152,6 +152,13 @@ internal sealed partial class EnglishParser
     private List<(Draft Draft, int Next)> LeadingSubjects(int start)
     {
         var results = new List<(Draft Draft, int Next)>();
+
+        // "only final observations": only before the subject says nothing more than the subject.
+        if (IsWord(start, "only") && start + 1 < _tokens.Count)
+        {
+            results.AddRange(SubjectsAt(start + 1));
+        }
+
         foreach (var (_, next) in CountWords.Match(_tokens, start))
         {
             LeadType(next, false, d => d with { Options = d.Options with { Summary = "count" } }, results);
@@ -175,7 +182,7 @@ internal sealed partial class EnglishParser
         {
             if (WholeNumber(next, "number") is { } count)
             {
-                foreach (var (_, end) in _vocabulary.Resources.Match(_tokens, next + 1))
+                foreach (var (_, end) in SubjectsAt(next + 1))
                 {
                     Last(count, start, end, $"first {count} {Original(next + 1, end)} newest first");
                 }
@@ -191,7 +198,7 @@ internal sealed partial class EnglishParser
 
             if (!_vocabulary.Definitions.Rules.HasParameter("_maxresults"))
             {
-                foreach (var (_, end) in _vocabulary.Resources.Match(_tokens, next + 1))
+                foreach (var (_, end) in SubjectsAt(next + 1))
                 {
                     MaxResultsNotInVersion(start, next + 1, InTotal(end) ? end + 2 : end);
                 }
@@ -217,18 +224,18 @@ internal sealed partial class EnglishParser
             }
         }
 
-        var types = _vocabulary.Resources.Match(_tokens, typeStart).ToList();
-        if (types.Count == 0)
+        // One type or several, with adjectives, or everything (EnglishParser.Scopes.cs).
+        var subjects = SubjectsAt(typeStart);
+        if (subjects.Count == 0)
         {
             UnknownSubject(typeStart);
             return;
         }
 
-        foreach (var (type, next) in types)
+        foreach (var (subject, next) in subjects)
         {
             var end = total && InTotal(next) ? next + 2 : next;
-            var draft = apply(Draft.ForType(type));
-            results.Add((draft, end));
+            results.Add((apply(subject), end));
         }
     }
 
@@ -520,7 +527,7 @@ internal sealed partial class EnglishParser
                 var suggestion = descending ? "last updated first" : "least recently updated first";
                 Fail(next, Specific, Error(
                     MessageCodes.UnknownParameter,
-                    $"{string.Join(" and ", draft.Types)} has no date to sort by. To sort by the time each was last changed, write \"{suggestion}\".",
+                    $"{Subject(draft)} has no date{(draft.Types.Count > 1 ? " that every type has as its date" : string.Empty)} to sort by. To sort by the time each was last changed, write \"{suggestion}\".",
                     position,
                     next,
                     [suggestion]));
@@ -574,8 +581,10 @@ internal sealed partial class EnglishParser
     // The note that names the date used, when the type has other dates (R80).
     private Message? DateNote(Draft draft, ParameterDefinition date, int from, int to)
     {
+        // For several types, the other dates that every type has (R111).
         var others = _vocabulary.Definitions.ParametersFor(draft.Types[0])
-            .Where(p => p.Type == ParameterType.Date && p.Code != "_lastUpdated" && p.Code != date.Code)
+            .Where(p => p.Type == ParameterType.Date && p.Code != "_lastUpdated" && p.Code != date.Code
+                && FindParameter(draft, p.Code) is { Type: ParameterType.Date })
             .Select(p => p.Code)
             .ToList();
         if (others.Count == 0)
@@ -586,7 +595,7 @@ internal sealed partial class EnglishParser
         return Message(
             Severity.Note,
             MessageCodes.SortDate,
-            $"Sorted by {date.Code}. {string.Join(" and ", draft.Types)} also has {string.Join(", ", others)}; to sort by one of them, write \"sorted by\" and its name.",
+            $"Sorted by {date.Code}. {(draft.Types.Count > 1 ? "Every type of the search" : draft.Types[0])} also has {string.Join(", ", others)}; to sort by one of them, write \"sorted by\" and its name.",
             from,
             to);
     }
@@ -886,12 +895,24 @@ internal sealed partial class EnglishParser
         }
     }
 
+    // The elements that every type of the search has, so that _elements means the same for each.
+    private List<string> SharedElements(Draft draft)
+    {
+        var shared = new HashSet<string>(_vocabulary.Definitions.RootElements(draft.Types[0]), StringComparer.Ordinal);
+        foreach (var type in draft.Types.Skip(1))
+        {
+            shared.IntersectWith(_vocabulary.Definitions.RootElements(type));
+        }
+
+        return [.. _vocabulary.Definitions.RootElements(draft.Types[0]).Where(shared.Contains)];
+    }
+
     // The elements of the subject's types that the words at the position name, in any of the usual spellings:
     // birthDate, birthdate, birth date, birth-date; and a plural such as identifiers.
     private List<(string Element, int Next)> ElementsAt(Draft draft, int position)
     {
         var found = new List<(string Element, int Next)>();
-        var elements = draft.Types.SelectMany(_vocabulary.Definitions.RootElements).Distinct(StringComparer.Ordinal).ToList();
+        var elements = SharedElements(draft);
         var joined = string.Empty;
         for (var end = position; end < Math.Min(position + 4, _tokens.Count); end++)
         {
@@ -971,7 +992,7 @@ internal sealed partial class EnglishParser
         if (onlyFrom >= 0 && end == position + 1 && draft.Types.Count > 0)
         {
             var codes = _vocabulary.Definitions.ParametersFor(draft.Types[0])
-                .Where(p => p.Type == ParameterType.Token && p.Codes.Contains(word, StringComparer.OrdinalIgnoreCase) && FindParameter(draft, p.Code) is not null)
+                .Where(p => FindParameter(draft, p.Code) is { Type: ParameterType.Token } shared && shared.Codes.Contains(word, StringComparer.OrdinalIgnoreCase))
                 .Select(p => $"with {p.Code} {word}")
                 .ToList();
             if (codes.Count > 0)
@@ -987,7 +1008,7 @@ internal sealed partial class EnglishParser
         }
 
         var text = Original(position, end);
-        var elements = draft.Types.SelectMany(_vocabulary.Definitions.RootElements).Distinct(StringComparer.Ordinal).ToList();
+        var elements = SharedElements(draft);
         Fail(end, Specific, Error(
             MessageCodes.UnknownElement,
             $"\"{text}\" is not an element of {string.Join(" or ", draft.Types)}. After \"only\" comes a list of elements, such as \"only name and birth date\".",

@@ -47,12 +47,20 @@ internal sealed partial class EnglishParser
             runs.Add([noun]);
         }
 
+        // A run of several nouns with adjectives that cannot be read gives nothing (AdjectiveOnSeveralTypes), so it
+        // is not made longer. Otherwise each comma of "observations, devices, devices" would double the runs, as
+        // "devices ," would be read as adjectives of the next noun.
         for (var i = 0; i < runs.Count; i++)
         {
             var run = runs[i];
+            if (!ReadableAdjectives(run[^1]))
+            {
+                continue;
+            }
+
             foreach (var (_, after) in TypeJoiners.Match(_tokens, run[^1].Next))
             {
-                foreach (var noun in Nouns(after))
+                foreach (var noun in Nouns(after).Where(ReadableAdjectives))
                 {
                     runs.Add([.. run, noun]);
                 }
@@ -89,6 +97,10 @@ internal sealed partial class EnglishParser
 
         return subjects;
     }
+
+    // True when the noun has no adjectives, or adjectives that can be read.
+    private bool ReadableAdjectives(SubjectNoun noun) =>
+        noun.From == noun.NounStart || Adjectives(noun.Type, noun.From, noun.NounStart, noun.Next, quiet: true).Count > 0;
 
     // "female patients and practitioners": female can belong to the patients only or to both, and FHIR can say only
     // the second. The suggestion says it after the nouns, when the adjectives come before the first noun only.

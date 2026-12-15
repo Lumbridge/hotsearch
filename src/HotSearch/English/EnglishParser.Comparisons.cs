@@ -275,7 +275,9 @@ internal sealed partial class EnglishParser
             {
                 Fail(position, onDateOnly ? General : Specific, Error(
                     MessageCodes.UnknownParameter,
-                    $"{Subject(draft)} has no date parameter. Name the parameter to compare.",
+                    draft.Types.Count > 1
+                        ? $"{Subject(draft)} has no date that every type has as its date. Name the parameter to compare."
+                        : $"{Subject(draft)} has no date parameter. Name the parameter to compare.",
                     position,
                     position + 1));
             }
@@ -337,7 +339,10 @@ internal sealed partial class EnglishParser
         && _tokens[position].Text.All(char.IsAsciiDigit);
 
     // The default date parameters of the draft's types: for several types, those that are a default of every one, so
-    // that the order of the types does not matter (R111).
+    // that the order of the types does not matter (R111). When a type has a default date that the others lack, a date
+    // with no name is ambiguous on that type in a way the shared dates cannot say, so there is none: on
+    // MedicationRequest, date is not the only default (R116), and observations and medication requests after 2024
+    // must not be date=gt2024 alone.
     private List<ParameterDefinition> DefaultDates(Draft draft)
     {
         if (draft.Types.Count == 0)
@@ -346,10 +351,17 @@ internal sealed partial class EnglishParser
         }
 
         var codes = DefaultDate.For(_vocabulary.Definitions, draft.Types[0]).Select(p => p.Code).ToList();
-        foreach (var type in draft.Types.Skip(1).Distinct(StringComparer.Ordinal))
+        var sets = draft.Types.Distinct(StringComparer.Ordinal)
+            .Select(t => DefaultDate.For(_vocabulary.Definitions, t).Select(p => p.Code).ToHashSet(StringComparer.Ordinal))
+            .ToList();
+        foreach (var others in sets.Skip(1))
         {
-            var others = DefaultDate.For(_vocabulary.Definitions, type).Select(p => p.Code).ToHashSet(StringComparer.Ordinal);
             codes.RemoveAll(c => !others.Contains(c));
+        }
+
+        if (sets.Any(set => set.Count != codes.Count))
+        {
+            return [];
         }
 
         var ordered = draft.Types.Count > 1 ? codes.Order(StringComparer.Ordinal) : codes.AsEnumerable();
