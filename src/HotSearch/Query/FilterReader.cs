@@ -15,7 +15,9 @@ public sealed record FilterProblem(int Position, string Text);
 /// The names that can follow it, in its filter and after the full stop, and the search parameter each one is, as the
 /// page writes them.
 /// </param>
-internal sealed record FilterOnlyParameter(string ResourceType, string Name, IReadOnlyList<(string Name, string Parameter)> Children);
+/// <param name="Example">A correct path with the name, for messages, such as <c>related[type eq has-component].target</c>.</param>
+internal sealed record FilterOnlyParameter(
+    string ResourceType, string Name, IReadOnlyList<(string Name, string Parameter)> Children, string Example);
 
 /// <summary>
 /// Reads the <c>_filter</c> expression language of https://hl7.org/fhir/R4/search_filter.html. The reader does not
@@ -44,12 +46,12 @@ public static class FilterReader
     /// </summary>
     internal static IReadOnlyList<FilterOnlyParameter> FilterOnlyParameters { get; } =
     [
-        new("Observation", "related", [("target", "related-target"), ("type", "related-type")]),
-        new("Group", "characteristic", [("value", "value"), ("code", "characteristic")]),
-        new("DocumentReference", "relatesTo", [("code", "relation"), ("target", "relatesTo")]),
-        new("ServiceRequest", "event", [("status", "event-status"), ("date", "event-date")]),
-        new("ServiceRequest", "item", [("status", "item-status"), ("code", "item-code"), ("site", "bodysite"), ("event", "item-event")]),
-        new("ServiceRequest", "item-event", [("status", "item-past-status"), ("date", "item-date"), ("actor", "actor")]),
+        new("Observation", "related", [("target", "related-target"), ("type", "related-type")], "related[type eq has-component].target"),
+        new("Group", "characteristic", [("value", "value"), ("code", "characteristic")], "characteristic[code eq x].value"),
+        new("DocumentReference", "relatesTo", [("code", "relation"), ("target", "relatesTo")], "relatesTo[code eq replaces].target"),
+        new("ServiceRequest", "event", [("status", "event-status"), ("date", "event-date")], "event[status eq x].date"),
+        new("ServiceRequest", "item", [("status", "item-status"), ("code", "item-code"), ("site", "bodysite"), ("event", "item-event")], "item[code eq x].status"),
+        new("ServiceRequest", "item-event", [("status", "item-past-status"), ("date", "item-date"), ("actor", "actor")], "item-event[status eq x].date"),
     ];
 
     private static readonly string[] OperatorNames =

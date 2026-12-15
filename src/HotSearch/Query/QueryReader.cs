@@ -190,7 +190,7 @@ public static class QueryReader
                     var equals = raw.IndexOf('=', StringComparison.Ordinal);
                     var problems = default(DecodeProblems);
                     var name = Decode(equals < 0 ? raw : raw[..equals], false, ref problems);
-                    var value = equals < 0 ? string.Empty : Decode(raw[(equals + 1)..], true, ref problems, name == "_filter");
+                    var value = equals < 0 ? string.Empty : (name == "_filter" ? DecodeFilter(raw[(equals + 1)..], ref problems) : Decode(raw[(equals + 1)..], true, ref problems));
                     AddDecodeProblems(problems, "The parameter", position, stop - position);
 
                     segments.Add(new Segment(name, value, position, stop - position));
@@ -517,11 +517,14 @@ public static class QueryReader
 
     /// <summary>
     /// Percent-decodes text. A <c>+</c> is a space, except in a value before <c>hh:mm</c> at the end of a date, where it
-    /// starts a time zone; in a filter, the date can also end before white space, a <c>+</c>, a <c>%</c>, <c>)</c> or
-    /// <c>]</c>. A <c>%</c> that is not followed by two hex digits stays as it is. Encoded bytes that are not UTF-8 keep
-    /// their <c>%XX</c> text as given; the bytes around them that are UTF-8 are decoded.
+    /// starts a time zone. A <c>%</c> that is not followed by two hex digits stays as it is. Encoded bytes that are not
+    /// UTF-8 keep their <c>%XX</c> text as given; the bytes around them that are UTF-8 are decoded.
     /// </summary>
-    private static string Decode(string text, bool value, ref DecodeProblems problems, bool filter = false)
+    /// <param name="text">The text.</param>
+    /// <param name="value">True for a value, false for a name.</param>
+    /// <param name="problems">What went wrong.</param>
+    /// <param name="pluses">When not null, every <c>+</c> of the text is kept as a <c>+</c>, and its index in the result is added here.</param>
+    private static string Decode(string text, bool value, ref DecodeProblems problems, List<int>? pluses = null)
     {
         if (text.IndexOfAny(['%', '+']) < 0)
         {
@@ -546,7 +549,14 @@ public static class QueryReader
                 problems.LonePercent = true;
             }
 
-            builder.Append(c == '+' && !(value && StartsTimeZone(text, i, filter)) ? ' ' : c);
+            if (c == '+' && pluses is not null)
+            {
+                pluses.Add(builder.Length);
+                builder.Append('+');
+                continue;
+            }
+
+            builder.Append(c == '+' && !(value && StartsTimeZone(text, i)) ? ' ' : c);
         }
 
         Flush(builder, text, bytes, ref problems);
@@ -594,13 +604,98 @@ public static class QueryReader
 
     private static bool IsHex(char c) => char.IsAsciiHexDigit(c);
 
-    // A + after a digit and before hh:mm at the end of the value or of one part of it. In a filter, a part ends at
-    // white space, which can be a + or %20, or at a closing bracket.
-    private static bool StartsTimeZone(string text, int i, bool filter) =>
+    /// <summary>
+    /// Percent-decodes a <c>_filter</c> value (ruling R104). A <c>+</c> of the text is a plus only directly after a time,
+    /// <c>Thh:mm</c> with optional seconds and fraction, and outside a quoted string; everywhere else it is a space. The
+    /// quotes are found after decoding, so <c>%22</c> is a quote and <c>\"</c> in a string is not its end.
+    /// </summary>
+    private static string DecodeFilter(string text, ref DecodeProblems problems)
+    {
+        var pluses = new List<int>();
+        var decoded = Decode(text, true, ref problems, pluses);
+        if (pluses.Count == 0)
+        {
+            return decoded;
+        }
+
+        var chars = decoded.ToCharArray();
+        var inString = false;
+        var next = 0;
+        for (var i = 0; i < chars.Length && next < pluses.Count; i++)
+        {
+            if (i == pluses[next])
+            {
+                next++;
+                if (inString || !AfterTime(chars, i))
+                {
+                    chars[i] = ' ';
+                }
+
+                continue;
+            }
+
+            if (inString && chars[i] == '\\')
+            {
+                // The escaped character cannot end the string. An escaped + is still a space, as it is in a string.
+                if (i + 1 < chars.Length && next < pluses.Count && pluses[next] == i + 1)
+                {
+                    chars[i + 1] = ' ';
+                    next++;
+                }
+
+                i++;
+            }
+            else if (chars[i] == '"' && (inString || i == 0 || char.IsWhiteSpace(chars[i - 1]) || chars[i - 1] is '+' or '(' or '['))
+            {
+                // A string starts a value, after white space; a quote inside a token, as in a"b, is part of it.
+                inString = !inString;
+            }
+        }
+
+        return new string(chars);
+    }
+
+    // True when the text before index end is Thh:mm, Thh:mm:ss or Thh:mm:ss.f with any number of digits of fraction.
+    private static bool AfterTime(char[] text, int end)
+    {
+        static bool Digits(char[] t, int at, int count)
+        {
+            for (var k = at; k < at + count; k++)
+            {
+                if (k < 0 || !char.IsAsciiDigit(t[k]))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        // Thh:mm ending at e.
+        static bool HoursMinutes(char[] t, int e) => e >= 6 && t[e - 6] == 'T' && Digits(t, e - 5, 2) && t[e - 3] == ':' && Digits(t, e - 2, 2);
+
+        // Thh:mm:ss ending at e.
+        static bool WithSeconds(char[] t, int e) => e >= 3 && t[e - 3] == ':' && Digits(t, e - 2, 2) && HoursMinutes(t, e - 3);
+
+        var start = end;
+        while (start > 0 && char.IsAsciiDigit(text[start - 1]))
+        {
+            start--;
+        }
+
+        if (start < end && start > 0 && text[start - 1] == '.' && WithSeconds(text, start - 1))
+        {
+            return true;
+        }
+
+        return WithSeconds(text, end) || HoursMinutes(text, end);
+    }
+
+    // A + after a digit and before hh:mm at the end of the value or of one part of it.
+    private static bool StartsTimeZone(string text, int i) =>
         i > 0 && char.IsAsciiDigit(text[i - 1])
         && i + 6 <= text.Length
         && char.IsAsciiDigit(text[i + 1]) && char.IsAsciiDigit(text[i + 2]) && text[i + 3] == ':'
         && char.IsAsciiDigit(text[i + 4]) && char.IsAsciiDigit(text[i + 5])
-        && (i + 6 == text.Length
-            || (filter ? char.IsWhiteSpace(text[i + 6]) || text[i + 6] is '+' or '%' or ')' or ']' : text[i + 6] is ',' or '|' or '$'));
+        && (i + 6 == text.Length || text[i + 6] is ',' or '|' or '$');
 }

@@ -121,7 +121,7 @@ internal static class FilterChecks
                 {
                     problems.Add(Error(
                         MessageCodes.BadFilter,
-                        $"{step.Code} is a name of {filterOnly.ResourceType} that only _filter has. It needs a filter in brackets and a chained name after it, such as {step.Code}[{filterOnly.Children[0].Name} eq x].{filterOnly.Children[^1].Name}."));
+                        $"{step.Code} is a name of {filterOnly.ResourceType} that only _filter has. It needs a filter in brackets and a chained name after it, such as {filterOnly.Example}."));
                     return;
                 }
 

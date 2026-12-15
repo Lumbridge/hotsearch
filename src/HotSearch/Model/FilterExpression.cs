@@ -66,7 +66,8 @@ public enum FilterOperator
 /// <summary>
 /// A <c>_filter</c> expression. <see cref="FilterAnd"/> and <see cref="FilterOr"/> have one precedence and read left
 /// to right, so <c>a and b or c</c> is <c>FilterOr(FilterAnd(a, b), c)</c>. Equality, hash codes and
-/// <see cref="ToString"/> do not use the call stack for chains, so a chain of thousands of tests is safe.
+/// <see cref="ToString"/> do not use the call stack, for chains or for filters in brackets, so a tree of any depth is
+/// safe.
 /// </summary>
 public abstract record FilterExpression
 {
@@ -85,12 +86,27 @@ public abstract record FilterExpression
 /// True when the value is written as a JSON string in quotes, false when it is a token. A value that cannot be a token,
 /// such as one with a space, is written in quotes even when this is false.
 /// </param>
-public sealed record FilterTest(ValueList<FilterPathStep> Path, FilterOperator Operator, string Value, bool Quoted) : FilterExpression;
+public sealed record FilterTest(ValueList<FilterPathStep> Path, FilterOperator Operator, string Value, bool Quoted) : FilterExpression
+{
+    /// <inheritdoc/>
+    public bool Equals(FilterTest? other) => FilterEquality.AreEqual(this, other);
+
+    /// <inheritdoc/>
+    public override int GetHashCode() => FilterEquality.Hash(this);
+}
 
 /// <summary>One step of the path of a <see cref="FilterTest"/>.</summary>
 /// <param name="Code">The search parameter, or a name of the filter-only parameters of the <c>_filter</c> page.</param>
 /// <param name="Where">The filter in brackets after the name, or null.</param>
-public sealed record FilterPathStep(string Code, FilterExpression? Where);
+public sealed record FilterPathStep(string Code, FilterExpression? Where)
+{
+    /// <inheritdoc/>
+    public bool Equals(FilterPathStep? other) =>
+        other is not null && Code == other.Code && FilterEquality.AreEqual(Where, other.Where);
+
+    /// <inheritdoc/>
+    public override int GetHashCode() => HashCode.Combine(Code, Where is null ? 0 : FilterEquality.Hash(Where));
+}
 
 /// <summary>Both expressions are true: <c>left and right</c>.</summary>
 /// <param name="Left">The left expression.</param>
@@ -160,10 +176,35 @@ internal static class FilterEquality
                     pending.Push((l.Inner, r.Inner));
                     break;
                 case (FilterTest l, FilterTest r):
-                    // A test compares its path steps, whose filters come back here: the depth is that of the brackets.
-                    if (!l.Equals(r))
+                    if (l.Operator != r.Operator || l.Quoted != r.Quoted || l.Value != r.Value
+                        || !ReferenceEquals(l.Path, r.Path) && (l.Path is null || r.Path is null || l.Path.Count != r.Path.Count))
                     {
                         return false;
+                    }
+
+                    if (ReferenceEquals(l.Path, r.Path))
+                    {
+                        break;
+                    }
+
+                    for (var i = 0; i < l.Path.Count; i++)
+                    {
+                        if (l.Path[i] is not { } ls || r.Path[i] is not { } rs)
+                        {
+                            if (!ReferenceEquals(l.Path[i], r.Path[i]))
+                            {
+                                return false;
+                            }
+
+                            continue;
+                        }
+
+                        if (ls.Code != rs.Code)
+                        {
+                            return false;
+                        }
+
+                        pending.Push((ls.Where, rs.Where));
                     }
 
                     break;
@@ -204,6 +245,21 @@ internal static class FilterEquality
                 case FilterNot not:
                     hash.Add(3);
                     pending.Push(not.Inner);
+                    break;
+                case FilterTest test:
+                    hash.Add(4);
+                    hash.Add(test.Operator);
+                    hash.Add(test.Value);
+                    hash.Add(test.Quoted);
+                    foreach (var step in test.Path ?? [])
+                    {
+                        hash.Add(step?.Code);
+                        if (step?.Where is { } where)
+                        {
+                            pending.Push(where);
+                        }
+                    }
+
                     break;
                 case { } other:
                     hash.Add(other.GetHashCode());

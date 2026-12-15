@@ -623,6 +623,123 @@ public class FilterTests
         }
     }
 
+    // Fix round 1, finding 1 (R104): in a _filter, a readable + is a plus only directly after a time, outside a string.
+    [Theory]
+    [InlineData("Patient?_filter=name+eq+\"Ward+7+10:30+b\"", "name eq \"Ward 7 10:30 b\"")]
+    [InlineData("Patient?_filter=name+eq+%22Ward+7+10:30+b%22", "name eq \"Ward 7 10:30 b\"")]
+    [InlineData("Patient?_filter=name+eq+%22T10:30+b%22", "name eq \"T10:30 b\"")]
+    [InlineData("Patient?_filter=name+eq+\"2014-10-10T10:00:00+10:00\"", "name eq \"2014-10-10T10:00:00 10:00\"")]
+    [InlineData("Patient?_filter=name+eq+\"2014-10-10T10:00:00%2B10:00\"", "name eq \"2014-10-10T10:00:00+10:00\"")]
+    [InlineData("Patient?_filter=name+eq+\"a\\\"T10:30+b\"+and+birthdate+ge+2014-10-10T10:30+01:00", "name eq \"a\\\"T10:30 b\" and birthdate ge 2014-10-10T10:30+01:00")]
+    [InlineData("Patient?_filter=name+eq+%22a%5C%22T10:30+b%22+and+birthdate+ge+2014-10-10T10:30+01:00", "name eq \"a\\\"T10:30 b\" and birthdate ge 2014-10-10T10:30+01:00")]
+    [InlineData("Patient?_filter=birthdate+ge+2014-10-10T10:00:00+10:00+and+name+eq+a", "birthdate ge 2014-10-10T10:00:00+10:00 and name eq a")]
+    [InlineData("Patient?_filter=birthdate+ge+2014-10-10T10:00:00.123+10:00", "birthdate ge 2014-10-10T10:00:00.123+10:00")]
+    [InlineData("Patient?_filter=birthdate ge 2014-10-10T10:00+10:00", "birthdate ge 2014-10-10T10:00+10:00")]
+    [InlineData("Patient?_filter=general-practitioner[_lastUpdated+gt+2020-01-01T10:00+01:00].name+eq+x", "general-practitioner[_lastUpdated gt 2020-01-01T10:00+01:00].name eq x")]
+    [InlineData("Patient?_filter=not+(birthdate+ge+2014-10-10T10:00+10:00)", "not (birthdate ge 2014-10-10T10:00+10:00)")]
+    [InlineData("Patient?_filter=name+eq+a+7+10:30", "name eq a 7 10:30")]
+    [InlineData("Patient?_filter=name+eq+a\"b+and+birthdate+ge+2014-10-10T10:30+01:00", "name eq a\"b and birthdate ge 2014-10-10T10:30+01:00")]
+    [InlineData("Patient?_filter=name+eq+2014+10:00", "name eq 2014 10:00")]
+    public void Readable_plus_in_a_filter_is_a_space_except_after_a_time(string query, string filter)
+    {
+        var (request, _) = Read(query);
+        var criterion = Assert.Single(request!.Criteria);
+        var text = criterion switch
+        {
+            FilterCriterion f => FilterWriter.Write(f.Expression),
+            RawCriterion r => r.Value,
+            _ => throw new InvalidOperationException(),
+        };
+        Assert.Equal(filter, text);
+    }
+
+    // Fix round 1, finding 2 (R64, R66): what is written from a filter that was read reads back.
+    [Fact]
+    public void Filter_read_at_the_limit_writes_text_that_reads_back()
+    {
+        static string Nest(int depth, string inner) =>
+            string.Concat(Enumerable.Repeat("not (", depth)) + inner + new string(')', depth);
+
+        foreach (var inner in new[]
+        {
+            "name eq a and name eq b or name eq c",
+            "name eq a or name eq b and name eq c or name eq d and name eq e",
+            "(name eq a or name eq b) and name eq c",
+            "general-practitioner[name eq a and name eq b or name eq c].name eq d",
+        })
+        {
+            foreach (var depth in new[] { 0, 1, 98, 99, 100 })
+            {
+                var text = Nest(depth, inner);
+                var (expression, problem) = FilterReader.Read(text);
+                if (problem is not null)
+                {
+                    continue;
+                }
+
+                var written = FilterWriter.Write(expression!);
+                Assert.Equal(expression, Parse(written));
+            }
+        }
+
+        Assert.Equal("(name eq a and name eq b) or name eq c", FilterWriter.Write(Parse("name eq a and name eq b or name eq c")));
+    }
+
+    [Fact]
+    public void Long_mixed_chain_writes_text_that_reads_back()
+    {
+        var filter = string.Join(" ", Enumerable.Range(0, 5000).Select(i => (i == 0 ? string.Empty : i % 2 == 0 ? "and " : "or ") + $"name eq n{i}"));
+        var expression = Parse(filter);
+        Assert.Equal(expression, Parse(FilterWriter.Write(expression)));
+        Assert.Equal(expression, Parse(FilterWriter.Write(new FilterNot(expression)) is var w ? w[5..^1] : w));
+    }
+
+    // Fix round 1, finding 3 (R66): deep filters in square brackets built in code.
+    [Fact]
+    public void Deep_filters_in_square_brackets_built_in_code_compare_hash_print_write_and_check()
+    {
+        static FilterExpression Build(int depth, string last)
+        {
+            FilterExpression expression = T("name", FilterOperator.Eq, last);
+            for (var i = 0; i < depth; i++)
+            {
+                expression = new FilterTest([S("link", expression), S("name")], FilterOperator.Eq, "x", false);
+            }
+
+            return expression;
+        }
+
+        var a = Build(20_000, "a");
+        var b = Build(20_000, "a");
+        var c = Build(20_000, "c");
+        Assert.True(a.Equals(b));
+        Assert.False(a.Equals(c));
+        Assert.Equal(a.GetHashCode(), b.GetHashCode());
+        Assert.True(((FilterTest)a).Path[0].Equals(((FilterTest)b).Path[0]));
+        Assert.Equal(((FilterTest)a).Path[0].GetHashCode(), ((FilterTest)b).Path[0].GetHashCode());
+        Assert.StartsWith("link[link[", a.ToString(), StringComparison.Ordinal);
+        Assert.Contains("link[", ((FilterTest)a).Path[0].ToString(), StringComparison.Ordinal);
+        var request = new SearchRequest(FhirVersion.R4, new TypeScope("Patient"), [new FilterCriterion(a)], [], new ResultOptions());
+        Assert.Empty(RequestValidator.Validate(request, R4));
+        Assert.NotNull(QueryWriter.Write(request));
+        Assert.Equal(request, new SearchRequest(FhirVersion.R4, new TypeScope("Patient"), [new FilterCriterion(b)], [], new ResultOptions()));
+    }
+
+    // Fix round 1: each filter-only name has a correct example, and the message gives it.
+    [Theory]
+    [InlineData("Observation", "related", "related[type eq has-component].target")]
+    [InlineData("Group", "characteristic", "characteristic[code eq x].value")]
+    [InlineData("DocumentReference", "relatesTo", "relatesTo[code eq replaces].target")]
+    [InlineData("ServiceRequest", "event", "event[status eq x].date")]
+    [InlineData("ServiceRequest", "item", "item[code eq x].status")]
+    [InlineData("ServiceRequest", "item-event", "item-event[status eq x].date")]
+    public void Filter_only_names_have_a_correct_example(string type, string name, string example)
+    {
+        Assert.Empty(Check($"{type}?_filter={example} pr true"));
+        var message = One($"{type}?_filter={name}.{example[(example.IndexOf(']', StringComparison.Ordinal) + 2)..]} pr true", "bad-filter");
+        Assert.Contains(example, message.Text, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void Reader_and_writer_reject_null()
     {
