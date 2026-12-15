@@ -22,6 +22,7 @@ internal sealed partial class EnglishParser
         ["mi"] = "[mi_i]", ["mile"] = "[mi_i]", ["miles"] = "[mi_i]",
     };
 
+    // "using query" and "raw" are about the whole search, whatever nouns are open.
     private List<(Draft Draft, int Next)> PassThroughClause(Draft draft, int position, bool afterConnector)
     {
         var results = new List<(Draft Draft, int Next)>();
@@ -35,13 +36,11 @@ internal sealed partial class EnglishParser
             results.AddRange(Raw(draft, position));
         }
 
-        if (IsWord(position, "within") || IsWord(position, "near"))
-        {
-            results.AddRange(Near(draft, position));
-        }
-
         return results;
     }
+
+    private List<(Draft Draft, int Next)> NearClause(Draft draft, int position, bool afterConnector) =>
+        IsWord(position, "within") || IsWord(position, "near") ? Near(draft, position) : [];
 
     // "using query name with a=1 and b=2": _query, then each pair as it is (R90).
     private List<(Draft Draft, int Next)> NamedQuery(Draft draft, int clauseStart, int position)
@@ -335,7 +334,7 @@ internal sealed partial class EnglishParser
 
         var start = _tokens[position].Start;
         var parsed = new ParsedCriterion(
-            new ParameterCriterion([], "near", null, [new NearValue(place.Latitude, place.Longitude, distance, units)]),
+            new ParameterCriterion(draft.Noun.Steps, "near", null, [new NearValue(place.Latitude, place.Longitude, distance, units)]),
             start,
             _tokens[place.Next - 1].End - start,
             draft.Noun)

@@ -1,4 +1,5 @@
 using HotSearch.Definitions;
+using HotSearch.Query;
 
 namespace HotSearch.English;
 
@@ -100,12 +101,7 @@ internal sealed partial class EnglishParser
                 }
                 else if (value.Warning == ValueWarning.WordAsId)
                 {
-                    result = result.Add(Message(
-                        Severity.Warning,
-                        MessageCodes.WordUsedAsId,
-                        $"\"{_tokens[value.From].Text}\" is read as the id of a resource, not as its name.",
-                        value.From,
-                        value.To));
+                    result = result.Add(WordAsId(draft, parameter, clauseStart, position, nameEnd, value));
                 }
 
                 var reader = new ItemReader(parameter, value.Negated ? null : value.Modifier, value.Negated) { IdentifierSystem = system };
@@ -114,14 +110,45 @@ internal sealed partial class EnglishParser
         }
     }
 
+    // "with GP Smith": the warning that Smith is an id, with the text that searches by name (R62) when a resource that
+    // the parameter refers to has a name.
+    private Message WordAsId(Draft draft, ParameterDefinition parameter, int clauseStart, int nameFrom, int nameTo, ValueParse value)
+    {
+        var text = $"\"{_tokens[value.From].Text}\" is read as the id of a resource, not as its name.";
+        var targets = Reachable(draft.Noun, parameter);
+        if (value.Modifier is not null || value.Needs != ListNeeds.None || value.From != value.Head
+            || !targets.Any(t => _vocabulary.Definitions.Find(t, "name") is { Type: ParameterType.String }))
+        {
+            return Message(Severity.Warning, MessageCodes.WordUsedAsId, text, value.From, value.To);
+        }
+
+        // "whose GP is Smith": only the value changes.
+        var named = $"named {AsValue(value.From)}";
+        if (value.From > nameTo)
+        {
+            return Message(
+                Severity.Warning, MessageCodes.WordUsedAsId, $"{text} To search by name, write \"{named}\".", value.From, value.To, [named]);
+        }
+
+        // "an endpoint" is a noun, which can be linked in more ways than the parameter.
+        var name = Original(nameFrom, nameTo);
+        var lead = clauseStart < nameFrom ? Original(clauseStart, nameFrom) : "with";
+        var isNoun = _vocabulary.Resources.Match(_tokens, nameFrom)
+            .Where(t => t.Next == nameTo && draft.Types.Count == 1)
+            .Select(t => LinkResolver.Resolve(_vocabulary.Definitions, draft.Types[0], t.Type))
+            .Any(links => links.Count > 0 && links is not [{ Reverse: false } only] || links is [var one] && one.Parameter.Code != parameter.Code);
+        var suggestion = isNoun ? $"whose {name} is {named}" : $"{lead} {ResourceNames.Article(name)} {name} {named}";
+        return Message(
+            Severity.Warning, MessageCodes.WordUsedAsId, $"{text} To search by name, write \"{suggestion}\".", clauseStart, value.To, [suggestion]);
+    }
+
     // "named Smith": the name parameter.
     private IEnumerable<(Draft Draft, int Next)> Named(Draft draft, int position)
     {
         if (FindParameter(draft, "name") is not { } parameter)
         {
-            if (NotSharedReason(draft, "name") is { } reason)
+            if (CannotRead(draft.Noun, "name", position, position + 1))
             {
-                NotShared(reason, position, position + 1);
                 yield break;
             }
 
@@ -187,7 +214,7 @@ internal sealed partial class EnglishParser
         var named = code;
         code = value.Code ?? code;
         var start = _tokens[clauseStart].Start;
-        var parsed = new ParsedCriterion(new ParameterCriterion([], code, value.Modifier, [value.Value]), start, _tokens[value.Next - 1].End - start, draft.Noun)
+        var parsed = new ParsedCriterion(new ParameterCriterion(draft.Noun.Steps, code, value.Modifier, [value.Value]), start, _tokens[value.Next - 1].End - start, draft.Noun)
         {
             ValueStart = _tokens[value.From].Start,
             ValueLength = _tokens[value.To - 1].End - _tokens[value.From].Start,
@@ -200,7 +227,7 @@ internal sealed partial class EnglishParser
         var result = draft.Add(parsed);
         if (value.Second is { } second)
         {
-            result = result.Add(parsed with { Criterion = new ParameterCriterion([], code, value.Modifier, [second]) });
+            result = result.Add(parsed with { Criterion = new ParameterCriterion(draft.Noun.Steps, code, value.Modifier, [second]) });
         }
 
         Message? openNote = null;
@@ -230,42 +257,110 @@ internal sealed partial class EnglishParser
         };
     }
 
-    // The parameter names at the position that every type of the draft has.
-    private List<(ParameterDefinition Parameter, string? System, int Next)> Names(Draft draft, int position)
+    // The parameter names at the position that the draft's noun has.
+    private List<(ParameterDefinition Parameter, string? System, int Next)> Names(Draft draft, int position) => NamesOf(draft.Noun, position);
+
+    // The parameters of nouns with several types, by the types and the code.
+    private readonly Dictionary<(string Types, string Code), ParameterDefinition?> _parameters = [];
+
+    // The codes of such a parameter that some of the types have, when another type takes any code.
+    private readonly Dictionary<ParameterDefinition, HashSet<string>> _someCodes = new(ReferenceEqualityComparer.Instance);
+
+    private readonly Dictionary<(string Types, int Position), List<(ParameterDefinition Parameter, string? System, int Next)>> _names = [];
+
+    private List<(ParameterDefinition Parameter, string? System, int Next)> NamesOf(Noun noun, int position)
     {
-        var names = new List<(ParameterDefinition, string?, int)>();
-        if (draft.Types.Count == 0)
+        if (!_names.TryGetValue((noun.Key, position), out var names))
         {
-            return names;
+            names = NamesOf(noun, _tokens, position);
+            _names[(noun.Key, position)] = names;
         }
 
-        // The names of every type, so that the order of the types does not matter. A search of all types has only the
-        // common parameters, which every type names the same way.
-        var matches = draft.AllTypes ? _vocabulary.Parameters.Match(draft.Types[0], _tokens, position)
-            : draft.Types.SelectMany(t => _vocabulary.Parameters.Match(t, _tokens, position)).Distinct();
-        foreach (var (name, next) in matches)
+        return names;
+    }
+
+    // The parameter names at a position of any tokens. The names of every type count, so that the order of the types does
+    // not matter; a search of all types has only the common parameters, which every type names the same way.
+    private List<(ParameterDefinition Parameter, string? System, int Next)> NamesOf(Noun noun, IReadOnlyList<Token> tokens, int position)
+    {
+        var names = new List<(ParameterDefinition, string?, int)>();
+        var seen = new HashSet<(string, string?, int)>();
+        foreach (var type in noun.AllTypes ? noun.Types.Take(1) : noun.Types)
         {
-            if (FindParameter(draft, name.Code) is { } parameter)
+            foreach (var (name, next) in _vocabulary.Parameters.Match(type, tokens, position))
             {
-                names.Add((parameter, name.IdentifierSystem, next));
-            }
-            else if (ValueGroup(draft, name.Code) is { } group)
-            {
-                names.Add((group, null, next));
+                if (!seen.Add((name.Code, name.IdentifierSystem, next)))
+                {
+                    continue;
+                }
+
+                if (ParameterOf(noun, name.Code) is { } parameter)
+                {
+                    names.Add((parameter, name.IdentifierSystem, next));
+                }
+                else if (ValueGroup(noun, name.Code) is { } group)
+                {
+                    names.Add((group, null, next));
+                }
             }
         }
 
         return names;
     }
 
-    // The parameter as every type of the draft reads it, in any order of the types (R111); or null.
-    private ParameterDefinition? FindParameter(Draft draft, string code) =>
-        draft.Types.Count switch
+    // The parameter of the draft's noun with the code.
+    private ParameterDefinition? FindParameter(Draft draft, string code) => ParameterOf(draft.Noun, code);
+
+    // The parameter with the code as the types of the noun read it, in any order of the types; or null. Every type must
+    // have it (R111), except after a chain with no type, where the types that have it count (R132).
+    private ParameterDefinition? ParameterOf(Noun noun, string code)
+    {
+        if (noun.Types.Count < 2)
         {
-            0 => null,
-            1 => _vocabulary.Definitions.Find(draft.Types[0], code),
-            _ => Query.SearchPaths.Shared(draft.Types, code, _vocabulary.Definitions).Parameter,
-        };
+            return noun.Types.Count == 0 ? null : _vocabulary.Definitions.Find(noun.Types[0], code);
+        }
+
+        // The same object each time, because a parameter of several types is made for them.
+        if (!_parameters.TryGetValue((noun.Key, code), out var parameter))
+        {
+            parameter = SearchPaths.Shared(noun.Types, code, _vocabulary.Definitions, every: !noun.AnyType).Parameter;
+            _parameters[(noun.Key, code)] = parameter;
+            if (parameter is { Codes.Count: 0 })
+            {
+                var codes = noun.Types.Select(t => _vocabulary.Definitions.Find(t, code)).OfType<ParameterDefinition>().SelectMany(p => p.Codes).ToHashSet(StringComparer.Ordinal);
+                if (codes.Count > 0)
+                {
+                    _someCodes[parameter] = codes;
+                }
+            }
+        }
+
+        return parameter;
+    }
+
+    // The open nouns, when the draft's noun is one of them; else only that noun.
+    private IReadOnlyList<Noun> OpenWith(Draft draft) => _open.Contains(draft.Noun) ? _open : [draft.Noun];
+
+    // The types of a noun for a message, as in "gender is not a parameter of Observation".
+    private static string TypeWords(Noun noun) =>
+        noun.AnyType ? Some(noun.Types)
+        : noun.AllTypes ? "a search of all types"
+        : noun.Types.Count > 1 ? $"a search of {string.Join(" and ", noun.Types.Order(StringComparer.Ordinal))}"
+        : string.Join(" and ", noun.Types);
+
+    /// <summary>The types of the draft's noun at the start of a message.</summary>
+    private static string Subject(Draft draft) => Sentence(TypeWords(draft.Noun));
+
+    private static string Sentence(string text) => text.Length == 0 ? text : char.ToUpperInvariant(text[0]) + text[1..];
+
+    private static string Some(IReadOnlyList<string> types)
+    {
+        const int Most = 10;
+        return types.Count <= Most ? string.Join(", ", types) : string.Join(", ", types.Take(Most)) + " and others";
+    }
+
+    private IEnumerable<string> PhrasesOf(Noun noun) =>
+        (noun.AllTypes ? noun.Types.Take(1) : noun.Types).SelectMany(_vocabulary.Parameters.Phrases).Distinct(StringComparer.Ordinal);
 
     private void UnknownName(Draft draft, int clauseStart, int position)
     {
@@ -283,30 +378,65 @@ internal sealed partial class EnglishParser
             return;
         }
 
-        // A parameter of some types of the search but not all (R88).
-        if (draft.Types.Count > 1)
+        // The message is the same for each open noun, and the suggestions take time.
+        if (!Keeps(position, Specific))
         {
-            foreach (var type in draft.Types)
+            return;
+        }
+
+        var nouns = OpenWith(draft).Where(n => NamesOf(n, position).Count == 0).ToList();
+        var types = string.Join(" or ", nouns.Select(TypeWords).Distinct(StringComparer.Ordinal));
+
+        // A parameter that only some types of a noun have, or that they read differently (R88, R111, R132).
+        foreach (var several in nouns.Where(n => n.Types.Count > 1))
+        {
+            foreach (var type in several.Types)
             {
                 foreach (var (name, next) in _vocabulary.Parameters.Match(type, _tokens, position))
                 {
-                    if (NotSharedReason(draft, name.Code) is { } reason)
+                    if (CannotRead(several, name.Code, position, next))
                     {
-                        NotShared(reason, position, next);
                         return;
                     }
                 }
             }
         }
 
-        var phrases = draft.Types.Count == 0 ? []
-            : draft.AllTypes ? _vocabulary.Parameters.Phrases(draft.Types[0])
-            : [.. draft.Types.SelectMany(_vocabulary.Parameters.Phrases).Distinct().Order(StringComparer.Ordinal)];
+        // "with observation with code X": a noun with no article.
+        if (!IsWord(clauseStart, "whose") && _vocabulary.Resources.Match(_tokens, position).ToList() is { Count: > 0 } resources)
+        {
+            var (type, next) = resources.MaxBy(r => r.Next);
+            if (nouns.Any(n => n.Types.Any(t => LinkResolver.AllLinks(_vocabulary.Definitions, t, type).Count > 0)))
+            {
+                var words = Original(position, next);
+                if (!EndsClause(next))
+                {
+                    Fail(position, Specific, Error(
+                        MessageCodes.UnknownParameter,
+                        $"\"{words}\" is not a parameter of {types}. To give the id of one that is linked, write \"for {words}\".",
+                        clauseStart,
+                        next,
+                        [$"for {words}"]));
+                    return;
+                }
+
+                var noun = $"{ResourceNames.Article(words)} {words}";
+                var suggestion = clauseStart < position || Parallel(draft, position).Count > 0 ? noun : $"with {noun}";
+                Fail(position, Specific, Error(
+                    MessageCodes.UnknownParameter,
+                    $"\"{words}\" is not a parameter of {types}. To find those linked to one, write \"{suggestion}\".",
+                    position,
+                    next,
+                    [suggestion]));
+                return;
+            }
+        }
+
         Fail(position, Specific, Error(
             MessageCodes.UnknownParameter,
-            draft.AllTypes ? $"\"{token.Text}\" is not a parameter that every type has." : $"\"{token.Text}\" is not a parameter of {Subject(draft)}.",
+            nouns is [{ AllTypes: true }] ? $"\"{token.Text}\" is not a parameter that every type has." : $"\"{token.Text}\" is not a parameter of {types}.",
             position,
             position + 1,
-            Query.Suggestions.For(token.Text, phrases)));
+            Query.Suggestions.For(token.Text, nouns.SelectMany(PhrasesOf))));
     }
 }

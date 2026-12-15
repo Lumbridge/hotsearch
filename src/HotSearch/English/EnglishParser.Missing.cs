@@ -88,7 +88,7 @@ internal sealed partial class EnglishParser
             }
 
             var start = _tokens[clauseStart].Start;
-            var parsed = new ParsedCriterion(new ParameterCriterion([], parameter.Code, modifier, [value]), start, _tokens[end - 1].End - start, draft.Noun)
+            var parsed = new ParsedCriterion(new ParameterCriterion(draft.Noun.Steps, parameter.Code, modifier, [value]), start, _tokens[end - 1].End - start, draft.Noun)
             {
                 NameStart = _tokens[position].Start,
                 NameLength = _tokens[end - 1].End - _tokens[position].Start,
@@ -110,8 +110,14 @@ internal sealed partial class EnglishParser
     {
         foreach (var (_, _, end) in Names(draft, article + 1))
         {
-            if (end == _tokens.Count || _tokens[end].Is(",") || _tokens[end].Is("or")
-                || (!_tokens[end].Quoted && (Vocabulary.IsReserved(_tokens[end].Text) || Vocabulary.IsClauseStart(_tokens[end].Text))))
+            // "with a specimen" is a noun, not a parameter with no value (R56).
+            if (_vocabulary.Resources.Match(_tokens, article + 1).Any(t =>
+                t.Next == end && draft.Types.Any(own => LinkResolver.AllLinks(_vocabulary.Definitions, own, t.Type).Count > 0)))
+            {
+                continue;
+            }
+
+            if (EndsClause(end))
             {
                 var suggestion = $"{Original(clauseStart, article)} any {Original(article + 1, end)}";
                 Fail(end, Specific, Error(
@@ -124,5 +130,7 @@ internal sealed partial class EnglishParser
         }
     }
 
-    private string Plural(Draft draft) => draft.Types.Count == 1 ? _vocabulary.Resources.Plural(draft.Types[0]) : "resources";
+    private string Plural(Draft draft) => PluralOf(draft.Noun);
+
+    private string PluralOf(Noun noun) => noun.Types.Count == 1 ? _vocabulary.Resources.Plural(noun.Types[0]) : "resources";
 }

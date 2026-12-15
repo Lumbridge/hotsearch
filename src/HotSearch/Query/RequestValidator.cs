@@ -197,7 +197,12 @@ public static class RequestValidator
                         current = [has.SourceType];
                         break;
                     case ChainStep chain:
-                        if (SearchPaths.Find(current, chain.Code, definitions) is not { } reference)
+                        if (ReadBy(current, chain.Code, criterion.Steps, i) is not { } step)
+                        {
+                            return;
+                        }
+
+                        if (step.Parameter is not { } reference)
                         {
                             UnknownParameter(chain.Code, current);
                             return;
@@ -231,7 +236,9 @@ public static class RequestValidator
                             var nextCode = i + 1 < criterion.Steps.Count ? (criterion.Steps[i + 1] as ChainStep)?.Code : criterion.Code;
                             if (nextCode is not null)
                             {
+                                _source = _source with { Step = i };
                                 CheckChainTarget(chain.Code, nextCode, targets, next);
+                                _source = _source with { Step = -1 };
                             }
 
                             current = next;
@@ -243,22 +250,16 @@ public static class RequestValidator
                 }
             }
 
-            var parameter = SearchPaths.Find(current, criterion.Code, definitions);
+            // Several types of the search, or the types that a chain with no type can lead to.
             var several = criterion.Steps.Count == 0 && current.Count > 1;
-            if (several && SearchPaths.Shared(current, criterion.Code, definitions) is var shared)
+            if (ReadBy(current, criterion.Code, criterion.Steps, criterion.Steps.Count) is not { } read)
             {
-                if (shared.Difference is { } difference)
-                {
-                    // R111: FHIR allows it, and each type reads the value its own way; the translator does not.
-                    Problem(strict, MessageCodes.NotSharedByTypes, $"{difference} Each type reads the value its own way.");
-                    return;
-                }
-
-                // A type that lacks the parameter is an error of CheckShared; the types are compared only when all have it.
-                several = shared.Parameter is not null;
-                parameter = shared.Parameter ?? parameter;
+                return;
             }
 
+            // A type that lacks the parameter is an error of CheckShared; the types are compared only when all have it.
+            var parameter = read.Parameter;
+            several = several && read.Shared;
             if (parameter is null)
             {
                 UnknownParameter(criterion.Code, current);
@@ -287,6 +288,44 @@ public static class RequestValidator
                     MessageCodes.NotWithList,
                     $"{criterion.Code}:not with several values matches a resource that lacks any one of them, which is almost every resource. Give each value its own {criterion.Code}:not.");
             }
+        }
+
+        // The parameter as the types at a point of the path read it, and whether all of them do. The types of the search
+        // must agree (R111), and so must those that a chain with no type leads to and that have it (R132). Null after a
+        // problem when they do not: FHIR allows it, and each type reads the value its own way, but the translator does not.
+        private (ParameterDefinition? Parameter, bool Shared)? ReadBy(IReadOnlyList<string> types, string code, ValueList<PathStep> steps, int before)
+        {
+            var chain = before > 0 ? steps[before - 1] as ChainStep : null;
+            if (types.Count > 1 && (before == 0 || chain is { TargetType: null }))
+            {
+                var shared = SearchPaths.Shared(types, code, definitions, every: before == 0);
+                if (shared.Parameter is { } parameter)
+                {
+                    return (parameter, true);
+                }
+
+                if (shared.Difference is { } difference)
+                {
+                    if (chain is null)
+                    {
+                        Problem(strict, MessageCodes.NotSharedByTypes, $"{difference} Each type reads the value its own way.");
+                    }
+                    else
+                    {
+                        _source = _source with { Step = before - 1 };
+                        Problem(
+                            strict,
+                            MessageCodes.ChainTargetUnclear,
+                            $"{chain.Code} can refer to several types. {difference} Name the type.",
+                            SearchPaths.Naming(chain.Code, types, code, definitions));
+                        _source = _source with { Step = -1 };
+                    }
+
+                    return null;
+                }
+            }
+
+            return (SearchPaths.Find(types, code, definitions), false);
         }
 
         // The first parameter of a criterion must be on every type of the search, or common when there is no type.
@@ -455,15 +494,15 @@ public static class RequestValidator
         }
 
         // An error for the translator, which must write only what every type reads the same way; else a warning.
-        private void Problem(bool error, string code, string text)
+        private void Problem(bool error, string code, string text, IReadOnlyList<string>? suggestions = null)
         {
             if (error)
             {
-                Error(code, text);
+                Error(code, text, suggestions ?? []);
             }
             else
             {
-                Warning(code, text);
+                Warning(code, text, suggestions ?? []);
             }
         }
 
@@ -477,7 +516,8 @@ public static class RequestValidator
 
         private void CheckMissingWithValue(List<ParameterCriterion> criteria)
         {
-            foreach (var group in criteria.GroupBy(c => (c.Steps, c.Code)))
+            // Each _has can match another resource, so one with a value and one with none can both be true.
+            foreach (var group in criteria.Where(c => !c.Steps.Any(s => s is HasStep)).GroupBy(c => (c.Steps, c.Code)))
             {
                 if (group.Any(c => c.Modifier == Modifier.Missing && c.Values.Contains(new BooleanValue(true)))
                     && group.Any(c => c.Modifier != Modifier.Missing))
@@ -700,7 +740,8 @@ internal enum MessagePart
 /// <summary>What a validator message is about.</summary>
 /// <param name="Criterion">The index in <see cref="SearchRequest.Criteria"/>, or -1 for the whole request.</param>
 /// <param name="Part">The part of the criterion.</param>
-internal readonly record struct MessageSource(int Criterion, MessagePart Part)
+/// <param name="Step">The index of the step of the path, or -1 when the message is not about one.</param>
+internal readonly record struct MessageSource(int Criterion, MessagePart Part, int Step = -1)
 {
     /// <summary>The whole request.</summary>
     public static MessageSource Whole { get; } = new(-1, MessagePart.Whole);

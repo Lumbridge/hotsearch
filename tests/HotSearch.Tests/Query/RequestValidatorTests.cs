@@ -321,6 +321,22 @@ public class RequestValidatorTests
         Assert.Empty(ReadMessages("Condition?code=anything"));
     }
 
+    // The first of the types has other codes than the type that the value is for.
+    [Theory]
+    [InlineData("Appointment?actor.status=suspended")]
+    [InlineData("Communication?recipient.type=prov")]
+    [InlineData("Observation?focus.status=final")]
+    public void A_code_of_any_type_of_the_chain_is_known(string query) =>
+        Assert.DoesNotContain(ReadMessages(query), m => m.Code == "unknown-code");
+
+    [Fact]
+    public void A_code_of_no_type_of_the_chain_is_unknown()
+    {
+        var message = One(ReadMessages("Appointment?actor.status=suspendd"), "unknown-code");
+        Assert.Equal(["suspended"], message.Suggestions);
+        Assert.Single(ReadMessages("Appointment?actor:Device.status=suspended"), m => m.Code == "unknown-code");
+    }
+
     [Fact]
     public void Chain_target_unclear_rules()
     {

@@ -52,12 +52,19 @@ internal static class SearchPaths
     /// element type to agree sees them all; its targets are those of any type. A type may still lack a code or a
     /// target: <see cref="RequestValidator"/> says so.
     /// </summary>
+    /// <param name="types">The types.</param>
+    /// <param name="code">The code of the parameter.</param>
+    /// <param name="definitions">The definitions of the version.</param>
+    /// <param name="every">
+    /// True when every type must have it, as in a search of several types. False after a chain with no type (R132), where
+    /// only the types that have it can match, so only they must agree.
+    /// </param>
     /// <returns>
     /// The parameter, or null with the reason: a type that lacks it, or how the types that have it differ. Both are
     /// null when no type has it.
     /// </returns>
     public static (ParameterDefinition? Parameter, string? Lacking, string? Difference) Shared(
-        IReadOnlyList<string> types, string code, FhirDefinitions definitions)
+        IReadOnlyList<string> types, string code, FhirDefinitions definitions, bool every = true)
     {
         var sorted = types.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();
         var found = sorted.Select(t => (Type: t, Parameter: definitions.Find(t, code))).ToList();
@@ -68,7 +75,7 @@ internal static class SearchPaths
         }
 
         var difference = Difference(code, having);
-        var lacking = found.FirstOrDefault(f => f.Parameter is null).Type;
+        var lacking = every ? found.FirstOrDefault(f => f.Parameter is null).Type : null;
         if (lacking is not null || difference is not null)
         {
             return (null, lacking, difference);
@@ -83,13 +90,17 @@ internal static class SearchPaths
         var first = parameters[0];
         return (first with
         {
-                        Repeats = parameters.Any(p => p.Repeats),
+            Repeats = parameters.Any(p => p.Repeats),
             AnyTarget = parameters.All(p => p.AnyTarget),
-            ElementTypes = [.. parameters.SelectMany(p => p.ElementTypes).Distinct(StringComparer.Ordinal)],
+            ElementTypes = parameters.All(p => p.ElementTypes.Count > 0) ? [.. parameters.SelectMany(p => p.ElementTypes).Distinct(StringComparer.Ordinal)] : [],
             Codes = parameters.All(p => p.Codes.Count > 0) ? [.. parameters.SelectMany(p => p.Codes).Distinct(StringComparer.Ordinal)] : [],
             Targets = [.. parameters.SelectMany(p => p.Targets).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)],
         }, null, null);
     }
+
+    /// <summary>A chain through a reference with each type that has the parameter after it, such as <c>subject:Patient</c>, for suggestions.</summary>
+    public static IReadOnlyList<string> Naming(string reference, IReadOnlyList<string> types, string code, FhirDefinitions definitions) =>
+        [.. types.Where(t => definitions.Find(t, code) is not null).Take(Suggestions.Limit).Select(t => $"{reference}:{t}")];
 
     // How the types that have a parameter read it differently, or null. The types are in ordinal order.
     private static string? Difference(string code, List<(string Type, ParameterDefinition Parameter)> having)

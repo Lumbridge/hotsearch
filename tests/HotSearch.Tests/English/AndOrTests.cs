@@ -148,7 +148,7 @@ public class AndOrTests
     {
         var result = Success(text);
         Assert.Equal(query, result.Query!.Readable);
-        var message = Assert.Single(result.Messages);
+        var message = Assert.Single(result.Messages, m => m.Code != "other-links");
         Assert.Equal((code, Severity.Note), (message.Code, message.Severity));
         Assert.Equal(at, At(text, message));
     }

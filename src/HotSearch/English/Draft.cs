@@ -6,8 +6,8 @@ namespace HotSearch.English;
 /// <param name="Criterion">The criterion.</param>
 /// <param name="Start">The position of the clause in the text.</param>
 /// <param name="Length">The length of the clause.</param>
-/// <param name="Noun">The id of the noun the criterion belongs to. The subject is <see cref="Draft.SubjectNoun"/>.</param>
-internal sealed record ParsedCriterion(Criterion Criterion, int Start, int Length, int Noun)
+/// <param name="Noun">The noun the criterion belongs to. Criteria from the same noun have the same object.</param>
+internal sealed record ParsedCriterion(Criterion Criterion, int Start, int Length, Noun Noun)
 {
     /// <summary>The position of the parameter name, or -1 when the clause has none of its own, such as <c>named</c>.</summary>
     public int NameStart { get; init; } = -1;
@@ -81,8 +81,7 @@ internal sealed class Chain<T>(T head, Chain<T>? tail)
 
 /// <summary>A request as far as the parser has read it. A clause parser returns a new draft; drafts do not change.</summary>
 /// <param name="Scope">Where the search runs.</param>
-/// <param name="Types">The types of the subject, whose parameters the clauses name.</param>
-/// <param name="Noun">The id of the noun that clauses now belong to.</param>
+/// <param name="Noun">The innermost open noun, whose parameters the clauses name. Its parents are open too.</param>
 /// <param name="Nouns">The number of noun ids given out, so the next noun's id.</param>
 /// <param name="Criteria">The criteria, newest first.</param>
 /// <param name="Includes">The includes, newest first.</param>
@@ -94,8 +93,7 @@ internal sealed class Chain<T>(T head, Chain<T>? tail)
 /// </param>
 internal sealed record Draft(
     SearchScope Scope,
-    IReadOnlyList<string> Types,
-    int Noun,
+    Noun Noun,
     int Nouns,
     Chain<ParsedCriterion>? Criteria,
     Chain<Include>? Includes,
@@ -103,8 +101,17 @@ internal sealed record Draft(
     Chain<Message>? Messages,
     int OpenValue)
 {
-    /// <summary>The noun id of the subject.</summary>
-    public const int SubjectNoun = 0;
+    /// <summary>The types of <see cref="Noun"/>.</summary>
+    public IReadOnlyList<string> Types => Noun.Types;
+
+    /// <summary>The last noun that was opened, which can be closed, or null. <c>and an observation</c> is parallel to it.</summary>
+    public Noun? LastNoun { get; init; }
+
+    /// <summary>The noun of the last <c>with</c> clause since <see cref="LastNoun"/> was opened, or null.</summary>
+    public Noun? With { get; init; }
+
+    /// <summary>The innermost open bracket, or null.</summary>
+    public NounGroup? Group { get; init; }
 
     /// <summary>
     /// The order of day and month that dates such as 01/02/1980 use, once a date has settled it. Every such date of
@@ -136,11 +143,8 @@ internal sealed record Draft(
     /// </summary>
     public Chain<NotNote>? NotNotes { get; init; }
 
-    /// <summary>
-    /// True for a search of all types, such as <c>everything</c>, whose <see cref="Types"/> are every type of the version,
-    /// or every type of its compartment.
-    /// </summary>
-    public bool AllTypes { get; init; }
+    /// <summary>True when <see cref="Noun"/> is the subject of a search of all types.</summary>
+    public bool AllTypes => Noun.AllTypes;
 
     /// <summary>What the last include brought in, which <c>then including</c> straight after it starts from; or null.</summary>
     public IncludeState? LastInclude { get; init; }
@@ -166,8 +170,37 @@ internal sealed record Draft(
     public (IReadOnlyList<ParameterDefinition> Dates, int End, int ListStart, string? Element)? NamedDates { get; init; }
 
     /// <summary>A draft for a search on one type.</summary>
-    public static Draft ForType(string type) =>
-        new(new TypeScope(type), [type], SubjectNoun, SubjectNoun + 1, null, null, new ResultOptions(), null, -1);
+    public static Draft ForType(string type) => ForTypes(new TypeScope(type), [type]);
+
+    /// <summary>A draft for a search with a subject of several types, or of any type when there are none.</summary>
+    /// <param name="scope">Where the search runs.</param>
+    /// <param name="types">The types of the subject.</param>
+    /// <param name="all">True for a search of all types.</param>
+    public static Draft ForTypes(SearchScope scope, IReadOnlyList<string> types, bool all = false) =>
+        new(scope, new Noun(0, types) { AllTypes = all }, 1, null, null, new ResultOptions(), null, -1);
+
+    /// <summary>
+    /// The draft with other types for its subject, which must be its innermost noun. The criteria about the subject move
+    /// to the new noun object, so that they still have the same one.
+    /// </summary>
+    public Draft WithSubjectTypes(IReadOnlyList<string> types)
+    {
+        var before = Noun;
+        var subject = new Noun(before.Id, types) { AllTypes = before.AllTypes };
+        var all = new List<ParsedCriterion>();
+        for (var node = Criteria; node is not null; node = node.Tail)
+        {
+            all.Add(ReferenceEquals(node.Head.Noun, before) ? node.Head with { Noun = subject } : node.Head);
+        }
+
+        Chain<ParsedCriterion>? criteria = null;
+        for (var i = all.Count - 1; i >= 0; i--)
+        {
+            criteria = new(all[i], criteria);
+        }
+
+        return this with { Noun = subject, Criteria = criteria, LastNoun = null, With = null, List = null };
+    }
 
     /// <summary>The draft with one more criterion.</summary>
     public Draft Add(ParsedCriterion criterion) => this with { Criteria = new(criterion, Criteria) };
@@ -213,6 +246,9 @@ internal sealed record ItemReader(ParameterDefinition Parameter, Modifier? Modif
 
     /// <summary>The type that a link names, as in <c>for patient 23</c>, whose ids the values are; or null.</summary>
     public string? LinkType { get; init; }
+
+    /// <summary>What the ids of <see cref="LinkType"/> become.</summary>
+    public LinkIds LinkIds { get; init; }
 
     /// <summary>True for an age, such as <c>aged over 60</c>.</summary>
     public bool IsAge { get; init; }
@@ -359,4 +395,5 @@ internal sealed record OrJoin(int Left, int Right, Message Message);
 /// <param name="To">The token after it.</param>
 /// <param name="Name">The parameter name as written, for the suggestion.</param>
 /// <param name="Code">The parameter, whose <c>:missing=false</c> takes the note away.</param>
-internal sealed record NotNote(int From, int To, string Name, string Code);
+/// <param name="Noun">The noun that the clause is about. Only a criterion about the same noun takes the note away.</param>
+internal sealed record NotNote(int From, int To, string Name, string Code, Noun Noun);

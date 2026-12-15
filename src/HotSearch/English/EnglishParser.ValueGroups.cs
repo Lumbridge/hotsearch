@@ -14,23 +14,25 @@ internal sealed partial class EnglishParser
     /// The pseudo parameter that <c>value</c>, <c>component value</c> or <c>combo value</c> names on the draft's types,
     /// or null when the code is not one of them or the types have none of its parameters.
     /// </summary>
-    private ParameterDefinition? ValueGroup(Draft draft, string code)
+    private ParameterDefinition? ValueGroup(Draft draft, string code) => ValueGroup(draft.Noun, code);
+
+    private ParameterDefinition? ValueGroup(Noun noun, string code)
     {
-        if (!ParameterNames.ValueGroups.Contains(code) || draft.Types.Count == 0)
+        if (!ParameterNames.ValueGroups.Contains(code) || noun.Types.Count == 0)
         {
             return null;
         }
 
-        var key = (string.Join(',', draft.Types), code);
+        var key = (noun.Key, code);
         if (!_valueGroupsByName.TryGetValue(key, out var group))
         {
             var members = ParameterNames.ValueSuffixes
-                .Select(s => FindParameter(draft, $"{code}-{s}"))
+                .Select(s => ParameterOf(noun, $"{code}-{s}"))
                 .OfType<ParameterDefinition>()
                 .ToList();
             group = members.Count == 0
                 ? null
-                : new ParameterDefinition(draft.Types[0], code, ParameterType.Special, "The value parameters.", null, false, false, [], [], [], []);
+                : new ParameterDefinition(noun.Types[0], code, ParameterType.Special, "The value parameters.", null, false, false, [], [], [], []);
             if (group is not null)
             {
                 _valueGroups[group] = members;

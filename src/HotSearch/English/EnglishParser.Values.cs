@@ -328,8 +328,10 @@ internal sealed partial class EnglishParser
     }
 
     // A plain word of 4 or more letters given as a code of a code, Coding or CodeableConcept with no fixed list.
-    private static bool IsWordAsCode(ParameterDefinition parameter, string text) =>
+    // A code of one of the types that a chain can refer to is not such a word.
+    private bool IsWordAsCode(ParameterDefinition parameter, string text) =>
         text.Length >= 4 && text.All(char.IsLetter) && parameter.Codes.Count == 0
+        && !(_someCodes.TryGetValue(parameter, out var codes) && codes.Contains(text))
         && parameter.ElementTypes.Any(t => t is "code" or "Coding" or "CodeableConcept");
 
     private static bool IsBoolean(ParameterDefinition parameter) =>

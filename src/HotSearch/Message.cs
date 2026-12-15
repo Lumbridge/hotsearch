@@ -94,7 +94,10 @@ public static class MessageCodes
     /// <summary>Error: <c>:above</c> or <c>:below</c> on a URN.</summary>
     public const string UrnNotAllowed = "urn-not-allowed";
 
-    /// <summary>Warning: a chain with no type, where several target types have the next parameter.</summary>
+    /// <summary>
+    /// Warning: a chain with no type, where several target types have the next parameter. An error in English when the
+    /// type has to be known, because the types read the value differently or have different links.
+    /// </summary>
     public const string ChainTargetUnclear = "chain-target-unclear";
 
     /// <summary>Error: a chain through <c>:identifier</c>, which does not refer to a resource.</summary>
@@ -109,7 +112,10 @@ public static class MessageCodes
     /// </summary>
     public const string NotATarget = "not-a-target";
 
-    /// <summary>Error: a <c>_has</c> whose reference parameter cannot refer to the type before it.</summary>
+    /// <summary>
+    /// Error: a <c>_has</c> whose reference parameter cannot refer to the type before it; in English, two types with no
+    /// link, or a <c>via</c> that is not a link between them.
+    /// </summary>
     public const string NoLink = "no-link";
 
     /// <summary>Warning: <c>:missing=true</c> and a value for the same parameter, which together match nothing.</summary>
@@ -318,8 +324,9 @@ public static class MessageCodes
     public const string CannotMatchOnType = "cannot-match-on-type";
 
     /// <summary>
-    /// Note: other parameters also link the two types, as in <c>observations including their patients</c>, which uses
-    /// patient and leaves out performer and focus. The suggestions name each with <c>via</c>.
+    /// Note: other parameters also link the two types and are not used, such as performer for <c>observations for
+    /// patients</c> and for <c>observations including their patients</c>, which use patient. Each suggestion names one
+    /// with <c>via</c>.
     /// </summary>
     public const string OtherLinks = "other-links";
 
@@ -358,4 +365,13 @@ public static class MessageCodes
     /// every linked resource, so FHIR cannot say it. The suggestion is the noun alone.
     /// </summary>
     public const string AdjectiveOnInclude = "adjective-on-include";
+
+    /// <summary>
+    /// Note: a linked resource with nothing said about it, as in <c>practitioners with a task</c>, is searched for with
+    /// <c>_id:missing=false</c>, which some servers may not support.
+    /// </summary>
+    public const string ExistsById = "exists-by-id";
+
+    /// <summary>Error: FHIR cannot search for resources that no other resource refers to, as in <c>patients without an observation</c>.</summary>
+    public const string CannotSearchForAbsence = "cannot-search-for-absence";
 }

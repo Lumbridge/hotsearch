@@ -88,14 +88,18 @@ internal sealed partial class EnglishParser
         return readings;
     }
 
-    /// <summary>The draft with the criteria of adjectives, for the noun.</summary>
-    private Draft AddAdjectives(Draft draft, IReadOnlyList<AdjectiveCriterion> adjectives, int noun)
+    /// <summary>The draft with the criteria of adjectives, for its innermost noun.</summary>
+    private Draft AddAdjectives(Draft draft, IReadOnlyList<AdjectiveCriterion> adjectives)
     {
         foreach (var adjective in adjectives)
         {
             var start = _tokens[adjective.From].Start;
             var length = _tokens[adjective.To - 1].End - start;
-            draft = draft.Add(new ParsedCriterion(adjective.Criterion, start, length, noun) { ValueStart = start, ValueLength = length });
+            draft = draft.Add(new ParsedCriterion(adjective.Criterion with { Steps = draft.Noun.Steps }, start, length, draft.Noun)
+            {
+                ValueStart = start,
+                ValueLength = length,
+            });
         }
 
         return draft;

@@ -325,7 +325,6 @@ public class ModifierTests
 
     [Theory]
     [InlineData("patients with a gender", "with a gender", "with any gender")]
-    [InlineData("patients with an organization and named Smith", "with an organization", "with any organization")]
     [InlineData("patients named Smith with a birth date", "with a birth date", "with any birth date")]
     public void With_a_name_alone_suggests_with_any(string text, string at, string suggestion)
     {

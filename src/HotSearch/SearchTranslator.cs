@@ -175,6 +175,11 @@ public sealed class SearchTranslator
         }
 
         var parsed = criteria[source.Criterion];
+        if (source.Step >= 0)
+        {
+            return LocateStep(message, parsed, source.Step);
+        }
+
         var (start, length) = source.Part switch
         {
             MessagePart.Name when parsed.NameStart >= 0 => (parsed.NameStart, parsed.NameLength),
@@ -185,6 +190,26 @@ public sealed class SearchTranslator
             _ => (parsed.Start, parsed.Length),
         };
         return message with { Start = start, Length = length };
+    }
+
+    // A message about one link of the path: at the words that name the linked resource, with suggestions that name its
+    // type in English. The validator suggests code:Type.
+    private static Message LocateStep(Message message, ParsedCriterion parsed, int step)
+    {
+        var noun = parsed.Noun;
+        while (noun.Steps.Count > step + 1 && noun.Parent is { } parent)
+        {
+            noun = parent;
+        }
+
+        return noun.Hint is { } hint && noun.Steps.Count == step + 1
+            ? message with
+            {
+                Start = hint.Start,
+                Length = hint.Length,
+                Suggestions = [.. message.Suggestions.Select(s => hint.Naming(s[(s.IndexOf(':', StringComparison.Ordinal) + 1)..]))],
+            }
+            : message with { Start = parsed.Start, Length = parsed.Length, Suggestions = [] };
     }
 
     private static Translation Failed(Message message) => new(Outcome.Failed, null, null, [], [message]);

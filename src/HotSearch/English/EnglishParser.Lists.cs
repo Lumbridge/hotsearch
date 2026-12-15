@@ -124,8 +124,8 @@ internal sealed partial class EnglishParser
                 var flushed = Flush(draft);
                 foreach (var value in ReadItem(draft, reader, itemStart + 1))
                 {
-                    var code = value.Code ?? list.Reader.Parameter.Code;
-                    if (Negate(value, FindParameter(draft, code) ?? list.Reader.Parameter, itemStart) is { } negative)
+                    var code = value.Code ?? NamedCode(list);
+                    if (Negate(value, ListParameter(draft, list, code), itemStart) is { } negative)
                     {
                         var read = Criterion(flushed, code, negative, itemStart, -1, -1, list.Reader with { Negated = true });
                         results.Add((Join(flushed, list, joinerAt, read), negative.Next));
@@ -143,14 +143,34 @@ internal sealed partial class EnglishParser
 
         // "or" and a clause: the same parameter and modifier adds to the list; else the clauses are joined with "or",
         // which needs _filter.
-        var basis = Flush(draft) with { LastComparison = null };
-        var clauses = new List<(Draft Draft, int Next)>();
-        Clauses(basis, itemStart, true, clauses);
-        foreach (var (read, next) in clauses)
+        // A noun with nothing said about it ends here, as it does before "and".
+        if (CloseUnused(Flush(draft), itemStart) is not { } open)
         {
-            results.Add(Mergeable(basis, list, read) is { } added
-                ? (MergeClause(draft, list, basis, read, added, next, needs), next)
-                : (Join(basis, list, joinerAt, read), next));
+            return;
+        }
+
+        var basis = open with { LastComparison = null };
+        var clauses = new List<(Draft Draft, int Next)>();
+        var failure = _failure;
+        Clauses(basis, itemStart, true, clauses);
+        var merged = clauses
+            .Select(c => (Added: Mergeable(basis, list, c.Draft), c.Draft, c.Next))
+            .Where(c => c.Added is not null)
+            .Select(c => (MergeClause(draft, list, basis, c.Draft, c.Added!, c.Next, needs), c.Next))
+            .ToList();
+
+        // "identifier X or identifier Y" is one list, not a condition on another noun that also has an identifier.
+        results.AddRange(merged.Count > 0 ? merged : clauses.Select(c => (Join(basis, list, joinerAt, c.Draft), c.Next)));
+        if (clauses.Count == 0)
+        {
+            // "a patient or a group", "patients or practitioners": what is wrong is the "or".
+            var noun = SkipBrackets(itemStart);
+            var article = IsWord(noun, "a") || IsWord(noun, "an");
+            foreach (var (_, next) in article ? _vocabulary.Resources.Match(_tokens, noun + 1) : _vocabulary.Resources.MatchPlural(_tokens, noun))
+            {
+                _failure = failure;
+                Fail(next, Decisive, OrNeedsFilter(joinerAt));
+            }
         }
     }
 
@@ -176,6 +196,12 @@ internal sealed partial class EnglishParser
             return;
         }
 
+        // "code X or starting with Y": not allowed, as in "code starting with Y".
+        if (LeadProblem(list.Reader.Parameter, false, new Lead(next, false, -1, ListNeeds.None, word, itemStart, next, -1)))
+        {
+            return;
+        }
+
         var reader = list.Reader with { Negated = false, Modifier = word.Modifier };
         foreach (var value in ReadItem(draft, reader, next))
         {
@@ -186,7 +212,7 @@ internal sealed partial class EnglishParser
             }
 
             var flushed = Flush(draft);
-            var code = value.Code ?? list.Reader.Parameter.Code;
+            var code = value.Code ?? NamedCode(list);
             var read = Criterion(flushed, code, value with { Modifier = word.Modifier, Head = next }, itemStart, -1, -1, reader);
             results.Add((Join(flushed, list, joinerAt, read), value.Next));
         }
@@ -200,8 +226,8 @@ internal sealed partial class EnglishParser
     // One more value of the list, with the parts that the values before it named once (R43).
     private void AddItem(Draft draft, ListState list, int joinerAt, int itemStart, ValueParse value, ListNeeds needs, List<(Draft Draft, int Next)> results)
     {
-        var code = value.Code ?? list.Reader.Parameter.Code;
-        var parameter = FindParameter(draft, code) ?? list.Reader.Parameter;
+        var code = value.Code ?? NamedCode(list);
+        var parameter = ListParameter(draft, list, code);
         value = value with { Modifier = list.Reader.Modifier };
 
         // "after 1980 or 1950": is 1950 a year or after 1950?
@@ -284,6 +310,13 @@ internal sealed partial class EnglishParser
         }
     }
 
+    // The code that the values of the list are given to, unless a value has its own.
+    private static string NamedCode(ListState list) => list.Reader.LinkType is null ? list.Reader.Parameter.Code : list.Code;
+
+    // The parameter of a value of the list. The ids after a type, as in "for patient 23", are values of the link.
+    private ParameterDefinition ListParameter(Draft draft, ListState list, string code) =>
+        list.Reader.LinkType is null ? FindParameter(draft, code) ?? list.Reader.Parameter : list.Reader.Parameter;
+
     // The parts that a value takes from the values before it, or gives to them: a code system, "without a system", a
     // resource type and a unit. Each reading is the value, the draft it adds to, the list after it and its notes. A
     // part written in a value is not shared (R99); a choice that the text leaves open is one choice for the list
@@ -292,6 +325,18 @@ internal sealed partial class EnglishParser
     {
         var plainValue = value.From == itemStart;
         var notes = new List<Message>();
+
+        // An id of a linked resource, or one with the type that the link names, shares only that type.
+        if (list.Reader is { LinkType: { } linked, LinkIds: not LinkIds.Reference })
+        {
+            if (!_tokens[value.From].Text.Contains('/', StringComparison.Ordinal))
+            {
+                notes.Add(TypeNote(value, linked));
+            }
+
+            return [(value, draft, next, notes)];
+        }
+
         switch (value.Value)
         {
             case TokenValue { System: null, Code: not null } token when plainValue && list.System is { } system:
@@ -491,7 +536,7 @@ internal sealed partial class EnglishParser
         Message(
             Severity.Note,
             MessageCodes.TypeShared,
-            $"\"{Original(value.From, value.To)}\" is read as the id of a {type}, with the type named before it.",
+            $"\"{Original(value.From, value.To)}\" is read as the id of {ResourceNames.Article(type)} {type}, with the type named before it.",
             value.From,
             value.To);
 
@@ -502,13 +547,22 @@ internal sealed partial class EnglishParser
         var token = _tokens[next];
         if (!list.TakesValues || token.IsPunctuation
             || (!token.Quoted && (Vocabulary.IsReserved(token.Text) || Vocabulary.IsClauseStart(token.Text)))
-            || Names(draft, next).Count > 0 || StartsUnnamed(next))
+            || OpenNouns(draft).Any(n => NamesOf(n, next).Count > 0) || StartsUnnamed(next)
+            || _vocabulary.Resources.Match(_tokens, next).Any())
         {
             return;
         }
 
-        // Only a value that ends the clause: in "and gendr male" the word is more likely a misspelt name.
-        foreach (var value in ReadItem(draft, list.Reader with { Negated = false }, next).Where(v => EndsClause(v.Next)))
+        // Only a value that ends the clause: in "and gendr male" the word is more likely a misspelt name, so what is
+        // wrong with it as a value does not matter.
+        var failure = _failure;
+        var values = ReadItem(draft, list.Reader with { Negated = false }, next).Where(v => EndsClause(v.Next)).ToList();
+        if (values.Count == 0 && !EndsClause(next + 1))
+        {
+            _failure = failure;
+        }
+
+        foreach (var value in values)
         {
             var before = Original(list.HeadFrom, connectorAt);
             var head = list.HeadTo > list.HeadFrom ? Original(list.HeadFrom, list.HeadTo) + " " : string.Empty;
@@ -526,7 +580,7 @@ internal sealed partial class EnglishParser
     // True at the end of the text, or at a word that ends a clause: a connector, a keyword or a word that starts a
     // clause.
     private bool EndsClause(int position) =>
-        position == _tokens.Count || _tokens[position].Is(",")
+        position == _tokens.Count || _tokens[position].IsPunctuation
         || (!_tokens[position].Quoted && (Vocabulary.IsReserved(_tokens[position].Text) || Vocabulary.IsClauseStart(_tokens[position].Text)));
 
     // "and not" and a value: a criterion of its own with :not or ne, which a negated list keeps as one of its values.
@@ -571,12 +625,12 @@ internal sealed partial class EnglishParser
         foreach (var read in ReadItem(basis, reader, notAt + 1))
         {
             var value = read;
-            var code = value.Code ?? list.Reader.Parameter.Code;
+            var code = value.Code ?? NamedCode(list);
             // The list was settled when it closed.
             var open = list with { Unitless = null, NotShared = null };
             foreach (var (item, variant, shared, notes) in Share(basis, open, notAt + 1, value, open with { Values = list.Values + 1 }))
             {
-                if (Negate(item, FindParameter(basis, code) ?? list.Reader.Parameter, notAt) is not { } negative)
+                if (Negate(item, ListParameter(basis, list, code), notAt) is not { } negative)
                 {
                     continue;
                 }
@@ -605,14 +659,17 @@ internal sealed partial class EnglishParser
     }
 
     // The criterion that a clause after "or" added, when it can be a value of the list: one value of the same
-    // parameter with the same modifier, on a list that is not negated and has no range. Else null.
+    // parameter of the same noun with the same modifier, on a list that is not negated and has no range. Else null.
+    // "for observation 5 or for observation 6" names two nouns, but asks for one of either id.
     private static ParsedCriterion? Mergeable(Draft basis, ListState list, Draft read)
     {
         if (list.Reader.Negated || list.Range || !list.TakesValues
             || read.Criteria is not { } criteria || !ReferenceEquals(criteria.Tail, basis.Criteria)
             || read.List is not { Reader.Negated: false, Range: false, Needs: ListNeeds.None, TakesValues: true }
-            || criteria.Head.Criterion is not ParameterCriterion { Steps.Count: 0, Values.Count: 1 } criterion
-            || criterion.Code != list.Code || criterion.Modifier != list.Reader.Modifier)
+            || criteria.Head.Criterion is not ParameterCriterion { Values.Count: 1 } criterion
+            || criterion.Code != list.Code || criterion.Modifier != list.Reader.Modifier
+            || basis.Criteria is not { Head: { Criterion: ParameterCriterion before } } || !criterion.Steps.Equals(before.Steps)
+            || !(ReferenceEquals(criteria.Head.Noun, basis.Criteria.Head.Noun) || (list.Reader.LinkType is not null && read.List.Reader.LinkType is not null)))
         {
             return null;
         }
@@ -690,13 +747,16 @@ internal sealed partial class EnglishParser
                 new OrJoin(
                     list.Start,
                     Chain<ParsedCriterion>.CountOf(basis.Criteria),
-                    Error(
-                        MessageCodes.OrNeedsFilter,
-                        "\"or\" here joins conditions on different parameters, with different modifiers, or with a range, which needs _filter. That is not supported yet: split the search, or give the values of one parameter.",
-                        joinerAt,
-                        joinerAt + 1)),
+                    OrNeedsFilter(joinerAt)),
                 read.OrJoins),
         };
+
+    private Message OrNeedsFilter(int joinerAt) =>
+        Error(
+            MessageCodes.OrNeedsFilter,
+            "\"or\" here joins conditions on different parameters, with different modifiers, or with a range, which needs _filter. That is not supported yet: split the search, or give the values of one parameter.",
+            joinerAt,
+            joinerAt + 1);
 
     // The draft with each value of the list's criteria mapped, from the value with the given index (oldest first);
     // the same draft when none changed.
@@ -777,7 +837,7 @@ internal sealed partial class EnglishParser
         if (list.Reader.Negated && parameter is { Type: ParameterType.Token })
         {
             var name = list.NameFrom >= 0 && !_valueGroups.ContainsKey(list.Reader.Parameter) ? Original(list.NameFrom, list.NameTo) : list.Code;
-            result = result with { NotNotes = new Chain<NotNote>(new NotNote(list.ClauseStart, list.End, name, list.Code), draft.NotNotes) };
+            result = result with { NotNotes = new Chain<NotNote>(new NotNote(list.ClauseStart, list.End, name, list.Code, draft.Noun), draft.NotNotes) };
         }
 
         if (list.Values > 1 && parameter is { Type: ParameterType.Date or ParameterType.Number or ParameterType.Quantity })
@@ -792,7 +852,18 @@ internal sealed partial class EnglishParser
     // "with any" did not answer. Null after recording why not.
     private Draft? Complete(Draft draft)
     {
-        if (Close(draft, _tokens.Count) is not { } closed)
+        if (Close(draft, _tokens.Count) is not { } flushed)
+        {
+            return null;
+        }
+
+        if (flushed.Group is { } group)
+        {
+            Fail(_tokens.Count, Decisive, Error(MessageCodes.Incomplete, "This bracket is not closed.", group.OpenAt, group.OpenAt + 1));
+            return null;
+        }
+
+        if (CloseTo(flushed, Floor(flushed), _tokens.Count) is not { } closed)
         {
             return null;
         }
@@ -807,7 +878,7 @@ internal sealed partial class EnglishParser
         foreach (var note in Chain<NotNote>.InOrder(closed.NotNotes))
         {
             // "with any gender", or another condition on gender that needs a value, already leaves them out.
-            if (criteria.Any(c => c.Criterion is ParameterCriterion criterion && criterion.Code == note.Code && NeedsAValue(criterion)))
+            if (criteria.Any(c => ReferenceEquals(c.Noun, note.Noun) && c.Criterion is ParameterCriterion criterion && criterion.Code == note.Code && NeedsAValue(criterion)))
             {
                 continue;
             }
@@ -815,7 +886,7 @@ internal sealed partial class EnglishParser
             closed = closed.Add(Message(
                 Severity.Note,
                 MessageCodes.NotIncludesMissing,
-                $"\"not\" also finds {Plural(closed)} with no {note.Name}. To leave them out, add \"with any {note.Name}\".",
+                $"\"not\" also finds {PluralOf(note.Noun)} with no {note.Name}. To leave them out, add \"with any {note.Name}\".",
                 note.From,
                 note.To,
                 [$"{Original(note.From, note.To)} and with any {note.Name}"]));

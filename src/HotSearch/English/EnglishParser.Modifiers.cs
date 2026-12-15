@@ -314,8 +314,8 @@ internal sealed partial class EnglishParser
 
         if (reader.LinkType is { } type)
         {
-            return IdToken(position) is { } token && ReadId(type, token, position) is { } reference
-                ? [ValueParse.One(reference, position, token)]
+            return IdToken(position) is { } token && ReadId(type, reader.LinkIds, token, position) is { } id
+                ? [ValueParse.One(id, position, token, IsNameAsId(token) ? ValueWarning.WordAsId : ValueWarning.None)]
                 : [];
         }
 

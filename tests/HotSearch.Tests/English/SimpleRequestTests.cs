@@ -384,17 +384,14 @@ public class SimpleRequestTests
         const string text = "observations for patient Smith";
         var result = Success(text);
         Assert.Equal("Observation?patient=Smith", result.Query!.Readable);
-        var message = Assert.Single(result.Messages);
+        var message = Assert.Single(result.Messages, m => m.Code != "other-links");
         Assert.Equal(("word-used-as-id", Severity.Warning), (message.Code, message.Severity));
         Assert.Equal("patient Smith", At(text, message));
         Assert.Equal("observations for patients named Smith", Replace(text, message));
     }
 
-    [Theory]
-    [InlineData("observations for practitioner 5")]
-    [InlineData("observations for patient Group/5")]
-    public void For_is_not_read_without_a_parameter_named_after_the_type(string text) =>
-        Assert.Equal(Outcome.Failed, Translate(text).Outcome);
+    [Fact]
+    public void For_is_not_read_with_an_id_of_another_type() => FailedWith("observations for patient Group/5", "bad-id");
 
     [Theory]
     [InlineData("date of birth")]
@@ -440,8 +437,9 @@ public class SimpleRequestTests
     [Fact]
     public void A_validator_message_with_a_suggestion_points_at_the_part_it_replaces()
     {
-        var draft = Draft.ForType("Patient").Add(new ParsedCriterion(
-            new ParameterCriterion([], "gender", null, [new TokenValue("http://acme.org", "mail")]), 9, 30, Draft.SubjectNoun)
+        var subject = Draft.ForType("Patient");
+        var draft = subject.Add(new ParsedCriterion(
+            new ParameterCriterion([], "gender", null, [new TokenValue("http://acme.org", "mail")]), 9, 30, subject.Noun)
         {
             NameStart = 14,
             NameLength = 6,
@@ -496,13 +494,6 @@ public class SimpleRequestTests
 
     // R50: a clause word is not an id.
     [Theory]
-    [InlineData("observations for patients born after 1980", "born")]
-    [InlineData("encounters for patients born after 1980", "born")]
-    [InlineData("observations for patient born after 1980", "born")]
-    [InlineData("observations for patient aged over 60", "aged")]
-    [InlineData("observations for patients named Smith", "named")]
-    [InlineData("observations for patient today", "today")]
-    [InlineData("observations for patient older than 60", "older")]
     [InlineData("observations with subject born after 1980", "born")]
     [InlineData("observations with patient Born after 1980", "Born")]
     [InlineData("patients with general practitioner named Smith", "named")]
@@ -537,16 +528,16 @@ public class SimpleRequestTests
         Assert.Equal(Outcome.Failed, Translate(text).Outcome);
 
     [Theory]
-    [InlineData("patients with GP Smith", "Smith")]
-    [InlineData("observations with subject Smith", "Smith")]
-    [InlineData("patients with organization Acme", "Acme")]
-    public void A_name_given_as_a_reference_id_warns(string text, string at)
+    [InlineData("patients with GP Smith", "with GP Smith", "with a GP named Smith")]
+    [InlineData("observations with subject Smith", "with subject Smith", "with a subject named Smith")]
+    [InlineData("patients with organization Acme", "with organization Acme", "with an organization named Acme")]
+    public void A_name_given_as_a_reference_id_warns(string text, string at, string suggestion)
     {
         var result = Success(text);
         var message = Assert.Single(result.Messages);
         Assert.Equal(("word-used-as-id", Severity.Warning), (message.Code, message.Severity));
         Assert.Equal(at, At(text, message));
-        Assert.Empty(message.Suggestions);
+        Assert.Equal([suggestion], message.Suggestions);
         Assert.Contains("id", message.Text, StringComparison.Ordinal);
     }
 
@@ -697,7 +688,7 @@ public class SimpleRequestTests
     [InlineData("patients named ‘Le Fay", "‘Le Fay")]
     public void Message_spans_point_at_the_original_text(string text, string expected)
     {
-        var message = Assert.Single(Translate(text).Messages);
+        var message = Assert.Single(Translate(text).Messages, m => m.Code != "other-links");
         Assert.Equal(expected, At(text, message));
     }
 

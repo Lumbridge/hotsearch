@@ -31,13 +31,7 @@ internal sealed partial class EnglishParser
         var subjects = new List<(Draft Draft, int Next)>();
         foreach (var (_, next) in EverythingWords.Match(_tokens, start))
         {
-            var all = Draft.ForType(_vocabulary.Definitions.ResourceTypes[0]) with
-            {
-                Scope = new AllTypesScope([]),
-                Types = _vocabulary.Definitions.ResourceTypes,
-                AllTypes = true,
-            };
-            subjects.Add((all, next));
+            subjects.Add((Draft.ForTypes(new AllTypesScope([]), _vocabulary.Definitions.ResourceTypes, all: true), next));
         }
 
         // Each run of nouns, one noun longer each time.
@@ -76,7 +70,7 @@ internal sealed partial class EnglishParser
                 var noun = run[0];
                 foreach (var adjectives in Adjectives(noun.Type, noun.From, noun.NounStart, noun.Next))
                 {
-                    subjects.Add((AddAdjectives(Draft.ForType(noun.Type), adjectives, Draft.SubjectNoun), noun.Next));
+                    subjects.Add((AddAdjectives(Draft.ForType(noun.Type), adjectives), noun.Next));
                 }
 
                 continue;
@@ -91,7 +85,7 @@ internal sealed partial class EnglishParser
             var types = run.Select(n => n.Type).Distinct(StringComparer.Ordinal).ToList();
             var draft = types.Count == 1
                 ? Draft.ForType(types[0])
-                : Draft.ForType(types[0]) with { Scope = new AllTypesScope([.. types]), Types = types };
+                : Draft.ForTypes(new AllTypesScope([.. types]), types);
             subjects.Add((draft, run[^1].Next));
         }
 
@@ -217,10 +211,9 @@ internal sealed partial class EnglishParser
                 return null;
             case AllTypesScope when draft.AllTypes:
                 // "everything in the record of patient 23": every type of the compartment.
-                result = draft with
+                result = draft.WithSubjectTypes([.. _vocabulary.Definitions.ResourceTypes.Where(t => _vocabulary.Definitions.IsInCompartment(compartment, t))]) with
                 {
                     Scope = new CompartmentScope(compartment, reference.Id, null),
-                    Types = [.. _vocabulary.Definitions.ResourceTypes.Where(t => _vocabulary.Definitions.IsInCompartment(compartment, t))],
                 };
                 break;
             case AllTypesScope all:
@@ -264,22 +257,16 @@ internal sealed partial class EnglishParser
     private List<string> Compartments() =>
         [.. _vocabulary.Definitions.ResourceTypes.Where(t => SearchPaths.IsCompartment(t, _vocabulary.Definitions))];
 
-    /// <summary>The types of the draft for a message: "a search of all types", or the types joined with "and".</summary>
-    private static string Subject(Draft draft) =>
-        draft.AllTypes ? "A search of all types"
-        : draft.Types.Count > 1 ? $"A search of {string.Join(" and ", draft.Types.Order(StringComparer.Ordinal))}"
-        : string.Join(" and ", draft.Types);
-
-    // Why a parameter that some types of the draft have is not shared by all of them (R88, R111): a type that lacks
-    // it, or how the types read it differently; or null. The text is the same in any order of the types.
-    private string? NotSharedReason(Draft draft, string code)
+    // Why a parameter that some types of the noun have is not shared by all of them (R88, R111): a type that lacks it,
+    // or how the types read it differently; or null. The text is the same in any order of the types.
+    private string? NotSharedReason(Noun noun, string code)
     {
-        if (draft.Types.Count < 2)
+        if (noun.Types.Count < 2 || noun.AnyType)
         {
             return null;
         }
 
-        var (_, lacking, difference) = SearchPaths.Shared(draft.Types, code, _vocabulary.Definitions);
+        var (_, lacking, difference) = SearchPaths.Shared(noun.Types, code, _vocabulary.Definitions);
         return lacking is not null ? $"{code} is not a parameter of {lacking}."
             : difference;
     }
@@ -290,4 +277,29 @@ internal sealed partial class EnglishParser
             $"{reason} A search of several types can use only the parameters that every type has and reads the same way.",
             from,
             to));
+
+    // True, after recording why, when a parameter of some types of the noun cannot be read for the noun: not every type
+    // of the search has it or reads it the same way (R111), or the text must say which type a link leads to (R132).
+    private bool CannotRead(Noun noun, string code, int from, int to)
+    {
+        if (NotSharedReason(noun, code) is { } reason)
+        {
+            NotShared(reason, from, to);
+            return true;
+        }
+
+        if (!noun.AnyType || SearchPaths.Shared(noun.Types, code, _vocabulary.Definitions, every: false).Difference is not { } difference)
+        {
+            return false;
+        }
+
+        // The error is at the words that name the link, where the suggestions name the type.
+        var having = noun.Types.Where(t => _vocabulary.Definitions.Find(t, code) is not null).ToList();
+        var text = $"{noun.Link!.Code} can refer to several types. {difference} Say which type it is.";
+        Fail(to, Specific, noun.Hint is { } hint
+            ? new Message(
+                Severity.Error, MessageCodes.ChainTargetUnclear, text, hint.Start, hint.Length, [.. having.Take(Suggestions.Limit).Select(hint.Naming)])
+            : Error(MessageCodes.ChainTargetUnclear, text, from, to));
+        return true;
+    }
 }

@@ -18,12 +18,14 @@ internal sealed class ResourceNames
     };
 
     private readonly PhraseTable<string> _table;
+    private readonly PhraseTable<string> _plurals;
     private readonly List<string> _spoken = [];
     private readonly Dictionary<string, string> _plural = new(StringComparer.Ordinal);
 
     public ResourceNames(IEnumerable<string> types)
     {
         var entries = new List<(string, string)>();
+        var pluralEntries = new List<(string, string)>();
         foreach (var type in types)
         {
             var words = Words(type);
@@ -36,16 +38,26 @@ internal sealed class ResourceNames
             entries.Add((type, type));
             foreach (var plural in plurals)
             {
-                entries.Add((plural, type));
-                entries.Add((plural.Replace(" ", string.Empty, StringComparison.Ordinal), type));
+                pluralEntries.Add((plural, type));
+                pluralEntries.Add((plural.Replace(" ", string.Empty, StringComparison.Ordinal), type));
             }
         }
 
-        _table = new PhraseTable<string>(entries);
+        _table = new PhraseTable<string>(entries.Concat(pluralEntries));
+        _plurals = new PhraseTable<string>(pluralEntries);
     }
 
     /// <summary>Every type name that starts at the position.</summary>
     public IEnumerable<(string Type, int Next)> Match(IReadOnlyList<Token> tokens, int position) => _table.Match(tokens, position);
+
+    /// <summary>Every plural type name that starts at the position, such as <c>diagnostic reports</c>.</summary>
+    public IEnumerable<(string Type, int Next)> MatchPlural(IReadOnlyList<Token> tokens, int position) => _plurals.Match(tokens, position);
+
+    /// <summary>The singular English name of a type with its article, such as <c>an audit event</c>.</summary>
+    public static string WithArticle(string type) => Article(type) + " " + string.Join(' ', Words(type));
+
+    /// <summary><c>a</c> or <c>an</c>, for the word.</summary>
+    public static string Article(string word) => word.Length > 0 && "aeiouAEIOU".Contains(word[0], StringComparison.Ordinal) ? "an" : "a";
 
     /// <summary>The plural English name of a type, such as <c>diagnostic reports</c>.</summary>
     public string Plural(string type) => _plural.TryGetValue(type, out var plural) ? plural : type;

@@ -138,7 +138,7 @@ internal sealed partial class EnglishParser
             return Aged(draft, position);
         }
 
-        return AgeOnlyWords.Match(_tokens, position).Any() ? OlderOrYounger(draft, position) : Unnamed(draft, position);
+        return AgeOnlyWords.Match(_tokens, position).Any() ? OlderOrYounger(draft, position) : [];
     }
 
     // "born after 1980": the birth date.
@@ -179,9 +179,8 @@ internal sealed partial class EnglishParser
             return parameter;
         }
 
-        if (NotSharedReason(draft, "birthdate") is { } reason)
+        if (CannotRead(draft.Noun, "birthdate", position, position + 1))
         {
-            NotShared(reason, position, position + 1);
             return null;
         }
 
@@ -197,8 +196,9 @@ internal sealed partial class EnglishParser
     // and the value choose (R34): an amount word repeats it; a time word with a date or a year is the type's date,
     // and with another number a repeat; a word for either takes a date as the type's date, another number as a
     // repeat, and a bare year as both. With no comparison before it, a date
-    // word or a day such as "today" uses the type's date.
-    private List<(Draft Draft, int Next)> Unnamed(Draft draft, int position)
+    // word or a day such as "today" uses the type's date. A repeat stays on its noun; the type's date can be that of
+    // any open noun (R61).
+    private List<(Draft Draft, int Next)> Unnamed(Draft draft, int position, bool afterConnector)
     {
         var words = PhraseMatches(position);
         var unclear = DateWords.UnclearPeriod(_tokens, position) is not null;
@@ -210,6 +210,7 @@ internal sealed partial class EnglishParser
 
         var results = new List<(Draft Draft, int Next)>();
         var (repeat, date) = (true, true);
+        var onlyOthers = false;
         if (draft.LastComparison is { AfterOrList: true } after)
         {
             // "after 2000 or before 1950 and after 1940": "and" or "or" can come first. A date word after a list
@@ -241,10 +242,16 @@ internal sealed partial class EnglishParser
 
             results.AddRange(values.Select(v => (Repeat(draft, last, v, position), v.Next)));
 
-            // A repeat of a date wins over the type's date.
+            // A repeat of a date wins over the type's date. But with no "and" before it, or when a date follows an age,
+            // it can also be the date of a noun around this one: "observations for patients born after 1980 after 2020".
             if (results.Count > 0 && last.Parameter.Type == ParameterType.Date)
             {
-                return results;
+                if (afterConnector && last.IsAge == draft.LastComparison.IsAge)
+                {
+                    return results;
+                }
+
+                onlyOthers = true;
             }
         }
 
@@ -268,22 +275,35 @@ internal sealed partial class EnglishParser
             return results;
         }
 
-        var dates = DefaultDates(draft);
+        var subject = SubjectOf(draft);
 
         // R175: straight after an element of "only" that no parameter searches, such as Observation.issued, the date
         // can be about that element, which FHIR cannot search.
         if (draft.NamedDates is { Dates.Count: 0, Element: { } element } unsearched && unsearched.End == position
-            && UnsearchedDate(draft, element, unsearched.ListStart, position, dates, day))
+            && UnsearchedDate(draft with { Noun = subject }, element, unsearched.ListStart, position, DefaultDates(draft with { Noun = subject }), day))
         {
             return results;
         }
 
-        // R169: straight after a sort key or an element that is a date, the date can be that one. The main date is
-        // the other reading, when the type has one.
-        if (draft.NamedDates is { } named && named.End == position)
+        var dates = OpenDates(draft, position);
+
+        // R169: straight after a sort key or an element that is a date, the date can be that one, which is of the
+        // subject. The main date of the subject is another reading, when the type has one, and so is the date of an
+        // open noun.
+        if (draft.NamedDates is { Dates.Count: > 0 } named && named.End == position && CloseTo(draft, subject, position) is { } outer)
         {
-            var main = dates.Count == 1 && !named.Dates.Any(n => n.Code == dates[0].Code) ? dates : [];
-            dates = [.. main, .. named.Dates];
+            var main = dates.Where(d => ReferenceEquals(d.Draft.Noun, subject)).ToList();
+            if (main.Count != 1 || named.Dates.Any(n => n.Code == main[0].Parameter.Code))
+            {
+                dates.RemoveAll(d => ReferenceEquals(d.Draft.Noun, subject));
+            }
+
+            dates.AddRange(named.Dates.Select(n => (outer, n)));
+        }
+
+        if (onlyOthers)
+        {
+            dates.RemoveAll(d => ReferenceEquals(d.Draft.Noun, draft.Noun));
         }
 
         if (dates.Count == 0)
@@ -292,9 +312,9 @@ internal sealed partial class EnglishParser
             {
                 Fail(position, onDateOnly ? General : Specific, Error(
                     MessageCodes.UnknownParameter,
-                    draft.Types.Count > 1
+                    draft.Noun is { Parent: null, Types.Count: > 1 }
                         ? $"{Subject(draft)} has no date that every type has as its date. Name the parameter to compare."
-                        : $"{Subject(draft)} has no date parameter. Name the parameter to compare.",
+                        : $"{Sentence(string.Join(" or ", OpenWith(draft).Select(TypeWords).Distinct(StringComparer.Ordinal)))} has no date parameter. Name the parameter to compare.",
                     position,
                     position + 1));
             }
@@ -303,10 +323,10 @@ internal sealed partial class EnglishParser
         }
 
         var mode = day ? new ReadMode(Quiet: true) : new ReadMode(NeedPhrase: true, DateWordsOnly: true, Quiet: true);
-        foreach (var parameter in dates)
+        foreach (var (owner, parameter) in dates)
         {
-            results.AddRange(ComparisonValues(draft, parameter, position, mode)
-                .Select(v => (Criterion(draft, parameter.Code, v with { Head = position }, position, -1, -1), v.Next)));
+            results.AddRange(ComparisonValues(owner, parameter, position, mode)
+                .Select(v => (Criterion(owner, parameter.Code, v with { Head = position }, position, -1, -1), v.Next)));
         }
 
         return results;
@@ -383,10 +403,10 @@ internal sealed partial class EnglishParser
     // that the order of the types does not matter (R111). When a type has a default date that the others lack, a date
     // with no name is ambiguous on that type in a way the shared dates cannot say, so there is none: on
     // MedicationRequest, date is not the only default (R116), and observations and medication requests after 2024
-    // must not be date=gt2024 alone.
+    // must not be date=gt2024 alone. None after a chain that can be of several types.
     private List<ParameterDefinition> DefaultDates(Draft draft)
     {
-        if (draft.Types.Count == 0)
+        if (draft.Types.Count == 0 || draft.Noun is { AnyType: true, Types.Count: > 1 })
         {
             return [];
         }

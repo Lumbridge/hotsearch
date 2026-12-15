@@ -26,8 +26,9 @@ internal sealed class TooComplexException : Exception
 /// </summary>
 /// <remarks>
 /// A clause family is a method with the <see cref="ClauseParser"/> signature in its own partial file, listed in
-/// <see cref="_clauses"/>. A parser that cannot read the text calls <see cref="Fail"/>; the message from the
-/// furthest position is the one the caller sees.
+/// <see cref="_clauses"/> when it is about one noun, or in <see cref="_wholeClauses"/> when it is about the whole
+/// request or chooses its noun itself. A parser that cannot read the text calls <see cref="Fail"/>; the message from
+/// the furthest position is the one the caller sees.
 /// </remarks>
 internal sealed partial class EnglishParser
 {
@@ -48,6 +49,7 @@ internal sealed partial class EnglishParser
     private readonly string _text;
     private readonly IReadOnlyList<Token> _tokens;
     private readonly ClauseParser[] _clauses;
+    private readonly ClauseParser[] _wholeClauses;
     private readonly DateTimeOffset _now;
     private readonly DateOnly _today;
     private int _steps;
@@ -65,9 +67,13 @@ internal sealed partial class EnglishParser
         _now = now;
         _today = DateOnly.FromDateTime(now.DateTime);
 
-        // The clause families. A later task adds its parser here. Comparisons come first, so that at a tie their
-        // message about a comparison word wins over "not a parameter".
-        _clauses = [ComparisonClause, SimpleClause, MissingClause, LinkClause, ScopeClause, CommonClause, PassThroughClause, IncludeClause, OptionClause];
+        // The clause families that run once, with every open noun still open. Includes and result options are about the
+        // subject (R75).
+        _wholeClauses = [Unnamed, AndNounClause, ScopeClause, PassThroughClause, IncludeClause, OptionClause];
+
+        // The clause families about one noun, which run for each open noun. A later task adds its parser here.
+        // Comparisons come first, so that at a tie their message about a comparison word wins over "not a parameter".
+        _clauses = [ComparisonClause, SimpleClause, MissingClause, WhoseClause, LinkClause, CommonClause, NearClause];
     }
 
     /// <summary>Reads one clause at a position, with every reading.</summary>
@@ -122,6 +128,12 @@ internal sealed partial class EnglishParser
                 continue;
             }
 
+            if (CloseBracket(closed, position, results))
+            {
+                PushAll(pending, results);
+                continue;
+            }
+
             Clauses(closed, position, false, results);
 
             // Straight after the subject only a comma joins: "patients, summary only".
@@ -133,7 +145,7 @@ internal sealed partial class EnglishParser
                 }
                 else
                 {
-                    Clauses(closed with { OpenValue = -1 }, next, true, results);
+                    ConnectedClauses(closed, position, next, results);
                 }
             }
 
@@ -156,7 +168,12 @@ internal sealed partial class EnglishParser
     private void Clauses(Draft draft, int position, bool afterConnector, List<(Draft Draft, int Next)> results)
     {
         var token = _tokens[position];
-        Fail(position, General, Error(MessageCodes.UnknownWord, $"\"{token.Text}\" cannot be read here.", position, position + 1));
+        Fail(position, General, Error(
+            MessageCodes.UnknownWord,
+            $"\"{token.Text}\" cannot be read here."
+            + (token.Is("(") ? " Brackets go around a linked resource and what is said about it, as in \"for (patients named Smith)\"." : string.Empty),
+            position,
+            position + 1));
         if (!afterConnector && draft.OpenValue == position - 1 && IsPlainWord(position) && !Vocabulary.IsClauseStart(token.Text))
         {
             Fail(position, Specific, Error(
@@ -167,32 +184,40 @@ internal sealed partial class EnglishParser
                 [Quote(position - 1, position + 1)]));
         }
 
-        foreach (var parser in _clauses)
+        if (!afterConnector && draft.Noun.Parent is not null && position == draft.Noun.To && IsPlainWord(position))
+        {
+            ValueAfterNoun(draft.Noun, position);
+        }
+
+        EachNoun(draft, position, afterConnector, results);
+    }
+
+    // The results of one clause family at a position.
+    private void Read(ClauseParser parser, Draft draft, int position, bool afterConnector, List<(Draft Draft, int Next)> results)
+    {
+        Step();
+        foreach (var result in parser(draft, position, afterConnector))
         {
             Step();
-            foreach (var result in parser(draft, position, afterConnector))
+            if (result.Next <= position)
             {
-                Step();
-                if (result.Next <= position)
-                {
-                    throw new InvalidOperationException("A clause parser must read at least one token.");
-                }
-
-                // Only a comparison clause keeps a comparison to repeat, and only a clause with values starts a list;
-                // any other clause clears them.
-                var read = result.Draft;
-                if (read.LastComparison is not null && ReferenceEquals(read.LastComparison, draft.LastComparison))
-                {
-                    read = read with { LastComparison = null };
-                }
-
-                if (read.List is not null && ReferenceEquals(read.List, draft.List))
-                {
-                    read = read with { List = null };
-                }
-
-                results.Add((read, result.Next));
+                throw new InvalidOperationException("A clause parser must read at least one token.");
             }
+
+            // Only a comparison clause keeps a comparison to repeat, and only a clause with values starts a list; any
+            // other clause clears them.
+            var read = result.Draft;
+            if (read.LastComparison is not null && ReferenceEquals(read.LastComparison, draft.LastComparison))
+            {
+                read = read with { LastComparison = null };
+            }
+
+            if (read.List is not null && ReferenceEquals(read.List, draft.List))
+            {
+                read = read with { List = null };
+            }
+
+            results.Add((read, result.Next));
         }
     }
 
@@ -301,12 +326,16 @@ internal sealed partial class EnglishParser
     /// </summary>
     private void Fail(int position, int priority, Message message)
     {
-        if (_failure is not { } current || position > current.Position
-            || (position == current.Position && priority > current.Priority))
+        if (Keeps(position, priority))
         {
             _failure = (position, priority, message);
         }
     }
+
+    /// <summary>True when <see cref="Fail"/> would keep a message, so one that costs a lot to make need not be made.</summary>
+    private bool Keeps(int position, int priority) =>
+        _failure is not { } current || position > current.Position
+        || (position == current.Position && priority > current.Priority);
 
     /// <summary>An error about the tokens from <paramref name="from"/> up to, not including, <paramref name="to"/>.</summary>
     private Message Error(string code, string text, int from, int to, IReadOnlyList<string>? suggestions = null) =>
@@ -321,6 +350,13 @@ internal sealed partial class EnglishParser
     /// <summary>The text of the tokens, as written, between quotes.</summary>
     private string Quote(int from, int to) =>
         "\"" + Original(from, to).Replace("\"", "\\\"", StringComparison.Ordinal) + "\"";
+
+    // The word as a value after a name such as "named": in quotes when it would be read as a keyword there.
+    private string AsValue(int position) =>
+        !_tokens[position].Quoted
+        && (ModifierWords.Match(_tokens, position).Any() || IsWord(position, "either") || IsWord(position, "neither"))
+            ? Quote(position, position + 1)
+            : Original(position, position + 1);
 
     /// <summary>The text from the start of one token to the end of another, with plain characters.</summary>
     private string Original(int from, int to) => _text[_tokens[from].Start.._tokens[to - 1].End];

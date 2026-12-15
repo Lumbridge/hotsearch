@@ -1,0 +1,319 @@
+using HotSearch.Definitions;
+using HotSearch.English;
+
+namespace HotSearch.Tests.English;
+
+// Which noun a clause belongs to: the open nouns, commas, brackets, "and a T", dates with no name, and the noun ids. The
+// clock is 2026-12-15T09:00Z, in UTC.
+public class AttachmentTests
+{
+    private static readonly SearchTranslator R4 = new(FhirVersion.R4, new TranslatorOptions { Clock = FixedClock.Default });
+
+    private static Translation Translate(string text) => R4.Translate(text);
+
+    private static Translation Success(string text)
+    {
+        var result = Translate(text);
+        Assert.True(result.Outcome == Outcome.Success, $"{text}: {result.Outcome} {Describe(result)}");
+        return result;
+    }
+
+    private static string Query(string text) => Success(text).Query!.Readable;
+
+    private static List<string> Readings(string text)
+    {
+        var result = Translate(text);
+        Assert.True(result.Outcome == Outcome.Ambiguous, $"{text}: {result.Outcome} {Describe(result)}");
+        return [.. result.Readings.Select(r => r.Query.Readable).Order(StringComparer.Ordinal)];
+    }
+
+    private static Message FailedWith(string text, string code)
+    {
+        var result = Translate(text);
+        Assert.True(result.Outcome == Outcome.Failed, $"{text}: {result.Outcome} {Describe(result)}");
+        var message = Assert.Single(result.Messages);
+        Assert.True(code == message.Code, $"{text}: {message.Code} {message.Text}");
+        return message;
+    }
+
+    private static string Describe(Translation result) =>
+        result.Query?.Readable + " " + string.Join("; ", result.Readings.Select(r => r.Query.Readable)) + " "
+        + string.Join("; ", result.Messages.Select(m => m.Code + " " + m.Text));
+
+    private static string At(string text, Message message) => text.Substring(message.Start, message.Length);
+
+    private static string Replace(string text, Message message, int suggestion = 0) =>
+        string.Concat(text.AsSpan(0, message.Start), message.Suggestions[suggestion], text.AsSpan(message.Start + message.Length));
+
+    private static Draft Parse(string text)
+    {
+        var vocabulary = new Vocabulary(FhirDefinitions.For(FhirVersion.R4), new TranslatorOptions());
+        var (tokens, _) = Tokenizer.Tokenize(text);
+        return Assert.Single(new EnglishParser(vocabulary, text, tokens, FixedClock.Default.GetUtcNow()).Parse());
+    }
+
+    // The brief.
+    [Fact]
+    public void A_parameter_of_two_open_nouns_is_ambiguous() =>
+        Assert.Equal(
+            ["Observation?patient.name=Smith&identifier=X", "Observation?patient.name=Smith&patient.identifier=X"],
+            Readings("observations for patients named Smith with identifier X"));
+
+    [Theory]
+    [InlineData("observations for patients named Smith, with identifier X", "Observation?patient.name=Smith&identifier=X")]
+    [InlineData("observations for (patients named Smith with identifier X)", "Observation?patient.name=Smith&patient.identifier=X")]
+    [InlineData("patients with an observation with code X and status final", "Patient?_has:Observation:patient:code=X&_has:Observation:patient:status=final")]
+    public void Translates(string text, string query) => Assert.Equal(query, Query(text));
+
+    // R59: open nouns.
+    [Theory]
+    [InlineData("patients with an observation with code X and gender male", "Patient?_has:Observation:patient:code=X&gender=male")]
+    [InlineData("patients with an observation with gender male", "Patient?_has:Observation:patient:_id:missing=false&gender=male")]
+    [InlineData("observations for patients named Smith with status final", "Observation?patient.name=Smith&status=final")]
+    [InlineData("observations for patients named Smith or Jones with status final or amended", "Observation?patient.name=Smith,Jones&status=final,amended")]
+    [InlineData("patients with an observation with code X, Y or Z and status final", "Patient?_has:Observation:patient:code=X,Y,Z&_has:Observation:patient:status=final")]
+    [InlineData("observations for patients named Smith, Jones or Brown, with status final", "Observation?patient.name=Smith,Jones,Brown&status=final")]
+    [InlineData("patients with an observation with code X, named Smith", "Patient?_has:Observation:patient:code=X&name=Smith")]
+    [InlineData("patients with an observation with code X, and named Smith", "Patient?_has:Observation:patient:code=X&name=Smith")]
+    public void A_clause_goes_to_the_open_noun_that_has_the_parameter(string text, string query) => Assert.Equal(query, Query(text));
+
+    [Fact]
+    public void A_clause_of_an_outer_noun_closes_the_nouns_inside_it() =>
+        Assert.Equal("gender", At(
+            "observations for patients named Smith with status final and gender male",
+            FailedWith("observations for patients named Smith with status final and gender male", "unknown-parameter")));
+
+    [Fact]
+    public void A_clause_straight_after_a_noun_can_still_belong_to_another() =>
+        Assert.Equal(
+            ["Observation?patient.identifier=X", "Observation?patient:missing=false&identifier=X"],
+            Readings("observations for patients with identifier X"));
+
+    // Words that describe the noun straight before them.
+    [Theory]
+    [InlineData("patients with a practitioner named Jones", "Patient?general-practitioner:Practitioner.name=Jones")]
+    [InlineData("patients with a practitioner whose name is Jones", "Patient?general-practitioner:Practitioner.name=Jones")]
+    [InlineData("observations for patients whose identifier is X", "Observation?patient.identifier=X")]
+    [InlineData("observations for patients with an encounter", "Observation?patient._has:Encounter:patient:_id:missing=false")]
+    [InlineData("patients with an observation born after 1980", "Patient?_has:Observation:patient:_id:missing=false&birthdate=gt1980")]
+    public void Some_words_describe_the_noun_before_them(string text, string query) => Assert.Equal(query, Query(text));
+
+    [Theory]
+    [InlineData("patients with an observation with code X, status final", "X, status", "X and status")]
+    [InlineData("patients with an observation with code X, and status final", "X, and status", "X and status")]
+    [InlineData("patients with an observation with code X, with status final", "X, with", "X and with")]
+    [InlineData("observations for patients with gender male, named Smith", "male, named", "male and named")]
+    public void A_clause_after_a_comma_that_only_the_closed_noun_has_says_so(string text, string at, string suggestion)
+    {
+        var message = FailedWith(text, "unknown-parameter");
+        Assert.Equal(at, At(text, message));
+        Assert.Equal([suggestion], message.Suggestions);
+        Assert.Contains("comma", message.Text, StringComparison.Ordinal);
+        Success(Replace(text, message));
+    }
+
+    // Brackets.
+    [Theory]
+    [InlineData("patients with (an observation with code X and identifier Y) and identifier Z", "Patient?_has:Observation:patient:code=X&_has:Observation:patient:identifier=Y&identifier=Z")]
+    [InlineData("patients with (an observation with code X, identifier Y), identifier Z", "Patient?_has:Observation:patient:code=X&_has:Observation:patient:identifier=Y&identifier=Z")]
+    [InlineData("observations for (patients) with identifier X", "Observation?patient:missing=false&identifier=X")]
+    [InlineData("observations for (a patient named Smith)", "Observation?patient.name=Smith")]
+    [InlineData("observations for ((patients named Smith) with identifier X)", "Observation?patient.name=Smith&patient.identifier=X")]
+    [InlineData("encounters whose diagnosis is (a condition with identifier X)", "Encounter?diagnosis:Condition.identifier=X")]
+    [InlineData("patients referred to by (an observation via performer with identifier X)", "Patient?_has:Observation:performer:identifier=X")]
+    [InlineData("patients with (an observation with (an audit event via entity with agent 5) and code X)", "Patient?_has:Observation:patient:_has:AuditEvent:entity:agent=5&_has:Observation:patient:code=X")]
+    [InlineData("patients with (an observation with code X and an observation with code Y)", "Patient?_has:Observation:patient:code=X&_has:Observation:patient:code=Y")]
+    [InlineData("patients with gender male and (an observation with code X)", "Patient?gender=male&_has:Observation:patient:code=X")]
+    public void Brackets_group_a_noun(string text, string query) => Assert.Equal(query, Query(text));
+
+    [Fact]
+    public void A_clause_in_brackets_does_not_go_outside_them() =>
+        Assert.Equal("gender", At(
+            "patients with (an observation with code X and gender male)",
+            FailedWith("patients with (an observation with code X and gender male)", "unknown-parameter")));
+
+    [Theory]
+    [InlineData("observations for (patients named Smith", "incomplete", "(")]
+    [InlineData("observations for patients named Smith)", "unknown-word", ")")]
+    [InlineData("observations for ()", "unknown-resource", ")")]
+    [InlineData("observations for (", "incomplete", "(")]
+    public void Bad_brackets_fail(string text, string code, string at) => Assert.Equal(at, At(text, FailedWith(text, code))[^1..]);
+
+    // R60: and a noun.
+    [Theory]
+    [InlineData("patients with an observation with code X and an observation with code Y", "Patient?_has:Observation:patient:code=X&_has:Observation:patient:code=Y")]
+    [InlineData("patients with an observation with code X, an observation with code Y and an observation with code Z", "Patient?_has:Observation:patient:code=X&_has:Observation:patient:code=Y&_has:Observation:patient:code=Z")]
+    [InlineData("patients with an observation and an encounter", "Patient?_has:Observation:patient:_id:missing=false&_has:Encounter:patient:_id:missing=false")]
+    [InlineData("patients with an observation with a specimen with type X and an encounter via encounter with status finished", "Patient?_has:Observation:patient:specimen.type=X&_has:Observation:patient:encounter.status=finished")]
+    [InlineData("patients with an observation with a specimen with type X, and an encounter with status finished", "Patient?_has:Observation:patient:specimen.type=X&_has:Encounter:patient:status=finished")]
+    [InlineData("observations for patients named Smith and a practitioner named Jones", "Observation?patient.name=Smith&performer:Practitioner.name=Jones")]
+    [InlineData("patients with an observation with code X and named Smith and an encounter with status finished", "Patient?_has:Observation:patient:code=X&name=Smith&_has:Encounter:patient:status=finished")]
+    [InlineData("patients with gender male and an observation with code X", "Patient?gender=male&_has:Observation:patient:code=X")]
+    [InlineData("patients with an encounter with status finished and a GP named Jones", "Patient?_has:Encounter:patient:status=finished&general-practitioner.name=Jones")]
+    [InlineData("patients referred to by an observation with code X and an encounter with status finished", "Patient?_has:Observation:patient:code=X&_has:Encounter:patient:status=finished")]
+    public void And_a_noun_is_parallel_to_the_last(string text, string query) => Assert.Equal(query, Query(text));
+
+    [Fact]
+    public void And_with_a_noun_can_belong_to_any_open_noun()
+    {
+        var readings = Readings("patients with an observation with code X and with an observation with code Y");
+        Assert.Contains("Patient?_has:Observation:patient:code=X&_has:Observation:patient:code=Y", readings);
+        Assert.Contains("Patient?_has:Observation:patient:code=X&_has:Observation:patient:derived-from:Observation.code=Y", readings);
+    }
+
+    [Fact]
+    public void And_a_noun_after_with_on_a_noun_of_for_can_be_on_either() =>
+        Assert.Equal(
+            ["Observation?patient.gender=male&patient._has:Specimen:patient:type=X", "Observation?patient.gender=male&specimen.type=X"],
+            Readings("observations for patients with gender male and a specimen with type X"));
+
+    [Theory]
+    [InlineData("patients named Smith and an observation with code X")]
+    [InlineData("diagnostic reports whose subject is a patient named Smith and an observation with code X")]
+    public void And_a_noun_with_nothing_to_be_parallel_to_suggests_with(string text)
+    {
+        var message = FailedWith(text, "unknown-word");
+        Assert.Equal("an observation", At(text, message));
+        Assert.Equal(["with an observation"], message.Suggestions);
+        Assert.NotEqual(Outcome.Failed, Translate(Replace(text, message)).Outcome);
+    }
+
+    // With nothing said about the patients yet, "and" would end the part about them too.
+    [Fact]
+    public void A_comma_straight_after_a_noun_is_replaced_by_with()
+    {
+        const string text = "observations for patients, gender male";
+        var message = FailedWith(text, "unknown-parameter");
+        Assert.Equal("patients, gender", At(text, message));
+        Assert.Equal("Observation?patient.gender=male", Query(Replace(text, message)));
+    }
+
+    [Theory]
+    [InlineData("observations with code X or starting with Y")]
+    [InlineData("patients with an observation with code X or starting with Y")]
+    [InlineData("patients with GP 5 or starting with 6")]
+    public void Starting_with_after_or_is_checked_like_the_first_value(string text) =>
+        Assert.Equal("starting with", At(text, FailedWith(text, "modifier-not-allowed")));
+
+    // Parallel to the encounter, it would be linked to the patient, which no parameter does.
+    [Fact]
+    public void And_a_noun_that_only_an_open_noun_is_linked_to_suggests_with()
+    {
+        const string text = "patients with an encounter with status finished and a location named Ward";
+        var message = FailedWith(text, "unknown-word");
+        Assert.Equal("a location", At(text, message));
+        Assert.Equal("Patient?_has:Encounter:patient:status=finished&_has:Encounter:patient:location.name=Ward", Query(Replace(text, message)));
+    }
+
+    [Theory]
+    [InlineData("patients with an observation with code X or a condition with code Y")]
+    [InlineData("patients with an observation with code X or status final")]
+    [InlineData("patients with an observation with code X or named Smith")]
+    [InlineData("patients with an observation or a condition")]
+    [InlineData("observations for patients or practitioners")]
+    [InlineData("observations whose subject is a patient or a group")]
+    public void Or_between_nouns_or_their_clauses_is_an_error(string text) => FailedWith(text, "or-needs-filter");
+
+    [Fact]
+    public void Or_and_the_same_parameter_stays_on_its_noun() =>
+        Assert.Equal(
+            ["Observation?patient.gender=male&identifier=X,Y", "Observation?patient.gender=male&patient.identifier=X,Y"],
+            Readings("observations for patients with gender male and identifier X or identifier Y"));
+
+    // R61: dates with no name.
+    [Theory]
+    [InlineData("observations for patients named Smith after 2020", "Observation?patient.name=Smith&date=gt2020")]
+    [InlineData("patients with an observation after 2020", "Patient?_has:Observation:patient:date=gt2020")]
+    [InlineData("patients with an observation with code X after 2020", "Patient?_has:Observation:patient:code=X&_has:Observation:patient:date=gt2020")]
+    [InlineData("observations for patients after 2020", "Observation?patient:missing=false&date=gt2020")]
+    [InlineData("patients with an observation with value over 5 after 2020", "Patient?_has:Observation:patient:value-quantity=gt5&_has:Observation:patient:date=gt2020")]
+    [InlineData("patients with an observation today", "Patient?_has:Observation:patient:date=2026-12-15")]
+    [InlineData("observations for patients born after 1980 and before 1990", "Observation?patient.birthdate=gt1980&patient.birthdate=lt1990")]
+    [InlineData("observations for patients born after 1980, before 1990", "Observation?patient.birthdate=gt1980&date=lt1990")]
+    [InlineData("patients with an observation with value over 5 and under 10", "Patient?_has:Observation:patient:value-quantity=gt5&_has:Observation:patient:value-quantity=lt10")]
+    [InlineData("observations whose subject's name is Smith after 2020", "Observation?subject.name=Smith&date=gt2020")]
+    public void A_date_with_no_name_goes_to_the_noun_with_one_clear_date(string text, string query) => Assert.Equal(query, Query(text));
+
+    [Fact]
+    public void A_date_with_no_name_is_ambiguous_when_two_nouns_have_one() =>
+        Assert.Equal(
+            ["Observation?encounter.date=gt2020", "Observation?encounter:missing=false&date=gt2020"],
+            Readings("observations whose encounter is an encounter after 2020"));
+
+    // A date with no "and" before it, or a date after an age, can be the date of the outer noun too.
+    [Theory]
+    [InlineData("observations for patients born after 1980 after 2020", "Observation?patient.birthdate=gt1980&date=gt2020", "Observation?patient.birthdate=gt1980&patient.birthdate=gt2020")]
+    [InlineData("procedures for patients aged 18 and over and in 2023", "Procedure?patient.birthdate=le2008-12-15&date=2023", "Procedure?patient.birthdate=le2008-12-15&patient.birthdate=2023")]
+    public void A_date_after_a_date_of_an_inner_noun_can_be_ambiguous(string text, params string[] readings) =>
+        Assert.Equal(readings, Readings(text));
+
+    [Fact]
+    public void Nouns_with_several_dates_are_used_only_when_none_has_one_clear_date() =>
+        Assert.Equal(
+            [
+                "Condition?patient.name=Smith&abatement-date=gt2020",
+                "Condition?patient.name=Smith&onset-date=gt2020",
+                "Condition?patient.name=Smith&recorded-date=gt2020",
+            ],
+            Readings("conditions for patients named Smith after 2020"));
+
+    [Fact]
+    public void A_comparison_after_an_or_list_stays_unclear_on_its_noun() =>
+        FailedWith("observations for patients born after 2000 or before 1950 and after 1940", "and-or-unclear");
+
+    // "without an encounter" after patients is about the patients, which FHIR cannot say.
+    [Fact]
+    public void Absence_does_not_go_silently_to_an_outer_noun()
+    {
+        const string text = "observations for patients without an encounter";
+        var message = FailedWith(text, "cannot-search-for-absence");
+        Assert.Equal("Observation?patient:missing=false&encounter:missing=true", Query(Replace(text, message)));
+    }
+
+    // Notes and warnings about the noun they belong to.
+    [Fact]
+    public void Not_on_a_linked_noun_names_its_type()
+    {
+        var message = Assert.Single(Success("patients with an observation with status not final").Messages, m => m.Code != "other-links");
+        Assert.Equal("not-includes-missing", message.Code);
+        Assert.Contains("observations with no status", message.Text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void With_any_on_another_noun_does_not_take_away_the_note_of_not() =>
+        Assert.Contains(
+            Success("patients with (an observation with status not final) and (an observation with any status)").Messages,
+            m => m.Code == "not-includes-missing");
+
+    [Fact]
+    public void Two_records_can_have_a_value_and_no_value() =>
+        Assert.DoesNotContain(
+            Success("patients with (an observation without a code) and (an observation with code X)").Messages,
+            m => m.Code == "missing-with-value");
+
+    // R5: each criterion keeps its noun, and each noun its parent.
+    [Fact]
+    public void Criteria_keep_the_noun_they_came_from()
+    {
+        var draft = Parse("patients with (an observation with code X and status final and an observation with code Y), named Smith");
+        var nouns = draft.CriteriaInOrder().Select(c => c.Noun).ToList();
+        Assert.Equal([1, 1, 2, 0], nouns.Select(n => n.Id));
+        Assert.Same(nouns[0], nouns[1]);
+        Assert.Same(nouns[3], nouns[0].Parent);
+        Assert.Same(nouns[3], nouns[2].Parent);
+        Assert.Null(nouns[3].Parent);
+        Assert.Equal("patient", nouns[0].Link!.Code);
+    }
+
+    [Theory]
+    [InlineData("patients with an observation with codee X", "codee")]
+    [InlineData("observations for patients named Smith with statuss final", "statuss")]
+    public void A_misspelt_parameter_names_the_open_nouns(string text, string at)
+    {
+        var message = FailedWith(text, "unknown-parameter");
+        Assert.Equal(at, At(text, message));
+        Assert.Contains("Patient", message.Text, StringComparison.Ordinal);
+        Assert.Contains("Observation", message.Text, StringComparison.Ordinal);
+        Assert.Contains(at[..^1], message.Suggestions);
+    }
+}

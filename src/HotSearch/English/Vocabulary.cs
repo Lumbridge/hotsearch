@@ -25,12 +25,13 @@ internal sealed class Vocabulary
         "after", "before", "since", "from", "to", "up", "until", "on", "in", "about", "around", "approximately",
         "starting", "ending", "between", "over", "under", "below", "above", "at", "more", "greater", "less", "last", "this", "past", "next",
         "older", "younger", "today", "yesterday", "tomorrow", ">", ">=", "<", "<=",
+        "via", "referred",
 
         // Scopes and common parameters (Task 11).
         "updated", "tagged", "conforming", "mentioning", "using", "within", "near", "raw",
 
         // Includes and result options.
-        "including", "include", "then", "via", "sorted", "sort", "ordered", "order", "by", "newest", "oldest", "latest",
+        "including", "include", "then", "sorted", "sort", "ordered", "order", "by", "newest", "oldest", "latest",
         "earliest", "most", "least", "recently", "first", "page", "pages", "only", "returning", "return", "showing",
         "summary", "summaries", "narrative", "as", "indented", "pretty", "how", "count", "number", "no", "exact",
         "accurate", "estimated", "contained", "repeatedly",

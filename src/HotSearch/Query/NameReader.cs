@@ -59,6 +59,11 @@ internal static class NameReader
                 return Bad("A chain is reference[:Type].parameter, with nothing empty.");
             }
 
+            if (Differs(types, code, steps, definitions) is { } unclear)
+            {
+                return (null, unclear);
+            }
+
             if (SearchPaths.Find(types, code, definitions) is not { } parameter)
             {
                 return UnknownParameter(code, types, definitions);
@@ -101,19 +106,16 @@ internal static class NameReader
             return Bad("The parameter name is not complete.");
         }
 
-        // On several types, the parameter as all of them read it (R111). When they read it differently, its value
-        // cannot be read for all of them, so it is passed on as it is.
-        var definition = SearchPaths.Find(types, last, definitions);
-        if (steps.Count == 0 && types.Count > 1 && SearchPaths.Shared(types, last, definitions) is var shared)
+        // On several types, the parameter as all of them read it (R111); after a chain with no type, as those of its
+        // types read it that have it (R132).
+        if (Differs(types, last, steps, definitions) is { } different)
         {
-            if (shared.Difference is { } difference)
-            {
-                return (null, new NameProblem(
-                    Severity.Warning, MessageCodes.NotSharedByTypes, $"{difference} The parameter is passed on as it is.", []));
-            }
-
-            definition = shared.Parameter ?? definition;
+            return (null, different);
         }
+
+        var definition = IsOfSeveral(types, steps)
+            ? SearchPaths.Shared(types, last, definitions, every: steps.Count == 0).Parameter ?? SearchPaths.Find(types, last, definitions)
+            : SearchPaths.Find(types, last, definitions);
 
         if (definition is null)
         {
@@ -149,6 +151,32 @@ internal static class NameReader
         }
 
         return (new ReadName([.. steps], last, modifier, typeModifier, definition), null);
+    }
+
+    // True when a name at this point of the path can be on several types: those of the search, or those that a chain with
+    // no type leads to.
+    private static bool IsOfSeveral(IReadOnlyList<string> types, List<PathStep> steps) =>
+        types.Count > 1 && (steps.Count == 0 || steps[^1] is ChainStep { TargetType: null });
+
+    // The warning when the types read a parameter differently: a value cannot be read for all of them, so the parameter
+    // is passed on as it is. Null when they agree, and when a type lacks it, which is another problem or none.
+    private static NameProblem? Differs(
+        IReadOnlyList<string> types, string code, List<PathStep> steps, FhirDefinitions definitions)
+    {
+        if (!IsOfSeveral(types, steps)
+            || SearchPaths.Shared(types, code, definitions, every: steps.Count == 0).Difference is not { } difference)
+        {
+            return null;
+        }
+
+        const string PassedOn = "The parameter is passed on as it is.";
+        return steps.Count == 0
+            ? new NameProblem(Severity.Warning, MessageCodes.NotSharedByTypes, $"{difference} {PassedOn}", [])
+            : new NameProblem(
+                Severity.Warning,
+                MessageCodes.ChainTargetUnclear,
+                $"{((ChainStep)steps[^1]).Code} can refer to several types. {difference} {PassedOn}",
+                SearchPaths.Naming(((ChainStep)steps[^1]).Code, types, code, definitions));
     }
 
     private static bool TrySplit(string segment, out string code, out string? suffix)

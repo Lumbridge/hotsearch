@@ -82,11 +82,7 @@ internal sealed partial class EnglishParser
             return parameter;
         }
 
-        if (NotSharedReason(draft, code) is { } reason)
-        {
-            NotShared(reason, from, to);
-        }
-        else
+        if (!CannotRead(draft.Noun, code, from, to))
         {
             var other = SearchPaths.OtherVersionWith(code, _vocabulary.Definitions.Version);
             Fail(to, Specific, Error(
