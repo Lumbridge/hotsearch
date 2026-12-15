@@ -1,0 +1,273 @@
+using HotSearch.Definitions;
+using HotSearch.Query;
+
+namespace HotSearch.English;
+
+// Where a search runs (R85, R88): one type, several types ("observations and conditions"), every type ("everything"),
+// and a compartment ("procedures in the record of patient 23"). Adjectives before a noun are in
+// EnglishParser.Adjectives.cs.
+internal sealed partial class EnglishParser
+{
+    private static readonly PhraseTable<string> EverythingWords =
+        new([("everything", "everything"), ("all resources", "all resources"), ("all resource types", "all resource types")]);
+
+    private static readonly PhraseTable<string> TypeJoiners =
+        new([("and", "and"), ("or", "or"), (",", ","), (", and", ", and"), (", or", ", or")]);
+
+    private static readonly PhraseTable<string> RecordWords =
+        new([("in the record of", "in the record of"), ("in the compartment of", "in the compartment of")]);
+
+    /// <summary>A resource type in the subject, with the adjectives before it.</summary>
+    /// <param name="Type">The resource type.</param>
+    /// <param name="From">The first token of the adjectives, or of the noun when there are none.</param>
+    /// <param name="NounStart">The first token of the noun.</param>
+    /// <param name="Next">The token after the noun.</param>
+    private readonly record struct SubjectNoun(string Type, int From, int NounStart, int Next);
+
+    // The subjects that start at the position: every type, or one or more types joined by "and", "or" or commas, each
+    // with any adjectives.
+    private List<(Draft Draft, int Next)> SubjectsAt(int start)
+    {
+        var subjects = new List<(Draft Draft, int Next)>();
+        foreach (var (_, next) in EverythingWords.Match(_tokens, start))
+        {
+            var all = Draft.ForType(_vocabulary.Definitions.ResourceTypes[0]) with
+            {
+                Scope = new AllTypesScope([]),
+                Types = _vocabulary.Definitions.ResourceTypes,
+                AllTypes = true,
+            };
+            subjects.Add((all, next));
+        }
+
+        // Each run of nouns, one noun longer each time.
+        var runs = new List<List<SubjectNoun>>();
+        foreach (var noun in Nouns(start))
+        {
+            runs.Add([noun]);
+        }
+
+        for (var i = 0; i < runs.Count; i++)
+        {
+            var run = runs[i];
+            foreach (var (_, after) in TypeJoiners.Match(_tokens, run[^1].Next))
+            {
+                foreach (var noun in Nouns(after))
+                {
+                    runs.Add([.. run, noun]);
+                }
+            }
+
+            Step();
+        }
+
+        foreach (var run in runs)
+        {
+            if (run.Count == 1)
+            {
+                var noun = run[0];
+                foreach (var adjectives in Adjectives(noun.Type, noun.From, noun.NounStart, noun.Next))
+                {
+                    subjects.Add((AddAdjectives(Draft.ForType(noun.Type), adjectives, Draft.SubjectNoun), noun.Next));
+                }
+
+                continue;
+            }
+
+            if (run.Any(n => n.From < n.NounStart))
+            {
+                AdjectiveOnSeveralTypes(run);
+                continue;
+            }
+
+            var types = run.Select(n => n.Type).Distinct(StringComparer.Ordinal).ToList();
+            var draft = types.Count == 1
+                ? Draft.ForType(types[0])
+                : Draft.ForType(types[0]) with { Scope = new AllTypesScope([.. types]), Types = types };
+            subjects.Add((draft, run[^1].Next));
+        }
+
+        return subjects;
+    }
+
+    // "female patients and practitioners": female can belong to the patients only or to both, and FHIR can say only
+    // the second. The suggestion says it after the nouns, when the adjectives come before the first noun only.
+    private void AdjectiveOnSeveralTypes(List<SubjectNoun> run)
+    {
+        // Only adjectives that can be read: other words before a noun are not adjectives, and fail in other ways.
+        if (run.Any(n => n.From < n.NounStart && Adjectives(n.Type, n.From, n.NounStart, n.Next, quiet: true).Count == 0))
+        {
+            return;
+        }
+
+        var first = run[0];
+        var end = run[^1].Next;
+        IReadOnlyList<string> suggestions = [];
+        if (run.Skip(1).All(n => n.From == n.NounStart))
+        {
+            var readings = Adjectives(first.Type, first.From, first.NounStart, first.Next, quiet: true);
+            suggestions =
+            [
+                .. readings.Select(r => Original(first.NounStart, end) + " " + string.Join(" and ", r.Select(c => FullForm(c.Criterion)))).Distinct(),
+            ];
+        }
+
+        Fail(end, Specific, Error(
+            MessageCodes.AdjectiveOnSeveralTypes,
+            "A word before one of several types can describe that type alone or all of them, and FHIR can say only the second. "
+                + (suggestions.Count > 0 ? $"If it is meant for all of them, write \"{suggestions[0]}\"." : "Search each type on its own."),
+            first.From,
+            end,
+            suggestions));
+    }
+
+    // The condition of an adjective as words after a noun: "with gender female", or "with status final or amended".
+    private static string FullForm(ParameterCriterion criterion)
+    {
+        var codes = criterion.Values.Select(v => v is TokenValue { Code: { } code } ? code : string.Empty);
+        return $"with {criterion.Code.Replace('-', ' ')} {string.Join(" or ", codes)}";
+    }
+
+    // "procedures in the record of patient 23": the compartment.
+    private IEnumerable<(Draft Draft, int Next)> ScopeClause(Draft draft, int position, bool afterConnector)
+    {
+        foreach (var (_, nounStart) in RecordWords.Match(_tokens, position))
+        {
+            if (nounStart == _tokens.Count)
+            {
+                Fail(nounStart, Specific, Error(MessageCodes.Incomplete, "Say whose record, such as \"in the record of patient 23\".", position, nounStart));
+                continue;
+            }
+
+            var nouns = _vocabulary.Resources.Match(_tokens, nounStart).ToList();
+            if (nouns.Count == 0)
+            {
+                Fail(nounStart, Specific, Error(
+                    MessageCodes.NotACompartment,
+                    $"\"{_tokens[nounStart].Text}\" is not a compartment. The compartments are {string.Join(", ", Compartments())}.",
+                    nounStart,
+                    nounStart + 1,
+                    Suggestions.For(_tokens[nounStart].Text, [.. Compartments().Select(c => _vocabulary.Resources.Plural(c))])));
+                continue;
+            }
+
+            foreach (var (compartment, idStart) in nouns)
+            {
+                if (Compartment(draft, compartment, position, nounStart, idStart) is { } result)
+                {
+                    yield return result;
+                }
+            }
+        }
+    }
+
+    private (Draft Draft, int Next)? Compartment(Draft draft, string compartment, int clauseStart, int nounStart, int idStart)
+    {
+        if (!SearchPaths.IsCompartment(compartment, _vocabulary.Definitions))
+        {
+            Fail(idStart, Specific, Error(
+                MessageCodes.NotACompartment,
+                $"{compartment} is not a compartment in {SearchPaths.VersionName(_vocabulary.Definitions.Version)}. The compartments are {string.Join(", ", Compartments())}.",
+                nounStart,
+                idStart));
+            return null;
+        }
+
+        // "in the record of patients named Smith": no id. The link says that.
+        if (idStart == _tokens.Count || (!_tokens[idStart].Quoted && (_tokens[idStart].IsPunctuation
+            || Vocabulary.IsReserved(_tokens[idStart].Text) || Vocabulary.IsClauseStart(_tokens[idStart].Text))))
+        {
+            var plural = _vocabulary.Resources.Plural(compartment);
+            Fail(idStart, Specific, Error(
+                MessageCodes.MissingValue,
+                $"Give the id of the {compartment} whose record to search, such as \"in the record of {compartment.ToLowerInvariant()} 23\". To find the resources of {plural} by other details, write \"for {plural} ...\".",
+                clauseStart,
+                idStart,
+                idStart == _tokens.Count ? [] : [$"for {plural}"]));
+            return null;
+        }
+
+        if (IdToken(idStart) is not { } token || ReadId(compartment, token, idStart) is not { } reference)
+        {
+            return null;
+        }
+
+        var next = idStart + 1;
+        Draft result;
+        switch (draft.Scope)
+        {
+            case CompartmentScope:
+                Fail(next, Specific, Error(
+                    MessageCodes.ScopeConflict,
+                    "A search can be in one compartment only. Search each record on its own.",
+                    clauseStart,
+                    next));
+                return null;
+            case AllTypesScope when draft.AllTypes:
+                // "everything in the record of patient 23": every type of the compartment.
+                result = draft with
+                {
+                    Scope = new CompartmentScope(compartment, reference.Id, null),
+                    Types = [.. _vocabulary.Definitions.ResourceTypes.Where(t => _vocabulary.Definitions.IsInCompartment(compartment, t))],
+                };
+                break;
+            case AllTypesScope all:
+                Fail(next, Specific, Error(
+                    MessageCodes.TypeWithScope,
+                    $"A search in a compartment is of one type or of every type, so {string.Join(", ", all.Types)} cannot be searched together in the record of a {compartment}. Search each type on its own.",
+                    clauseStart,
+                    next));
+                return null;
+            case TypeScope type when !_vocabulary.Definitions.IsInCompartment(compartment, type.ResourceType):
+                Fail(next, Specific, Error(
+                    MessageCodes.NotInCompartment,
+                    $"The {compartment} compartment cannot contain {type.ResourceType}, so {_vocabulary.Resources.Plural(type.ResourceType)} cannot be searched in the record of a {compartment}.",
+                    clauseStart,
+                    next));
+                return null;
+            case TypeScope type:
+                result = draft with { Scope = new CompartmentScope(compartment, reference.Id, type.ResourceType) };
+                break;
+            default:
+                return null;
+        }
+
+        if (IsWordAsId(reference))
+        {
+            var plural = _vocabulary.Resources.Plural(compartment);
+            result = result.Add(Message(
+                Severity.Warning,
+                MessageCodes.WordUsedAsId,
+                $"\"{token.Text}\" is used as the id of a {compartment}. To find the resources of {plural} by name, write \"for {plural} named {token.Text}\".",
+                clauseStart,
+                next,
+                [$"for {plural} named {Original(idStart, next)}"]));
+        }
+
+        // An id has no spaces, so a word after it is never part of it.
+        return (result with { OpenValue = -1 }, next);
+    }
+
+    // The compartments of the version, such as Patient.
+    private List<string> Compartments() =>
+        [.. _vocabulary.Definitions.ResourceTypes.Where(t => SearchPaths.IsCompartment(t, _vocabulary.Definitions))];
+
+    /// <summary>The types of the draft for a message: "a search of all types", or the types joined with "and".</summary>
+    private static string Subject(Draft draft) =>
+        draft.AllTypes ? "A search of all types"
+        : draft.Types.Count > 1 ? $"A search of {string.Join(" and ", draft.Types)}"
+        : string.Join(" and ", draft.Types);
+
+    // A type of the draft that lacks a parameter that another has, for not-shared-by-types (R88); or null.
+    private string? Lacking(Draft draft, string code) =>
+        draft.Types.Any(t => _vocabulary.Definitions.Find(t, code) is not null)
+            ? draft.Types.FirstOrDefault(t => _vocabulary.Definitions.Find(t, code) is null)
+            : null;
+
+    private void NotShared(Draft draft, string code, string lacking, int from, int to) =>
+        Fail(to, Specific, Error(
+            MessageCodes.NotSharedByTypes,
+            $"{code} is not a parameter of {lacking}. A search of several types can use only the parameters that every type has.",
+            from,
+            to));
+}

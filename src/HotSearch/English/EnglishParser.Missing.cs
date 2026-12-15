@@ -124,5 +124,5 @@ internal sealed partial class EnglishParser
         }
     }
 
-    private string Plural(Draft draft) => draft.Types.Count > 0 ? _vocabulary.Resources.Plural(draft.Types[0]) : "resources";
+    private string Plural(Draft draft) => draft.Types.Count == 1 ? _vocabulary.Resources.Plural(draft.Types[0]) : "resources";
 }

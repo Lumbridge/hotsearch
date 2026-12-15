@@ -345,6 +345,13 @@ internal sealed partial class EnglishParser
     /// </summary>
     private ValueParse? Negate(ValueParse value, ParameterDefinition parameter, int notAt)
     {
+        // R87: never ne on _lastUpdated (EnglishParser.Common.cs).
+        if (parameter.Code == "_lastUpdated")
+        {
+            NotUpdated(value, notAt, string.Empty);
+            return null;
+        }
+
         if (parameter.Type is ParameterType.String or ParameterType.Uri or ParameterType.Reference)
         {
             NotCannotBeSaid(parameter, notAt, value.From);

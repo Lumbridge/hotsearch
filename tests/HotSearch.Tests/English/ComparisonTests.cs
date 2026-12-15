@@ -529,8 +529,8 @@ public class ComparisonTests
         Assert.Contains("no date", FailedWith(text, "unknown-parameter").Text, StringComparison.Ordinal);
 
     [Theory]
-    [InlineData("patients in list 42")]
-    [InlineData("organizations in list 42")]
+    [InlineData("patients in hospital")]
+    [InlineData("organizations in england")]
     [InlineData("patients on leave")]
     public void In_and_on_with_no_date_give_only_a_general_failure(string text) =>
         Assert.Equal("unknown-word", FailedWith(text, "unknown-word").Code);
@@ -583,7 +583,7 @@ public class ComparisonTests
 
     [Fact]
     public void A_repeat_of_value_does_not_cross_another_clause() =>
-        Assert.Equal("unknown-word", Assert.Single(Translate("observations with value over 5 and in list 42 and under 10").Messages).Code);
+        Assert.Equal("unknown-parameter", Assert.Single(Translate("observations with value over 5 and in list 42 and under 10").Messages).Code);
 
     // R35: one unit covers a repeat, both ways, with a note.
     [Theory]

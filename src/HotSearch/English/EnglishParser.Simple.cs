@@ -119,8 +119,14 @@ internal sealed partial class EnglishParser
     {
         if (FindParameter(draft, "name") is not { } parameter)
         {
+            if (Lacking(draft, "name") is { } lacking)
+            {
+                NotShared(draft, "name", lacking, position, position + 1);
+                yield break;
+            }
+
             Fail(position, Specific, Error(
-                MessageCodes.UnknownParameter, $"{string.Join(" and ", draft.Types)} has no name parameter.", position, position + 1));
+                MessageCodes.UnknownParameter, $"{Subject(draft)} has no name parameter.", position, position + 1));
             yield break;
         }
 
@@ -270,10 +276,26 @@ internal sealed partial class EnglishParser
             return;
         }
 
+        // A parameter of some types of the search but not all (R88).
+        if (draft.Types.Count > 1)
+        {
+            foreach (var type in draft.Types)
+            {
+                foreach (var (name, next) in _vocabulary.Parameters.Match(type, _tokens, position))
+                {
+                    if (Lacking(draft, name.Code) is { } lacking)
+                    {
+                        NotShared(draft, name.Code, lacking, position, next);
+                        return;
+                    }
+                }
+            }
+        }
+
         var phrases = draft.Types.Count == 0 ? [] : _vocabulary.Parameters.Phrases(draft.Types[0]);
         Fail(position, Specific, Error(
             MessageCodes.UnknownParameter,
-            $"\"{token.Text}\" is not a parameter of {string.Join(" and ", draft.Types)}.",
+            draft.AllTypes ? $"\"{token.Text}\" is not a parameter that every type has." : $"\"{token.Text}\" is not a parameter of {Subject(draft)}.",
             position,
             position + 1,
             Query.Suggestions.For(token.Text, phrases)));

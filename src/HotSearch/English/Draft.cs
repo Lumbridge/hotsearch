@@ -136,6 +136,12 @@ internal sealed record Draft(
     /// </summary>
     public Chain<NotNote>? NotNotes { get; init; }
 
+    /// <summary>
+    /// True for a search of all types, such as <c>everything</c>, whose <see cref="Types"/> are every type of the version,
+    /// or every type of its compartment.
+    /// </summary>
+    public bool AllTypes { get; init; }
+
     /// <summary>A draft for a search on one type.</summary>
     public static Draft ForType(string type) =>
         new(new TypeScope(type), [type], SubjectNoun, SubjectNoun + 1, null, null, new ResultOptions(), null, -1);

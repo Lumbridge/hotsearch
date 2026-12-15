@@ -67,7 +67,7 @@ internal sealed partial class EnglishParser
 
         // The clause families. A later task adds its parser here. Comparisons come first, so that at a tie their
         // message about a comparison word wins over "not a parameter".
-        _clauses = [ComparisonClause, SimpleClause, MissingClause, LinkClause];
+        _clauses = [ComparisonClause, SimpleClause, MissingClause, LinkClause, ScopeClause, CommonClause, PassThroughClause];
     }
 
     /// <summary>Reads one clause at a position, with every reading.</summary>
@@ -229,9 +229,10 @@ internal sealed partial class EnglishParser
         var subjects = new List<(Draft, int)>();
         foreach (var start in starts)
         {
-            var types = _vocabulary.Resources.Match(_tokens, start).ToList();
-            subjects.AddRange(types.Select(t => (Draft.ForType(t.Type), t.Next)));
-            if (types.Count == 0 && !(start == 0 && verbAtStart))
+            // One type or several, with any adjectives, or every type (EnglishParser.Scopes.cs).
+            var found = SubjectsAt(start);
+            subjects.AddRange(found);
+            if (found.Count == 0 && !(start == 0 && verbAtStart))
             {
                 UnknownSubject(start);
             }

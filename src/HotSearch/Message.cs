@@ -267,4 +267,38 @@ public static class MessageCodes
 
     /// <summary>Error: a <c>_filter</c> operator that the type of the parameter does not allow, such as <c>co</c> on a token.</summary>
     public const string BadFilterOperator = "bad-filter-operator";
+
+    /// <summary>
+    /// Note: a parameter that is passed to the server as it is, unchecked: a parameter of a named query, or one given
+    /// with <c>raw</c>.
+    /// </summary>
+    public const string PassedThrough = "passed-through";
+
+    /// <summary>
+    /// Error: a <c>raw</c> parameter that is not one <c>name=value</c>: it has no <c>=</c>, no name, or a <c>&amp;</c>.
+    /// For a <c>&amp;</c>, the suggestion gives one <c>raw</c> for each parameter.
+    /// </summary>
+    public const string BadRaw = "bad-raw";
+
+    /// <summary>
+    /// Error: a word before a noun that is not read as a code: an everyday word that is also a code, such as
+    /// <c>other patients</c>, or <c>not</c>, as in <c>not final observations</c>. The suggestion gives the full form,
+    /// such as <c>patients with gender other</c>.
+    /// </summary>
+    public const string NotAnAdjective = "not-an-adjective";
+
+    /// <summary>
+    /// Error: a code before one of several types, as in <c>female patients and practitioners</c>, which can mean two
+    /// things where FHIR can say one. The suggestion puts the condition after the nouns.
+    /// </summary>
+    public const string AdjectiveOnSeveralTypes = "adjective-on-several-types";
+
+    /// <summary>Error: a search in two compartments, or in a compartment twice.</summary>
+    public const string ScopeConflict = "scope-conflict";
+
+    /// <summary>
+    /// Note: about the distance of <c>near</c>: none was given, so the server decides it; or a unit was written as its
+    /// UCUM code, such as miles as <c>[mi_i]</c>.
+    /// </summary>
+    public const string NearDistance = "near-distance";
 }

@@ -27,7 +27,7 @@ internal sealed partial class EnglishParser
             {
                 Fail(nounStart, Specific, Error(
                     MessageCodes.UnknownParameter,
-                    $"{string.Join(" and ", draft.Types)} has no {type} parameter.",
+                    $"{Subject(draft)} has no {type} parameter.",
                     nounStart,
                     idStart));
                 continue;

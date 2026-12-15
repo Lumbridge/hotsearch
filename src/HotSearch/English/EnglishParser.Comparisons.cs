@@ -179,9 +179,15 @@ internal sealed partial class EnglishParser
             return parameter;
         }
 
+        if (Lacking(draft, "birthdate") is { } lacking)
+        {
+            NotShared(draft, "birthdate", lacking, position, position + 1);
+            return null;
+        }
+
         Fail(position, Specific, Error(
             MessageCodes.UnknownParameter,
-            $"{string.Join(" and ", draft.Types)} has no birth date, so \"{_tokens[position].Text}\" cannot be read.",
+            $"{Subject(draft)} has no birth date, so \"{_tokens[position].Text}\" cannot be read.",
             position,
             position + 1));
         return null;
@@ -269,7 +275,7 @@ internal sealed partial class EnglishParser
             {
                 Fail(position, onDateOnly ? General : Specific, Error(
                     MessageCodes.UnknownParameter,
-                    $"{string.Join(" and ", draft.Types)} has no date parameter. Name the parameter to compare.",
+                    $"{Subject(draft)} has no date parameter. Name the parameter to compare.",
                     position,
                     position + 1));
             }

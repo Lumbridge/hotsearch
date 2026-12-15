@@ -25,9 +25,24 @@ internal sealed class Vocabulary
         "after", "before", "since", "from", "to", "up", "until", "on", "in", "about", "around", "approximately",
         "starting", "ending", "between", "over", "under", "below", "above", "at", "more", "greater", "less", "last", "this", "past", "next",
         "older", "younger", "today", "yesterday", "tomorrow", ">", ">=", "<", "<=",
+
+        // Scopes and common parameters (Task 11).
+        "updated", "tagged", "conforming", "mentioning", "using", "within", "near", "raw",
     ];
 
     private static readonly FrozenSet<string> ClauseStarts = ClauseStartWords.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
+
+    // Fixed codes that are everyday words with another meaning before a noun (R84): "other patients" are not
+    // gender=other, and "home patients" are not address-use=home. Before a noun they are an error that suggests the
+    // full form, such as "patients with gender other". A code with no letter, such as 0 or 4.0.1, or of one character,
+    // is never an adjective either.
+    private static readonly string[] NotAdjectiveWords =
+    [
+        "all", "any", "new", "other", "unknown", "current", "old", "home", "work", "temp", "billing", "example", "special",
+        "status", "type", "system", "instance", "exclude",
+    ];
+
+    private static readonly FrozenSet<string> NotAdjectives = NotAdjectiveWords.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
 
     // Common units of letters only, which an unquoted word after a number may be (R49). A unit with any other
     // character, such as mg/dL or %, a quoted unit, a joined unit such as 5mg, and a unit after a code system name need
@@ -104,6 +119,13 @@ internal sealed class Vocabulary
 
     /// <summary>True for a word that is never an unquoted value, in any case.</summary>
     public static bool IsReserved(string word) => Reserved.Contains(word);
+
+    /// <summary>
+    /// True for a fixed code or a boolean parameter name that is not read as an adjective before a noun (R84): an
+    /// everyday word with another meaning, such as other, a code with no letter, or a code of one character.
+    /// </summary>
+    public static bool IsNotAdjective(string code) =>
+        NotAdjectives.Contains(code) || code.Length == 1 || !code.Any(char.IsLetter);
 
     /// <summary>True for a word that starts a clause or a comparison, in any case, so it is not a unit.</summary>
     public static bool IsClauseStart(string word) => ClauseStarts.Contains(word);
