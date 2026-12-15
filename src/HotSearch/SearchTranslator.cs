@@ -1,0 +1,157 @@
+using HotSearch.Definitions;
+using HotSearch.English;
+using HotSearch.Query;
+
+namespace HotSearch;
+
+/// <summary>
+/// Translates plain English into FHIR searches for one FHIR version. An instance can be used from several threads at
+/// once.
+/// </summary>
+public sealed class SearchTranslator
+{
+    /// <summary>The most readings that a translation gives.</summary>
+    public const int MaxReadings = 32;
+
+    private readonly FhirDefinitions _definitions;
+    private readonly Vocabulary _vocabulary;
+
+    /// <summary>Makes a translator.</summary>
+    /// <param name="version">The FHIR version of the searches.</param>
+    /// <param name="options">The options, or null for the defaults.</param>
+    /// <exception cref="ArgumentOutOfRangeException">The version is not a known value.</exception>
+    /// <exception cref="ArgumentException">
+    /// An option is null, a code system has a blank name or URL, or an extra parameter is not valid.
+    /// </exception>
+    public SearchTranslator(FhirVersion version, TranslatorOptions? options = null)
+    {
+        options ??= new TranslatorOptions();
+        if (options.Clock is null || options.ExtraCodeSystems is null || options.ExtraParameters is null)
+        {
+            throw new ArgumentException("The clock, the extra code systems and the extra parameters cannot be null.", nameof(options));
+        }
+
+        var definitions = FhirDefinitions.For(version);
+        _definitions = options.ExtraParameters.Count > 0 ? definitions.WithParameters(options.ExtraParameters) : definitions;
+        _vocabulary = new Vocabulary(_definitions, options);
+    }
+
+    /// <summary>Translates English into a search.</summary>
+    /// <param name="text">The English, such as <c>patients named Smith</c>.</param>
+    /// <returns>The search, the readings when the text can mean more than one, and the messages.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="text"/> is null.</exception>
+    public Translation Translate(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        var (tokens, error) = Tokenizer.Tokenize(text);
+        if (error is not null)
+        {
+            return Failed(error);
+        }
+
+        if (tokens.Count == 0)
+        {
+            return Failed(new Message(Severity.Error, MessageCodes.EmptyRequest, "Say what to find, such as patients named Smith.", 0, 0, []));
+        }
+
+        var parser = new EnglishParser(_vocabulary, text, tokens);
+        try
+        {
+            var parses = parser.Parse().Select(d => (d.ToRequest(_definitions.Version), d.MessagesInOrder()));
+            return Choose(parses, _definitions, parser.Failure);
+        }
+        catch (TooComplexException)
+        {
+            return Failed(new Message(
+                Severity.Error,
+                MessageCodes.TooComplex,
+                "The text has too many possible readings to check. Make it shorter, or put values in quotes.",
+                0,
+                0,
+                []));
+        }
+    }
+
+    /// <summary>
+    /// Chooses the result from the complete parses: those that the validator rejects are dropped, and of equal requests
+    /// the one with the fewest warnings is kept. Stops at <see cref="MaxReadings"/>.
+    /// </summary>
+    /// <param name="parses">Each complete parse, with its messages from the parser.</param>
+    /// <param name="definitions">The definitions, for the validator.</param>
+    /// <param name="failure">The message when no parse is complete.</param>
+    internal static Translation Choose(
+        IEnumerable<(SearchRequest Request, IReadOnlyList<Message> Messages)> parses,
+        FhirDefinitions definitions,
+        Func<Message> failure)
+    {
+        var readings = new List<(SearchRequest Request, List<Message> Messages)>();
+        var index = new Dictionary<SearchRequest, int>();
+        IReadOnlyList<Message>? rejected = null;
+        var rejectedErrors = int.MaxValue;
+        foreach (var (request, parserMessages) in parses)
+        {
+            var problems = RequestValidator.Validate(request, definitions);
+            var errors = problems.Count(m => m.Severity == Severity.Error);
+            if (errors > 0)
+            {
+                if (errors < rejectedErrors)
+                {
+                    (rejected, rejectedErrors) = (problems, errors);
+                }
+
+                continue;
+            }
+
+            var messages = parserMessages.Concat(problems).Distinct(MessageComparer.Instance).ToList();
+            if (index.TryGetValue(request, out var i))
+            {
+                if (Warnings(messages) < Warnings(readings[i].Messages))
+                {
+                    readings[i] = (request, messages);
+                }
+
+                continue;
+            }
+
+            index[request] = readings.Count;
+            readings.Add((request, messages));
+            if (readings.Count == MaxReadings)
+            {
+                break;
+            }
+        }
+
+        if (readings.Count == 0)
+        {
+            return rejected is not null
+                ? new Translation(Outcome.Failed, null, null, [], rejected)
+                : Failed(failure());
+        }
+
+        var all = readings.Select(r => new Reading(string.Empty, r.Request, QueryWriter.Write(r.Request))).ToList();
+        if (all.Count == 1)
+        {
+            return new Translation(Outcome.Success, all[0].Request, all[0].Query, all.AsReadOnly(), readings[0].Messages.AsReadOnly());
+        }
+
+        var shared = readings[0].Messages.Where(m => readings.All(r => r.Messages.Contains(m, MessageComparer.Instance))).ToList();
+        return new Translation(Outcome.Ambiguous, null, null, all.AsReadOnly(), shared.AsReadOnly());
+
+        static int Warnings(List<Message> messages) => messages.Count(m => m.Severity == Severity.Warning);
+    }
+
+    private static Translation Failed(Message message) => new(Outcome.Failed, null, null, [], [message]);
+
+    // Messages are equal when their fields and suggestions are equal.
+    private sealed class MessageComparer : IEqualityComparer<Message>
+    {
+        public static readonly MessageComparer Instance = new();
+
+        public bool Equals(Message? x, Message? y) =>
+            ReferenceEquals(x, y)
+            || (x is not null && y is not null && x with { Suggestions = [] } == y with { Suggestions = [] }
+                && x.Suggestions.SequenceEqual(y.Suggestions, StringComparer.Ordinal));
+
+        public int GetHashCode(Message obj) => HashCode.Combine(obj.Severity, obj.Code, obj.Text, obj.Start, obj.Length);
+    }
+}

@@ -1,0 +1,280 @@
+namespace HotSearch.English;
+
+/// <summary>The parser did more steps than <see cref="EnglishParser.StepLimit"/>.</summary>
+internal sealed class TooComplexException : Exception
+{
+    public TooComplexException()
+        : base("The text has too many possible readings.")
+    {
+    }
+
+    public TooComplexException(string message)
+        : base(message)
+    {
+    }
+
+    public TooComplexException(string message, Exception innerException)
+        : base(message, innerException)
+    {
+    }
+}
+
+/// <summary>
+/// Reads English into drafts of a request: a subject, then clauses in any order. Every parser returns all its results,
+/// not the first, as <c>(value, next position)</c>; <see cref="Parse"/> gives each draft that reads the whole text.
+/// One instance reads one text, on one thread.
+/// </summary>
+/// <remarks>
+/// A clause family is a method with the <see cref="ClauseParser"/> signature in its own partial file, listed in
+/// <see cref="_clauses"/>. A parser that cannot read the text calls <see cref="Fail"/>; the message from the
+/// furthest position is the one the caller sees.
+/// </remarks>
+internal sealed partial class EnglishParser
+{
+    /// <summary>The most steps for one text. Past it, <see cref="Parse"/> throws <see cref="TooComplexException"/>.</summary>
+    public const int StepLimit = 100_000;
+
+    // A message about a token that the parser expected to be something else.
+    private const int General = 0;
+
+    // A message that says what is wrong, such as a misspelt name.
+    private const int Specific = 1;
+
+    private readonly Vocabulary _vocabulary;
+    private readonly string _text;
+    private readonly IReadOnlyList<Token> _tokens;
+    private readonly ClauseParser[] _clauses;
+    private int _steps;
+    private (int Position, int Priority, Message Message)? _failure;
+
+    /// <param name="vocabulary">The words of the translator.</param>
+    /// <param name="text">The original text.</param>
+    /// <param name="tokens">The tokens of the text, at least one.</param>
+    public EnglishParser(Vocabulary vocabulary, string text, IReadOnlyList<Token> tokens)
+    {
+        _vocabulary = vocabulary;
+        _text = Tokenizer.Normalise(text);
+        _tokens = tokens;
+
+        // The clause families. A later task adds its parser here.
+        _clauses = [SimpleClause, LinkClause];
+    }
+
+    /// <summary>Reads one clause at a position, with every reading.</summary>
+    /// <param name="draft">The draft so far.</param>
+    /// <param name="position">The token index where the clause starts.</param>
+    /// <param name="afterConnector">True after <c>and</c> or a comma, where a clause can start with a parameter name.</param>
+    private delegate IEnumerable<(Draft Draft, int Next)> ClauseParser(Draft draft, int position, bool afterConnector);
+
+    /// <summary>
+    /// Each draft that reads the whole text, depth first. The work is limited by <see cref="StepLimit"/>; the stack does
+    /// not grow with the length of the text.
+    /// </summary>
+    /// <exception cref="TooComplexException">The parse took too many steps.</exception>
+    public IEnumerable<Draft> Parse()
+    {
+        var pending = new Stack<(Draft Draft, int Position, bool First)>();
+        var subjects = Subjects();
+        for (var i = subjects.Count - 1; i >= 0; i--)
+        {
+            pending.Push((subjects[i].Draft, subjects[i].Next, true));
+        }
+
+        var results = new List<(Draft Draft, int Next)>();
+        while (pending.Count > 0)
+        {
+            Step();
+            var (draft, position, first) = pending.Pop();
+            if (position == _tokens.Count)
+            {
+                yield return draft;
+                continue;
+            }
+
+            results.Clear();
+            Clauses(draft, position, false, results);
+            if (!first && Connector(position) is { } next)
+            {
+                if (next == _tokens.Count)
+                {
+                    Fail(next, Specific, Error(MessageCodes.Incomplete, "A clause should follow.", position, next));
+                }
+                else
+                {
+                    Clauses(draft with { OpenValue = -1 }, next, true, results);
+                }
+            }
+
+            for (var i = results.Count - 1; i >= 0; i--)
+            {
+                pending.Push((results[i].Draft, results[i].Next, false));
+            }
+        }
+    }
+
+    /// <summary>The message from the furthest position that the parse reached.</summary>
+    public Message Failure() =>
+        _failure?.Message ?? new Message(Severity.Error, MessageCodes.UnknownWord, "The text cannot be read.", 0, 0, []);
+
+    private void Clauses(Draft draft, int position, bool afterConnector, List<(Draft Draft, int Next)> results)
+    {
+        var token = _tokens[position];
+        Fail(position, General, Error(MessageCodes.UnknownWord, $"\"{token.Text}\" cannot be read here.", position, position + 1));
+        if (!afterConnector && draft.OpenValue == position - 1 && IsPlainWord(position))
+        {
+            Fail(position, Specific, Error(
+                MessageCodes.UnknownWord,
+                $"\"{token.Text}\" cannot be read here. If it is part of the value before it, put both in quotes.",
+                position - 1,
+                position + 1,
+                [Quote(position - 1, position + 1)]));
+        }
+
+        foreach (var parser in _clauses)
+        {
+            Step();
+            foreach (var result in parser(draft, position, afterConnector))
+            {
+                Step();
+                if (result.Next <= position)
+                {
+                    throw new InvalidOperationException("A clause parser must read at least one token.");
+                }
+
+                results.Add(result);
+            }
+        }
+    }
+
+    // "and", a comma, or a comma and "and": the position after it, or null.
+    private int? Connector(int position)
+    {
+        if (_tokens[position].Is("and"))
+        {
+            return position + 1;
+        }
+
+        if (!_tokens[position].Is(","))
+        {
+            return null;
+        }
+
+        return position + 1 < _tokens.Count && _tokens[position + 1].Is("and") ? position + 2 : position + 1;
+    }
+
+    // The subject: an optional leading verb, then a resource type.
+    private List<(Draft Draft, int Next)> Subjects()
+    {
+        var starts = new List<int> { 0 };
+        foreach (var (_, afterVerb) in Vocabulary.Verbs.Match(_tokens, 0))
+        {
+            var next = afterVerb;
+            while (Vocabulary.VerbFillers.Match(_tokens, next).Any())
+            {
+                next++;
+            }
+
+            starts.Add(next);
+        }
+
+        var verbAtStart = starts.Count > 1;
+        var subjects = new List<(Draft, int)>();
+        foreach (var start in starts)
+        {
+            var types = _vocabulary.Resources.Match(_tokens, start).ToList();
+            subjects.AddRange(types.Select(t => (Draft.ForType(t.Type), t.Next)));
+            if (types.Count == 0 && !(start == 0 && verbAtStart))
+            {
+                UnknownSubject(start);
+            }
+        }
+
+        return subjects;
+    }
+
+    private void UnknownSubject(int position)
+    {
+        if (position == _tokens.Count)
+        {
+            Fail(position, Specific, Error(MessageCodes.Incomplete, "Say what to find, such as patients.", position - 1, position));
+            return;
+        }
+
+        var token = _tokens[position];
+        if (_vocabulary.Resources.Match(_tokens, position + 1).Any())
+        {
+            Fail(position, Specific, Error(
+                MessageCodes.UnknownWord,
+                $"\"{token.Text}\" cannot be read. Words that describe a resource are not turned into codes: give a parameter and a code, such as \"with code SNOMED 123\".",
+                position,
+                position + 1));
+            return;
+        }
+
+        // A misspelt name can have several words, such as "diagnostc reports".
+        var (end, suggestions) = (position + 1, (IReadOnlyList<string>)[]);
+        for (var to = position + 1; to <= Math.Min(position + 3, _tokens.Count) && IsPlainWord(to - 1); to++)
+        {
+            var found = _vocabulary.Resources.Suggest(Original(position, to));
+            if (found.Count > 0)
+            {
+                (end, suggestions) = (to, found);
+                break;
+            }
+        }
+
+        Fail(position, Specific, Error(
+            MessageCodes.UnknownResource,
+            $"\"{Original(position, end)}\" is not a resource type. Start with what to find, such as patients or observations.",
+            position,
+            end,
+            suggestions));
+    }
+
+    /// <summary>Counts one step of work.</summary>
+    /// <exception cref="TooComplexException">The count passed <see cref="StepLimit"/>.</exception>
+    private void Step()
+    {
+        if (++_steps > StepLimit)
+        {
+            throw new TooComplexException();
+        }
+    }
+
+    /// <summary>
+    /// Keeps the message if its position is the furthest so far, or if it is at the furthest position with a higher
+    /// priority.
+    /// </summary>
+    private void Fail(int position, int priority, Message message)
+    {
+        if (_failure is not { } current || position > current.Position
+            || (position == current.Position && priority > current.Priority))
+        {
+            _failure = (position, priority, message);
+        }
+    }
+
+    /// <summary>An error about the tokens from <paramref name="from"/> up to, not including, <paramref name="to"/>.</summary>
+    private Message Error(string code, string text, int from, int to, IReadOnlyList<string>? suggestions = null) =>
+        Message(Severity.Error, code, text, from, to, suggestions);
+
+    private Message Message(Severity severity, string code, string text, int from, int to, IReadOnlyList<string>? suggestions = null)
+    {
+        var start = _tokens[from].Start;
+        return new Message(severity, code, text, start, _tokens[to - 1].End - start, suggestions ?? []);
+    }
+
+    /// <summary>The text of the tokens, as written, between quotes.</summary>
+    private string Quote(int from, int to) =>
+        "\"" + Original(from, to).Replace("\"", "\\\"", StringComparison.Ordinal) + "\"";
+
+    /// <summary>The text from the start of one token to the end of another, with plain characters.</summary>
+    private string Original(int from, int to) => _text[_tokens[from].Start.._tokens[to - 1].End];
+
+    private bool IsWord(int position, string word) => position < _tokens.Count && _tokens[position].Is(word);
+
+    /// <summary>True for an unquoted word that can be a value: not a keyword, a bracket or a comma.</summary>
+    private bool IsPlainWord(int position) =>
+        position < _tokens.Count && !_tokens[position].Quoted && !_tokens[position].IsPunctuation
+        && !Vocabulary.IsReserved(_tokens[position].Text);
+}

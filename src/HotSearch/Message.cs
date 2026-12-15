@@ -43,7 +43,10 @@ public static class MessageCodes
     /// <summary>Error: <c>_type</c> on a search that already names a type in its path.</summary>
     public const string TypeWithScope = "type-with-scope";
 
-    /// <summary>Warning: a parameter, or a type in a parameter name, that the version does not define.</summary>
+    /// <summary>
+    /// A parameter, or a type in a parameter name, that the version does not define. A warning in a query, which is
+    /// then passed through; an error in English.
+    /// </summary>
     public const string UnknownParameter = "unknown-parameter";
 
     /// <summary>
@@ -138,4 +141,31 @@ public static class MessageCodes
 
     /// <summary>Note: an empty value, which FHIR ignores, so it is left out.</summary>
     public const string EmptyValue = "empty-value";
+
+    /// <summary>Error: the text is empty or blank.</summary>
+    public const string EmptyRequest = "empty-request";
+
+    /// <summary>Error: a quote that opens a value and has no closing quote.</summary>
+    public const string UnclosedQuote = "unclosed-quote";
+
+    /// <summary>Error: a word that cannot be read where it is.</summary>
+    public const string UnknownWord = "unknown-word";
+
+    /// <summary>Error: the text ends before a phrase is complete, such as after <c>with</c> or <c>and</c>.</summary>
+    public const string Incomplete = "incomplete";
+
+    /// <summary>
+    /// Error: a phrase that needs a value has none: the text ends, or a keyword or a bracket comes next. For a keyword,
+    /// the suggestion puts it in quotes.
+    /// </summary>
+    public const string MissingValue = "missing-value";
+
+    /// <summary>Warning: a plain word given as a code, such as <c>code headache</c>. The suggestion searches the text of the code.</summary>
+    public const string WordUsedAsCode = "word-used-as-code";
+
+    /// <summary>Warning: a name given as an id, such as <c>for patient Smith</c>. The suggestion searches by name.</summary>
+    public const string WordUsedAsId = "word-used-as-id";
+
+    /// <summary>Error: the text has too many possible readings to check.</summary>
+    public const string TooComplex = "too-complex";
 }
