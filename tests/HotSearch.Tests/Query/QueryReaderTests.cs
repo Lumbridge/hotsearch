@@ -287,6 +287,37 @@ public class QueryReaderTests
     public void Names_are_percent_decoded() =>
         Assert.Equal(P("gender", new TokenValue(null, "male")), Only("Patient?gend%65r=male"));
 
+    [Theory]
+    [InlineData("Patient?name=%E0%A4%A", "%E0%A4%A", "Patient?name=%25E0%25A4%25A", true, true)]
+    [InlineData("Patient?name=%FF", "%FF", "Patient?name=%25FF", true, false)]
+    [InlineData("Patient?name=%ff", "%ff", "Patient?name=%25ff", true, false)]
+    [InlineData("Patient?name=A%C3%A9%FFb", "A\u00e9%FFb", "Patient?name=A\u00e9%25FFb", true, false)]
+    [InlineData("Patient?name=%C3%A9", "\u00e9", "Patient?name=\u00e9", false, false)]
+    [InlineData("Patient?name=100%", "100%", "Patient?name=100%25", false, true)]
+    [InlineData("Patient?name=%EF%BF%BD", "\ufffd", "Patient?name=\ufffd", false, false)]
+    public void Bytes_that_are_not_UTF8_keep_their_percent_text(
+        string query, string escapedValue, string escapedBack, bool byteError, bool percentWarning)
+    {
+        var value = System.Text.RegularExpressions.Regex.Unescape(escapedValue);
+        var back = System.Text.RegularExpressions.Regex.Unescape(escapedBack);
+        var (request, messages) = Read(query);
+        Assert.Equal(new TextValue(value), Assert.Single(Assert.IsType<ParameterCriterion>(Assert.Single(request!.Criteria)).Values));
+        Assert.Equal(back, QueryWriter.Write(request).Readable);
+        var encoding = messages.Where(m => m.Code == MessageCodes.BadEncoding).Select(m => m.Severity).ToList();
+        Assert.Equal(byteError, encoding.Contains(Severity.Error));
+        Assert.Equal(percentWarning, encoding.Contains(Severity.Warning));
+        Assert.Equal((byteError ? 1 : 0) + (percentWarning ? 1 : 0), encoding.Count);
+    }
+
+    [Fact]
+    public void Bytes_that_are_not_UTF8_in_a_name_keep_their_percent_text()
+    {
+        var (request, messages) = Read("Patient?na%FFme=x");
+        Assert.Equal(new RawCriterion("na%FFme", "x"), Assert.Single(request!.Criteria));
+        Assert.Equal("Patient?na%25FFme=x", QueryWriter.Write(request).Readable);
+        Assert.Equal(Severity.Error, Assert.Single(messages, m => m.Code == MessageCodes.BadEncoding).Severity);
+    }
+
     // Values by parameter type.
     [Fact]
     public void Missing_reads_a_boolean()
@@ -503,6 +534,20 @@ public class QueryReaderTests
         var (request, _) = Read("Patient?name:sounds-like=x");
         Assert.IsType<RawCriterion>(Assert.Single(request!.Criteria));
         Assert.Equal(Severity.Error, Single("Patient?name:sounds-like=x", MessageCodes.UnknownModifier).Severity);
+    }
+
+    [Fact]
+    public void Misspelt_type_modifier_is_raw_with_an_unknown_parameter_warning()
+    {
+        var (request, messages) = Read("Observation?subject:Pateint=23");
+        Assert.Equal(new RawCriterion("subject:Pateint", "23"), Assert.Single(request!.Criteria));
+        var message = Assert.Single(messages);
+        Assert.Equal((Severity.Warning, MessageCodes.UnknownParameter), (message.Severity, message.Code));
+        Assert.Contains("Patient", message.Suggestions);
+
+        var (other, otherMessages) = Read("Observation?subject:foo=23");
+        Assert.IsType<RawCriterion>(Assert.Single(other!.Criteria));
+        Assert.Equal(Severity.Error, Assert.Single(otherMessages, m => m.Code == MessageCodes.UnknownModifier).Severity);
     }
 
     [Fact]

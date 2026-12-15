@@ -133,12 +133,9 @@ public static class QueryReader
                 path = slash < 0 ? string.Empty : path[slash..];
             }
 
-            var bad = false;
-            var parts = path.Split('/', StringSplitOptions.RemoveEmptyEntries).Select(p => Decode(p, false, ref bad)).ToList();
-            if (bad)
-            {
-                Add(Severity.Warning, MessageCodes.BadEncoding, "The path has a % that is not followed by two hex digits, or bytes that are not UTF-8.", start, end - start);
-            }
+            var problems = default(DecodeProblems);
+            var parts = path.Split('/', StringSplitOptions.RemoveEmptyEntries).Select(p => Decode(p, false, ref problems)).ToList();
+            AddDecodeProblems(problems, "The path", start, end - start);
 
             if (parts.Count > 0 && parts[^1] == "_search")
             {
@@ -191,13 +188,10 @@ public static class QueryReader
                 {
                     var raw = text[position..stop];
                     var equals = raw.IndexOf('=', StringComparison.Ordinal);
-                    var bad = false;
-                    var name = Decode(equals < 0 ? raw : raw[..equals], false, ref bad);
-                    var value = equals < 0 ? string.Empty : Decode(raw[(equals + 1)..], true, ref bad);
-                    if (bad)
-                    {
-                        Add(Severity.Warning, MessageCodes.BadEncoding, "The parameter has a % that is not followed by two hex digits, or bytes that are not UTF-8. They are read as they are.", position, stop - position);
-                    }
+                    var problems = default(DecodeProblems);
+                    var name = Decode(equals < 0 ? raw : raw[..equals], false, ref problems);
+                    var value = equals < 0 ? string.Empty : Decode(raw[(equals + 1)..], true, ref problems);
+                    AddDecodeProblems(problems, "The parameter", position, stop - position);
 
                     segments.Add(new Segment(name, value, position, stop - position));
                 }
@@ -480,6 +474,19 @@ public static class QueryReader
             _criteria.Remove(distance);
         }
 
+        private void AddDecodeProblems(DecodeProblems problems, string what, int start, int length)
+        {
+            if (problems.BadBytes)
+            {
+                Add(Severity.Error, MessageCodes.BadEncoding, $"{what} has percent-encoded bytes that are not UTF-8. They are kept as their %XX text, so the query that is written has that text, not those bytes.", start, length);
+            }
+
+            if (problems.LonePercent)
+            {
+                Add(Severity.Warning, MessageCodes.BadEncoding, $"{what} has a % that is not followed by two hex digits. It is read as a % character.", start, length);
+            }
+        }
+
         private void Raw(Segment segment) => _criteria.Add(new RawCriterion(segment.Name, segment.Value));
 
         private void Add(Severity severity, string code, string message, Segment segment, IReadOnlyList<string>? suggestions = null) =>
@@ -489,11 +496,18 @@ public static class QueryReader
             _messages.Add(new Message(severity, code, message, start, length, suggestions ?? []));
     }
 
+    private struct DecodeProblems
+    {
+        public bool LonePercent;
+        public bool BadBytes;
+    }
+
     /// <summary>
     /// Percent-decodes text. A <c>+</c> is a space, except in a value before <c>hh:mm</c> at the end of a date, where it
-    /// starts a time zone. A <c>%</c> that is not followed by two hex digits stays as it is.
+    /// starts a time zone. A <c>%</c> that is not followed by two hex digits stays as it is. Encoded bytes that are not
+    /// UTF-8 keep their <c>%XX</c> text as given; the bytes around them that are UTF-8 are decoded.
     /// </summary>
-    private static string Decode(string text, bool value, ref bool bad)
+    private static string Decode(string text, bool value, ref DecodeProblems problems)
     {
         if (text.IndexOfAny(['%', '+']) < 0)
         {
@@ -501,48 +515,64 @@ public static class QueryReader
         }
 
         var builder = new StringBuilder(text.Length);
-        var bytes = new List<byte>();
+        var bytes = new List<(byte Byte, int Index)>();
         for (var i = 0; i < text.Length; i++)
         {
             var c = text[i];
             if (c == '%' && i + 2 < text.Length && IsHex(text[i + 1]) && IsHex(text[i + 2]))
             {
-                bytes.Add(byte.Parse(text.AsSpan(i + 1, 2), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture));
+                bytes.Add((byte.Parse(text.AsSpan(i + 1, 2), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture), i));
                 i += 2;
                 continue;
             }
 
-            Flush(builder, bytes, ref bad);
+            Flush(builder, text, bytes, ref problems);
             if (c == '%')
             {
-                bad = true;
+                problems.LonePercent = true;
             }
 
             builder.Append(c == '+' && !(value && StartsTimeZone(text, i)) ? ' ' : c);
         }
 
-        Flush(builder, bytes, ref bad);
+        Flush(builder, text, bytes, ref problems);
         return builder.ToString();
     }
 
     private static readonly UTF8Encoding StrictUtf8 = new(false, true);
 
-    private static void Flush(StringBuilder builder, List<byte> bytes, ref bool bad)
+    // Decodes a run of %XX bytes one UTF-8 sequence at a time. A byte that does not start a valid sequence keeps its
+    // %XX text from the input, so no replacement character is made.
+    private static void Flush(StringBuilder builder, string text, List<(byte Byte, int Index)> bytes, ref DecodeProblems problems)
     {
-        if (bytes.Count == 0)
+        var k = 0;
+        while (k < bytes.Count)
         {
-            return;
-        }
+            var lead = bytes[k].Byte;
+            var length = lead < 0x80 ? 1 : (lead & 0xE0) == 0xC0 ? 2 : (lead & 0xF0) == 0xE0 ? 3 : (lead & 0xF8) == 0xF0 ? 4 : 0;
+            if (length > 0 && k + length <= bytes.Count)
+            {
+                var sequence = new byte[length];
+                for (var j = 0; j < length; j++)
+                {
+                    sequence[j] = bytes[k + j].Byte;
+                }
 
-        var array = bytes.ToArray();
-        try
-        {
-            builder.Append(StrictUtf8.GetString(array));
-        }
-        catch (DecoderFallbackException)
-        {
-            bad = true;
-            builder.Append(Encoding.UTF8.GetString(array));
+                try
+                {
+                    builder.Append(StrictUtf8.GetString(sequence));
+                    k += length;
+                    continue;
+                }
+                catch (DecoderFallbackException)
+                {
+                    // Not a valid sequence: keep the first byte as text and try again from the next byte.
+                }
+            }
+
+            problems.BadBytes = true;
+            builder.Append(text, bytes[k].Index, 3);
+            k++;
         }
 
         bytes.Clear();

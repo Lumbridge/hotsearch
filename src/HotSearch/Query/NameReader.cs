@@ -123,6 +123,11 @@ internal static class NameReader
 
                 typeModifier = modifierText;
             }
+            else if (char.IsAsciiLetterUpper(modifierText[0]))
+            {
+                // Read as a misspelt resource type, as in a chain step.
+                return UnknownType(modifierText, definitions);
+            }
             else
             {
                 return Error(MessageCodes.UnknownModifier, $":{modifierText} is not a FHIR modifier or a resource type.");
