@@ -17,9 +17,11 @@ It is a standalone .NET library in its own repository.
 1. Cover everything on the R4 search page (https://hl7.org/fhir/R4/search.html) and the `_filter` page
    (https://hl7.org/fhir/R4/search_filter.html), for every R4 resource and search parameter.
 2. Support STU3 and R5 the same way, after R4 is complete.
-3. The same text always gives the same query. Text that has more than one meaning gives all the readings.
-   Text that is not understood gives an error that names the words.
-4. Explain an existing query in English. The English translates back to the same query.
+3. The same text, FHIR version and clock always give the same query. Text that has more than one meaning
+   gives all the readings. Text that is not understood gives an error that names the words.
+4. Explain an existing query in English. The English translates back to an equal query. Two queries are equal
+   when they are the same after three changes that the specification says have no effect: `eq` is dropped,
+   `subject:Patient=23` becomes `subject=Patient/23`, and `_count=0` becomes `_summary=count` **(call)**.
 5. Warn when a given server does not support part of a query.
 
 ## Non-goals
@@ -64,8 +66,14 @@ query   --read---> SearchRequest --write--> English
 
 ### Definitions
 
-A developer tool downloads the official `search-parameters.json` and compartment definitions for each
-version and writes one compact data file per version. The files are committed and embedded in the library.
+A developer tool downloads four official sources for each version and writes one compact data file per
+version. The files are committed and embedded in the library.
+
+- `search-parameters.json`: parameters, types, targets and composite parts.
+- `profiles-resources.json`: every resource type (some have no parameters of their own), whether an element can
+  repeat, its data type, and the element names for `_elements` (`birthDate`, not `birthdate`).
+- `valuesets.json`: the codes of elements that allow only a fixed list, such as gender and status.
+- The compartment definitions.
 
 | Version | Search parameters | Resource and parameter pairs |
 |---|---|---|
@@ -73,8 +81,9 @@ version and writes one compact data file per version. The files are committed an
 | R4 | 1,375 | 1,706 |
 | R5 | 1,239 | 1,988 |
 
-The official files do not contain modifiers, prefixes, result parameters, or (before R5) `_has`, `_type`,
-`_list` and `_filter`. Those are hand-written tables for each version, taken from the search pages.
+The official files do not contain modifiers, result parameters, or (before R5) `_has`, `_type`, `_list` and
+`_filter`. Those are hand-written tables for each version, taken from the search pages. The R4 file lists the
+prefixes of each parameter, so a test compares the hand-written prefix rule with it.
 
 ### Version rules
 
@@ -87,7 +96,7 @@ The official files do not contain modifiers, prefixes, result parameters, or (be
 | `:contains` on uri | no | no | yes |
 | `:not-in`, `:text` on references | no | no | yes |
 | `_source`, `_total` | no | yes | yes |
-| `_in`, `_language`, `_maxresults`, `_graph` | no | no | yes |
+| `_in`, `_language`, `_maxresults`, `_graph`, `_score` parameter | no | no | yes |
 | `_sort` with `:text` | no | no | yes |
 | Include wildcard | `Type:*` | `Type:*` | `*` and `Type:*` |
 | Location near | `near=lat:long` and `near-distance` | `near=lat|long|distance|units` | as R4 |
@@ -127,11 +136,14 @@ A request is a subject and then clauses, in any order. Case does not matter outs
 | Present or absent | `without a gender`, `with any gender` | `:missing=true`, `:missing=false` |
 | Compare | `after`, `before`, `from`, `up to`, `over`, `under`, `at least`, `at most`, `about`, `between A and B`, `starting after`, `ending before` | `gt lt ge le gt lt ge le ap`, `ge`+`le`, `sa`, `eb` |
 | Quantity | `value over 5.4 mg`, `value over 5.4 UCUM mg` | `gt5.4\|\|mg`, `gt5.4\|http://unitsofmeasure.org\|mg` |
+| None of | `whose gender is not male or female` | `gender:not=male&gender:not=female` |
 | Either | `with status final or amended` | `status=final,amended` |
-| Both | `with language French and language Dutch` | `language=..&language=..` |
+| Both | `with language FR and language NL` | `language=FR&language=NL` |
 | Reference | `for patient 23`, `with subject Group/5` | `patient=23`, `subject=Group/5` |
 | Reference by its own identifier | `with subject reference identifier X\|1` | `subject:identifier=X\|1` |
-| Chain | `for patients named Smith`, `whose subject's name is Smith` | `patient.name=Smith`, `subject.name=Smith` with the type added when more than one type fits |
+| Chain | `for patients named Smith` | `patient.name=Smith` |
+| Chain, type named | `whose subject is a patient named Smith` | `subject:Patient.name=Smith` |
+| Chain, type not named | `whose subject's name is Smith` | `subject.name=Smith`, with a warning when more than one type has a name |
 | Reverse chain | `patients with an observation with code X` | `_has:Observation:patient:code=X` |
 | Name the link | `patients with an observation via performer` | `_has:Observation:performer:...` |
 | Composite | `with component code X and component value over 60` | `component-code-value-quantity=X$gt60` |
@@ -139,7 +151,9 @@ A request is a subject and then clauses, in any order. Case does not matter outs
 | Include again | `then including their participants` | `_include:iterate=` |
 | Include all | `including everything they refer to` | `_include=Type:*` |
 | Sort | `newest first`, `sorted by status then date descending`, `by relevance` | `_sort=` |
-| Page size, count | `10 per page`, `first 10`, `how many patients` | `_count=10`, `_summary=count` |
+| Page size | `10 per page`, `first 10` | `_count=10`, with a note that it is a page size and not a limit |
+| Limit | `at most 500 in total` | R5 `_maxresults=500`; not available in R4 |
+| Count | `how many patients` | `_summary=count` |
 | Shape | `summary only`, `without narrative`, `narrative only`, `only identifier and name`, `with an exact total` | `_summary=`, `_elements=`, `_total=accurate` |
 | Contained | `including contained resources`, `only contained resources`, `returning the contained resource` | `_contained=`, `_containedType=` |
 | Metadata | `tagged X`, `with security label X`, `conforming to X`, `updated since X`, `from source X` | `_tag`, `_security`, `_profile`, `_lastUpdated`, `_source` |
@@ -148,8 +162,12 @@ A request is a subject and then clauses, in any order. Case does not matter outs
 | Named query | `using query X with a=1` | `_query=X&a=1` |
 | Near | `within 10 km of 52.48,-1.89` | `near=52.48\|-1.89\|10\|km` |
 | Format | `as JSON`, `as XML` | `_format=` |
-| Filter | `matching filter (...)`, or `or` between different parameters | `_filter=` |
+| Filter | `or` between different parameters; `matching filter (name co "pet")` | `_filter=` |
 | Anything else | `raw "name=value"` | passed through, with a note |
+
+The brackets after `matching filter` hold standard `_filter` syntax, which is already close to English. Hotsearch
+checks all of it: every operator, nesting, and the extra parameters on the filter page. Explain shows it in the
+same form **(call)**.
 
 Every parameter also works by its own name, with hyphens or spaces: `general-practitioner` and
 `general practitioner` are the same. A short hand-written list adds everyday words such as GP, DOB and born.
@@ -159,23 +177,37 @@ Every parameter also works by its own name, with hyphens or spaces: `general-pra
 1. **Nothing is added to a value.** `value over 5.4 mg` gives `5.4||mg`, because the text names no unit
    system. A code system is added only when the text names it. The built-in names are LOINC, SNOMED, RxNorm,
    UCUM, ICD-10, dm+d and NHS number **(call)**. A caller can add more.
-2. **Which link.** In R4 about 2,700 pairs of types are linked by more than one parameter. An Observation can
-   refer to a Patient by `patient`, `subject`, `performer` or `focus`. The rules, in order:
-   a parameter named after the type wins (`patient`); then the only candidate; then candidates that read the
-   same element count as one. Otherwise the request is ambiguous and the readings say `via ...`.
-   When rule 1 drops a candidate that reads a different element, a note says so.
+   Words are not turned into codes: `language French` does not become `fr`. Where the element allows only a fixed
+   list, a word that is not in the list is an error with suggestions, and `in progress` is read as `in-progress`.
+   Elsewhere, a plain word used as a code gets a warning that suggests `code text ...` **(call)**.
+2. **Which link.** An Observation can refer to a Patient by `patient`, `subject`, `performer` or `focus`. In R4,
+   2,671 pairs of types are linked by several parameters with no obvious choice. Most of that comes from 80
+   parameters, such as `focus`, that can refer to almost any type. Those count only when they are the only link or
+   when the text names them, which leaves 160 pairs. Then, in order: a parameter named after the type wins
+   (`patient`); then the only candidate; then candidates that read the same element count as one. Otherwise the
+   request is ambiguous and the readings say `via ...`. A note names any link that was left out.
+   Direction is never chosen silently. Encounter and Condition refer to each other, as do 11 other R4 pairs, so
+   `encounters with a condition` gives a reading for each direction.
 3. **Which record.** In `observations for patients named Smith with identifier X`, the identifier can belong to
    the patient or the observation. If only one has the parameter, it belongs there. If both do, the request is
    ambiguous. A comma ends the inner part, and brackets group it, so either meaning can be written.
 4. **The same record.** `patients with an observation with code X and status final` means one observation. FHIR
    evaluates each `_has` and each chain alone, so `_has:..:code=X&_has:..:status=final` also finds a patient
    with two different observations. Hotsearch uses a composite parameter when the version has one that fits
-   (code and value do). Otherwise it gives the query with a warning that says this.
+   (code and value do). Otherwise it gives the query with a warning that says this. For a chain, the warning
+   includes the `_filter` query that does mean the same record. For `_has` there is no such query. There is no
+   warning when the reference cannot repeat: an Observation has one subject.
 5. **Either, across parameters.** Only `_filter` can say "gender male or born after 1980". Hotsearch uses
    `_filter` and warns that many servers do not support it.
 6. **Dates relative to today.** `in the last 7 days` and `aged over 60` use the caller's clock. The result
    contains the real date. Age is in completed years: `over 60` is 61 or more, `60 or over` is 60 or more.
-7. **No way to say it.** FHIR cannot search for "patients without an observation". That is an error that says
+7. **Not.** `gender:not=male` also finds patients with no gender recorded, so a note says so and suggests
+   `with any gender`. `gender:not=male,female` matches every patient under the default rules, so `not A or B` gives
+   two separate conditions.
+8. **Dates for sorting.** `newest first` uses the type's only date parameter, or the one named `date`. Condition has
+   neither, so the request is ambiguous and the readings name each date. It never uses `_lastUpdated` unless the
+   text says "updated".
+9. **No way to say it.** FHIR cannot search for "patients without an observation". That is an error that says
    so, not a near match.
 
 ## What the caller sees
@@ -192,7 +224,8 @@ Explanation english = translator.Explain("Patient?_has:Observation:patient:code=
 IReadOnlyList<Message> problems = ServerProfile.FromCapabilityStatement(json).Check(result.Request!);
 ```
 
-- Values are escaped for FHIR (`\`, `$`, `,`, `|`) and then percent-encoded. `Encoded` is safe to send.
+- Values are escaped for FHIR (`\`, `$`, `,`, `|`) and then percent-encoded. Functional list names such as
+  `$current-allergies` are not escaped, and `_filter` strings use JSON quoting. `Encoded` is safe to send.
   `Readable` is for people.
 - A query can also be given as a POST `_search` request: a path and a form body.
 - Bad input never throws. Only misuse of the API throws.
@@ -210,14 +243,18 @@ when the query uses it.
 Hotsearch also has a built-in profile for the Google Cloud Healthcare API **(call)**, because it is widely used
 and it ignores unknown parameters unless strict handling is on. Google's documentation says that it does
 not support `_filter`, `_query`, `_list`, `:identifier`, `:of-type`, `_contained`, `_containedType`,
-`_summary=count`, `_summary=true`, `near`, or a wildcard `_revinclude`.
+`_summary=count`, `_summary=true`, `near`, a wildcard `_revinclude`, XML, or a form body on POST `_search`. It
+supports only some composites, only common parameters with `_type`, and no sort by reference or uri. The limits
+differ by FHIR version, so the profile does too.
 
 ## How we know it works
 
 - Every example on the R4 search page that is a valid query has an English sentence. English gives the query,
   and the query explained gives English that gives the query again.
-- A generated test does the same for all 1,706 R4 resource and parameter pairs, then for STU3 and R5.
-- Each of the 7 rules above has tests for the right result and for the message.
+- Every example on the R4 `_filter` page is read, checked and written back unchanged.
+- A generated test does the same for every parameter of every concrete R4 resource, with the common ones such as
+  `_id` and `_tag` on each, then for STU3 and R5.
+- Each of the 9 rules above has tests for the right result and for the message.
 - Random text never throws and never hangs.
 - `docs/r4-coverage.md` lists every section of the R4 page and the test that covers it.
 
