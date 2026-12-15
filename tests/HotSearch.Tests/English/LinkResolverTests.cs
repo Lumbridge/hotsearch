@@ -177,16 +177,121 @@ public class LinkResolverTests
 
     [Theory]
     [InlineData("Observation.subject.where(resolve() is Patient)", "Observation.subject")]
+    [InlineData("Observation.subject.where(resolve() is Patient or resolve() is Group)", "Observation.subject")]
     [InlineData("Observation.subject", "Observation.subject")]
-    [InlineData("(Observation.value as Quantity)", "Observation.value")]
-    [InlineData("Observation.value as Quantity", "Observation.value")]
-    [InlineData("Observation.value.as(Quantity)", "Observation.value")]
-    [InlineData("Observation.value.ofType(Quantity)", "Observation.value")]
-    [InlineData("Observation.x.where(a.where(b is (c)) and d = ')').y", "Observation.x.y")]
-    [InlineData("Observation.x.where(a = ')' or b[0].where(c))", "Observation.x")]
-    [InlineData("B.y | A.x.where(z)", "A.x | B.y")]
+    [InlineData("(Observation.value as Reference)", "Observation.value")]
+    [InlineData("Observation.value as Reference", "Observation.value")]
+    [InlineData("Observation.value.as(Reference)", "Observation.value")]
+    [InlineData("Observation.value.ofType(Reference)", "Observation.value")]
+    [InlineData("(ConceptMap.source as uri)", "ConceptMap.source as uri")]
+    [InlineData("(ConceptMap.source as canonical)", "ConceptMap.source as canonical")]
+    [InlineData("Library.relatedArtifact.where(type='composed-of').resource", "Library.relatedArtifact.where(type='composed-of').resource")]
+    [InlineData("Observation.x.where(a = ')' or b[0].where(c))", "Observation.x.where(a = ')' or b[0].where(c))")]
+    [InlineData("B.y | A.x.where(resolve() is Patient)", "A.x | B.y")]
     public void Expressions_are_reduced_to_the_element(string expression, string expected) =>
         Assert.Equal(expected, LinkResolver.ElementOf(expression));
+
+    [Fact] public void Different_filters_are_different_elements()
+    {
+        Assert.NotEqual(
+            LinkResolver.ElementOf("Library.relatedArtifact.where(type='composed-of').resource"),
+            LinkResolver.ElementOf("Library.relatedArtifact.where(type='depends-on').resource"));
+        Assert.NotEqual(LinkResolver.ElementOf("(ConceptMap.source as uri)"), LinkResolver.ElementOf("(ConceptMap.source as canonical)"));
+    }
+
+    private static readonly string[] GroupTypes =
+    [
+        "CarePlan", "CareTeam", "ClinicalImpression", "Composition", "Condition", "DeviceRequest", "DiagnosticReport",
+        "DocumentManifest", "DocumentReference", "Encounter", "Flag", "Goal", "ImagingStudy", "List", "MedicationAdministration",
+        "MedicationDispense", "MedicationRequest", "MedicationStatement", "Observation", "Procedure", "RiskAssessment", "ServiceRequest",
+    ];
+
+    [Fact] public void Patient_does_not_link_to_a_group()
+    {
+        foreach (var type in GroupTypes)
+        {
+            Assert.DoesNotContain(LinkResolver.Resolve(R4, type, "Group"), c => c.Parameter.Code == "patient");
+            Assert.DoesNotContain(LinkResolver.Resolve(R4, "Group", type), c => c.Parameter.Code == "patient");
+            Assert.DoesNotContain(LinkResolver.AllLinks(R4, type, "Group"), c => c.Parameter.Code == "patient");
+            Assert.DoesNotContain(LinkResolver.AllLinks(R4, "Group", type), c => c.Parameter.Code == "patient");
+            Assert.Contains(LinkResolver.Resolve(R4, type, "Group"), c => c.Parameter.Code == "subject" && !c.Reverse);
+        }
+    }
+
+    [Fact] public void Observation_to_group_is_subject() =>
+        Assert.Equal("subject", Assert.Single(LinkResolver.Resolve(R4, "Observation", "Group"), c => !c.Reverse).Parameter.Code);
+
+    [Fact] public void A_library_has_a_link_for_each_relation()
+    {
+        var forward = LinkResolver.Resolve(R4, "Library", "Library").Where(c => !c.Reverse).Select(c => c.Parameter.Code);
+        Assert.Equal(["composed-of", "depends-on", "derived-from", "predecessor", "successor"], forward.Where(c => c is "composed-of" or "depends-on" or "derived-from" or "predecessor" or "successor").Order(StringComparer.Ordinal));
+        var choice = LinkResolver.Resolve(R4, "Library", "Library").First(c => c.Parameter.Code == "composed-of");
+        Assert.DoesNotContain(choice.LeftOut, p => p.Code == "depends-on");
+    }
+
+    [Fact] public void Concept_map_source_and_target_link_to_a_value_set()
+    {
+        var codes = LinkResolver.Resolve(R4, "ConceptMap", "ValueSet").Where(c => !c.Reverse).Select(c => c.Parameter.Code);
+        Assert.Contains("source", codes);
+        Assert.Contains("target", codes);
+    }
+
+    [Fact] public void Custom_parameters_with_different_extension_filters_are_different_links()
+    {
+        var d = R4.WithParameters(
+        [
+            OnPatient("ext-a", "Patient.extension.where(url='A').value.as(Reference)", "ValueSet"),
+            OnPatient("ext-b", "Patient.extension.where(url='B').value.as(Reference)", "ValueSet"),
+        ]);
+        Assert.Equal(["ext-a []", "ext-b []"], Show("Patient", "ValueSet", d));
+    }
+
+    [Fact] public void A_filter_names_the_types_a_link_reaches()
+    {
+        var d = R4.WithParameters(
+        [
+            OnPatient("one", "Patient.x.where(resolve() is Group)", "Group", "Device"),
+            OnPatient("two", "Patient.x.where(resolve() is Group or resolve() is Device)", "Group", "Device", "Location"),
+            OnPatient("part", "(Patient.y.where(resolve() is Group) | Patient.z)", "Group", "Device"),
+        ]);
+        // one and two read the same element, so the one with fewer targets stands for both.
+        Assert.Equal(["one []", "part []", "reverse member []"], Show("Patient", "Group", d));
+        Assert.Equal(["part []", "two []", "reverse patient []"], Show("Patient", "Device", d));
+        Assert.DoesNotContain(Show("Patient", "Device", d), x => x.StartsWith("one", StringComparison.Ordinal));
+        Assert.Empty(Show("Patient", "Location", d));
+        Assert.Contains(LinkResolver.AllLinks(d, "Patient", "Device"), c => c.Parameter.Code == "part");
+        Assert.DoesNotContain(LinkResolver.AllLinks(d, "Patient", "Location"), c => c.Parameter.Code == "one");
+    }
+
+    [Fact] public void Patient_to_practitioner_role_and_organization() 
+    {
+        Assert.Equal(["general-practitioner []"], Show("Patient", "PractitionerRole"));
+        Assert.Equal(["organization [general-practitioner]"], Show("Patient", "Organization"));
+    }
+
+    [Theory]
+    [InlineData(FhirVersion.Stu3)]
+    [InlineData(FhirVersion.R4)]
+    [InlineData(FhirVersion.R5)]
+    public void No_listed_link_is_filtered_to_other_types(FhirVersion version)
+    {
+        var d = FhirDefinitions.For(version);
+        foreach (var from in d.ResourceTypes)
+        {
+            foreach (var to in d.ResourceTypes)
+            {
+                foreach (var link in LinkResolver.AllLinks(d, from, to).Concat(LinkResolver.Resolve(d, from, to)))
+                {
+                    var target = link.Reverse ? from : to;
+                    var named = System.Text.RegularExpressions.Regex.Matches(link.Parameter.Expression ?? "", @"resolve\(\) is (\w+)").Select(m => m.Groups[1].Value).ToList();
+                    if (named.Count > 0 && !(link.Parameter.Expression ?? "").Contains('|', StringComparison.Ordinal))
+                    {
+                        Assert.True(named.Contains(target), $"{link.Parameter.Resource}.{link.Parameter.Code} {link.Parameter.Expression} linked to {target}");
+                    }
+                }
+            }
+        }
+    }
 
     [Fact] public void The_order_is_stable()
     {

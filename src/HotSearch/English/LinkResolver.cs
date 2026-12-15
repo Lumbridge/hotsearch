@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
 using System.Text;
+using System.Text.RegularExpressions;
 using HotSearch.Definitions;
 
 namespace HotSearch.English;
@@ -22,7 +23,7 @@ public sealed record LinkChoice(ParameterDefinition Parameter, bool Reverse, IRe
 /// Decides which search parameter links two resource types. One item is a clear link, several are ambiguous, and none
 /// is no link. Results do not change for the same definitions, and the methods are safe to call from many threads.
 /// </summary>
-public static class LinkResolver
+public static partial class LinkResolver
 {
     // One entry for each definitions instance. The table does not keep the definitions alive.
     private static readonly ConditionalWeakTable<FhirDefinitions, Cache> Caches = [];
@@ -65,32 +66,14 @@ public static class LinkResolver
     }
 
     /// <summary>
-    /// The element an expression reads: <c>.where(...)</c>, <c>.as(...)</c>, <c>.ofType(...)</c>, <c>as X</c> and outer
-    /// brackets are removed, and the parts of a union are sorted.
+    /// The element an expression reads. Only type filters are removed: <c>.where(resolve() is T)</c>, a cast to Reference
+    /// and outer brackets. Any other <c>where(...)</c> and a cast to another type stay, because they read another
+    /// element. The parts of a union are sorted.
     /// </summary>
     internal static string ElementOf(string expression)
     {
-        var text = StripAs(StripWhere(expression));
-        var parts = new List<string>();
-        var depth = 0;
-        var start = 0;
-        for (var i = 0; i <= text.Length; i++)
-        {
-            if (i < text.Length && text[i] == '(')
-            {
-                depth++;
-            }
-            else if (i < text.Length && text[i] == ')')
-            {
-                depth--;
-            }
-            else if (i == text.Length || (text[i] == '|' && depth == 0))
-            {
-                parts.Add(Unbracket(text[start..i]));
-                start = i + 1;
-            }
-        }
-
+        var text = StripAs(StripTypeFilters(expression));
+        var parts = SplitUnion(text);
         parts.Sort(StringComparer.Ordinal);
         return string.Join(" | ", parts);
     }
@@ -100,14 +83,14 @@ public static class LinkResolver
 
     private static LinkChoice[] FindAll(FhirDefinitions d, string fromType, string toType) =>
     [
-        .. d.Links(fromType, toType).Select(p => new LinkChoice(p, false, [])),
-        .. d.Links(toType, fromType).Select(p => new LinkChoice(p, true, [])),
+        .. LinksOf(d, fromType, toType).Select(p => new LinkChoice(p, false, [])),
+        .. LinksOf(d, toType, fromType).Select(p => new LinkChoice(p, true, [])),
     ];
 
     private static LinkChoice[] Compute(FhirDefinitions d, string fromType, string toType)
     {
-        var forward = d.Links(fromType, toType);
-        var reverse = d.Links(toType, fromType);
+        var forward = LinksOf(d, fromType, toType);
+        var reverse = LinksOf(d, toType, fromType);
         var dropAnyTarget = forward.Concat(reverse).Any(p => !p.AnyTarget);
         var forwardResult = Choose(forward, toType, dropAnyTarget);
         var reverseResult = Choose(reverse, fromType, dropAnyTarget);
@@ -155,30 +138,118 @@ public static class LinkResolver
     private static string? ElementOfParameter(ParameterDefinition parameter) =>
         string.IsNullOrWhiteSpace(parameter.Expression) ? null : ElementOf(parameter.Expression);
 
-    private static bool SameElement(string? a, string? b) => a is not null && string.Equals(a, b, StringComparison.Ordinal);
-
     private static readonly Comparer<ParameterDefinition> ByCode = Comparer<ParameterDefinition>.Create((a, b) =>
     {
         var byCode = string.CompareOrdinal(a.Code, b.Code);
         return byCode != 0 ? byCode : string.CompareOrdinal(a.Resource, b.Resource);
     });
 
-    // Removes .where(...), reading nested brackets and quoted text, so that ")" in a string does not end it.
-    private static string StripWhere(string text)
+    // The reference parameters of one type that can refer to the other. A parameter filtered with resolve() is T links
+    // only to the types it names, whatever its targets say.
+    private static ParameterDefinition[] LinksOf(FhirDefinitions d, string fromType, string toType) =>
+    [
+        .. d.ParametersFor(fromType).Where(p => p.Type == ParameterType.Reference && (ReferredTypes(p) is { } named ? named.Contains(toType) : p.Targets.Contains(toType))),
+    ];
+
+    // The types that the expression names with resolve() is T, or null when a part of it has no such filter (so that the
+    // targets decide). Parts of a union that are not filtered link to all targets, so they make this null as well.
+    private static HashSet<string>? ReferredTypes(ParameterDefinition parameter)
+    {
+        var expression = parameter.Expression;
+        if (expression is null || !expression.Contains("resolve()", StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        var result = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var part in SplitUnion(StripAs(expression)))
+        {
+            HashSet<string>? types = null;
+            foreach (var (_, _, body) in Wheres(part))
+            {
+                if (TypeFilter(body) is { } names)
+                {
+                    types = types is null ? [.. names] : [.. types.Intersect(names)];
+                }
+            }
+
+            if (types is null)
+            {
+                // No filter on this part: it reaches every target.
+                result.UnionWith(parameter.Targets);
+            }
+            else
+            {
+                result.UnionWith(types);
+            }
+        }
+
+        return result;
+    }
+
+    // The type names of "resolve() is A or resolve() is B", or null when the text is anything else.
+    private static string[]? TypeFilter(string body)
+    {
+        var names = new List<string>();
+        foreach (var piece in body.Split(" or ", StringSplitOptions.TrimEntries))
+        {
+            var words = piece.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            if (words is not ["resolve()", "is", var name] || name.Length == 0 || !name.All(char.IsLetterOrDigit))
+            {
+                return null;
+            }
+
+            names.Add(name);
+        }
+
+        return names.Count > 0 ? [.. names] : null;
+    }
+
+    private static List<string> SplitUnion(string text)
+    {
+        text = Unbracket(text);
+        var parts = new List<string>();
+        var depth = 0;
+        var start = 0;
+        for (var i = 0; i <= text.Length; i++)
+        {
+            if (i < text.Length && text[i] == '(')
+            {
+                depth++;
+            }
+            else if (i < text.Length && text[i] == ')')
+            {
+                depth--;
+            }
+            else if (i == text.Length || (text[i] == '|' && depth == 0))
+            {
+                parts.Add(Unbracket(text[start..i]));
+                start = i + 1;
+            }
+        }
+
+        return parts;
+    }
+
+    // The .where(...) calls of a text: where it starts, where it ends and what is inside. Nested brackets and quoted text
+    // are read, so that a ")" in a string does not end the call.
+    private static List<(int Start, int End, string Body)> Wheres(string text)
     {
         const string Start = ".where(";
-        var result = new StringBuilder();
+        var found = new List<(int, int, string)>();
         var i = 0;
         while (i < text.Length)
         {
             if (string.CompareOrdinal(text, i, Start, 0, Start.Length) != 0)
             {
-                result.Append(text[i++]);
+                i++;
                 continue;
             }
 
+            var begin = i;
             var depth = 1;
             i += Start.Length;
+            var bodyStart = i;
             while (i < text.Length && depth > 0)
             {
                 var c = text[i++];
@@ -200,78 +271,62 @@ public static class LinkResolver
                     i++;
                 }
             }
+
+            found.Add((begin, i, text[bodyStart..Math.Max(bodyStart, i - 1)]));
         }
 
-        return result.ToString();
+        return found;
     }
 
-    // Removes .as(X), .ofType(X) and "as X".
-    private static string StripAs(string text)
+    // Removes the .where(resolve() is T) calls and keeps every other call.
+    private static string StripTypeFilters(string text)
     {
         var result = new StringBuilder();
-        var i = 0;
-        while (i < text.Length)
+        var position = 0;
+        foreach (var (start, end, body) in Wheres(text))
         {
-            var skip = 0;
-            if (text[i] == '.')
+            if (TypeFilter(body) is not null)
             {
-                skip = Call(text, i + 1, "as(") + Call(text, i + 1, "ofType(");
-                if (skip > 0)
-                {
-                    skip++;
-                }
-            }
-            else if (char.IsWhiteSpace(text[i]) && string.CompareOrdinal(text, i + 1, "as ", 0, 3) == 0)
-            {
-                var end = i + 4;
-                while (end < text.Length && char.IsWhiteSpace(text[end]))
-                {
-                    end++;
-                }
-
-                var wordStart = end;
-                while (end < text.Length && (char.IsLetterOrDigit(text[end]) || text[end] == '.'))
-                {
-                    end++;
-                }
-
-                skip = end > wordStart ? end - i : 0;
-            }
-
-            if (skip > 0)
-            {
-                i += skip;
-            }
-            else
-            {
-                result.Append(text[i++]);
+                result.Append(text, position, start - position);
+                position = end;
             }
         }
 
-        return result.ToString();
+        return result.Append(text, position, text.Length - position).ToString();
     }
 
-    // The length of "name(...)" at the position, or 0.
-    private static int Call(string text, int at, string name)
-    {
-        if (string.CompareOrdinal(text, at, name, 0, name.Length) != 0)
-        {
-            return 0;
-        }
+    // Removes a cast to Reference: .as(Reference), .ofType(Reference) and "as Reference". A cast to another type, such
+    // as uri or canonical, reads another element and stays.
+    private static string StripAs(string text) => ReferenceCast().Replace(text, "");
 
-        var close = text.IndexOf(')', at + name.Length);
-        return close < 0 ? 0 : close - at + 1;
-    }
+    [GeneratedRegex(@"\.(?:as|ofType)\(\s*Reference\s*\)|\s+as\s+Reference\b")]
+    private static partial Regex ReferenceCast();
 
+    // Removes brackets that wrap the whole text, but not those of "(A) | (B)".
     private static string Unbracket(string text)
     {
         text = text.Trim();
-        while (text.Length >= 2 && text[0] == '(' && text[^1] == ')')
+        while (text.Length >= 2 && text[0] == '(' && text[^1] == ')' && Wraps(text))
         {
             text = text[1..^1].Trim();
         }
 
         return text;
+    }
+
+    private static bool Wraps(string text)
+    {
+        var depth = 0;
+        for (var i = 0; i < text.Length - 1; i++)
+        {
+            depth += text[i] == '(' ? 1 : text[i] == ')' ? -1 : 0;
+            if (depth == 0)
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private sealed class Cache
