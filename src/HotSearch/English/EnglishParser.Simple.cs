@@ -157,7 +157,15 @@ internal sealed partial class EnglishParser
 
             foreach (var (parameter, identifierSystem, end) in Names(draft, next))
             {
-                if (identifierSystem is null && parameter.Type == ParameterType.Token && !IsBoolean(parameter))
+                if (identifierSystem is null && parameter.Type == ParameterType.Token && HasFixedCodes(parameter))
+                {
+                    Fail(next, Specific, Error(
+                        MessageCodes.SystemNotAllowed,
+                        $"{parameter.Code} takes only its own codes, so a code system cannot be named.",
+                        position + 1,
+                        end));
+                }
+                else if (identifierSystem is null && parameter.Type == ParameterType.Token)
                 {
                     var value = new ValueParse(new TokenValue(system.Url, null), position + 1, next, end, false);
                     yield return (Criterion(draft, parameter.Code, value, clauseStart, next, end), end);

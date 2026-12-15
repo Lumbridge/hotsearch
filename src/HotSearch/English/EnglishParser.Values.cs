@@ -102,12 +102,18 @@ internal sealed partial class EnglishParser
                 : [];
         }
 
+        var systems = _vocabulary.CodeSystems.Match(_tokens, position).ToList();
+        if (systems.Count > 0 && HasFixedCodes(parameter))
+        {
+            SystemNotAllowed(parameter, position, systems.Max(s => s.Next));
+            return [];
+        }
+
         if (IsBoolean(parameter))
         {
             return BooleanValues(position);
         }
 
-        var systems = _vocabulary.CodeSystems.Match(_tokens, position).ToList();
         if (systems.Count > 0)
         {
             return CodesOfSystems(parameter, systems);
@@ -135,6 +141,40 @@ internal sealed partial class EnglishParser
 
         Fail(position, Specific, Error(MessageCodes.UnknownCode, $"\"{token.Text}\" is not true or false.", position, position + 1, Booleans));
         return [];
+    }
+
+    /// <summary>True for a parameter whose codes are a fixed list, or that is true or false: a code system name is not allowed.</summary>
+    private static bool HasFixedCodes(ParameterDefinition parameter) => parameter.Codes.Count > 0 || IsBoolean(parameter);
+
+    // "gender LOINC male": a code system name where the codes are a fixed list. The suggestion is the code alone when
+    // it is in the list, else the closest codes.
+    private void SystemNotAllowed(ParameterDefinition parameter, int position, int systemEnd)
+    {
+        var codes = IsBoolean(parameter) ? Booleans : parameter.Codes;
+        var text = $"{parameter.Code} takes only its own codes ({string.Join(", ", codes)}), so a code system cannot be named.";
+        var matches = systemEnd == _tokens.Count ? []
+            : IsBoolean(parameter)
+                ? (Booleans.Any(b => string.Equals(b, _tokens[systemEnd].Text, StringComparison.OrdinalIgnoreCase)) ? [systemEnd + 1] : [])
+                : FixedCodeMatches(parameter, systemEnd).Select(m => m.To).ToList();
+        if (matches.Count > 0)
+        {
+            var end = matches.Max();
+            Fail(systemEnd, Specific, Error(MessageCodes.SystemNotAllowed, text, position, end, [Original(systemEnd, end)]));
+            return;
+        }
+
+        if (systemEnd == _tokens.Count || (!IsPlainWord(systemEnd) && !_tokens[systemEnd].Quoted))
+        {
+            Fail(systemEnd, Specific, Error(MessageCodes.SystemNotAllowed, text, position, systemEnd));
+            return;
+        }
+
+        Fail(systemEnd, Specific, Error(
+            MessageCodes.SystemNotAllowed,
+            text,
+            position,
+            systemEnd + 1,
+            IsBoolean(parameter) ? Booleans : Suggestions.For(_tokens[systemEnd].Text, codes)));
     }
 
     // "LOINC 1234-5": a code system name, then a code. A word that is part of a longer system name at the same
@@ -170,26 +210,9 @@ internal sealed partial class EnglishParser
     // A code of a fixed list. Several words can give one code: "in progress" is in-progress.
     private List<ValueParse> FixedCodes(ParameterDefinition parameter, int position)
     {
-        var values = new List<ValueParse>();
-        var words = string.Empty;
-        for (var i = position; i < _tokens.Count && i < position + 5; i++)
-        {
-            var token = _tokens[i];
-            if (token.IsPunctuation || (token.Quoted && i > position))
-            {
-                break;
-            }
-
-            words += Key(token.Text);
-            values.AddRange(parameter.Codes
-                .Where(code => Key(code) == words)
-                .Select(code => new ValueParse(new TokenValue(null, code), position, i + 1, i + 1, false)));
-            if (token.Quoted)
-            {
-                break;
-            }
-        }
-
+        var values = FixedCodeMatches(parameter, position)
+            .Select(m => new ValueParse(new TokenValue(null, m.Code), position, m.To, m.To, false))
+            .ToList();
         if (values.Count == 0 && ValueToken(position) is { } unknown)
         {
             Fail(position, Specific, Error(
@@ -201,6 +224,30 @@ internal sealed partial class EnglishParser
         }
 
         return values;
+    }
+
+    // The codes of the fixed list that the words at the position give, each with the position after its words.
+    private List<(string Code, int To)> FixedCodeMatches(ParameterDefinition parameter, int position)
+    {
+        var matches = new List<(string, int)>();
+        var words = string.Empty;
+        for (var i = position; i < _tokens.Count && i < position + 5; i++)
+        {
+            var token = _tokens[i];
+            if (token.IsPunctuation || (token.Quoted && i > position))
+            {
+                break;
+            }
+
+            words += Key(token.Text);
+            matches.AddRange(parameter.Codes.Where(code => Key(code) == words).Select(code => (code, i + 1)));
+            if (token.Quoted)
+            {
+                break;
+            }
+        }
+
+        return matches;
 
         static string Key(string text) =>
             text.Replace("-", string.Empty, StringComparison.Ordinal)

@@ -168,4 +168,10 @@ public static class MessageCodes
 
     /// <summary>Error: the text has too many possible readings to check.</summary>
     public const string TooComplex = "too-complex";
+
+    /// <summary>
+    /// Error: a code system name on a parameter whose codes are a fixed list, or that is true or false, such as
+    /// <c>gender LOINC male</c>. The suggestion is the code alone, or the closest codes.
+    /// </summary>
+    public const string SystemNotAllowed = "system-not-allowed";
 }

@@ -215,6 +215,57 @@ public class SimpleRequestTests
     }
 
     [Theory]
+    [InlineData("patients with gender LOINC male", "LOINC male", "male")]
+    [InlineData("patients with gender loinc Male", "loinc Male", "Male")]
+    [InlineData("patients with gender LOINC mail", "LOINC mail", "male")]
+    [InlineData("patients with gender SNOMED CT female", "SNOMED CT female", "female")]
+    [InlineData("patients whose gender is UCUM male", "UCUM male", "male")]
+    [InlineData("encounters with status SNOMED in progress", "SNOMED in progress", "in progress")]
+    [InlineData("patients with active LOINC true", "LOINC true", "true")]
+    [InlineData("patients with active LOINC yes", "LOINC yes", "true")]
+    public void A_named_code_system_on_a_fixed_list_is_an_error(string text, string at, string suggestion)
+    {
+        var message = FailedWith(text, "system-not-allowed");
+        Assert.Equal(at, At(text, message));
+        Assert.Equal(suggestion, message.Suggestions[0]);
+        Assert.Equal(text.Replace(at, suggestion, StringComparison.Ordinal), Replace(text, message));
+    }
+
+    [Fact]
+    public void A_named_code_system_on_a_fixed_list_with_an_extra_system_is_an_error()
+    {
+        var translator = new SearchTranslator(FhirVersion.R4, new TranslatorOptions
+        {
+            ExtraCodeSystems = new Dictionary<string, string> { ["Acme"] = "http://acme.org/codes" },
+        });
+        FailedWith("patients with gender Acme male", "system-not-allowed", translator);
+    }
+
+    [Theory]
+    [InlineData("patients with any LOINC gender", "LOINC gender")]
+    [InlineData("patients with any LOINC active", "LOINC active")]
+    public void Any_code_of_a_system_on_a_fixed_list_is_an_error(string text, string at)
+    {
+        var message = FailedWith(text, "system-not-allowed");
+        Assert.Equal(at, At(text, message));
+    }
+
+    [Fact]
+    public void A_named_code_system_with_no_code_on_a_fixed_list_is_an_error()
+    {
+        const string text = "patients with gender LOINC";
+        Assert.Equal("LOINC", At(text, FailedWith(text, "system-not-allowed")));
+    }
+
+    [Theory]
+    [InlineData("patients with gender http://hl7.org/fhir/administrative-gender|male", "Patient?gender=http://hl7.org/fhir/administrative-gender|male")]
+    [InlineData("observations with code LOINC 1234-5", "Observation?code=http://loinc.org|1234-5")]
+    [InlineData("patients with NHS number X", "Patient?identifier=https://fhir.nhs.uk/Id/nhs-number|X")]
+    [InlineData("observations with any LOINC code", "Observation?code=http://loinc.org|")]
+    public void A_whole_system_or_a_system_on_an_open_list_still_works(string text, string query) =>
+        Assert.Equal(query, Success(text).Query!.Readable);
+
+    [Theory]
     [InlineData("patients with active yes", "yes")]
     [InlineData("patients with active \"1\"", "\"1\"")]
     public void A_boolean_parameter_takes_true_or_false_only(string text, string word)
