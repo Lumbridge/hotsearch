@@ -1,0 +1,560 @@
+using System.Globalization;
+using System.Text;
+using HotSearch.Definitions;
+
+namespace HotSearch.Query;
+
+/// <summary>
+/// Reads a query into a <see cref="SearchRequest"/>, the opposite of <see cref="QueryWriter"/>, and then checks it with
+/// <see cref="RequestValidator"/>.
+/// </summary>
+public static class QueryReader
+{
+    /// <summary>
+    /// Reads a query such as <c>Patient?name=Smith</c>, <c>GET [base]/Patient?name=Smith</c> or an absolute URL, in
+    /// readable or percent-encoded form.
+    /// </summary>
+    /// <param name="query">The query.</param>
+    /// <param name="definitions">The definitions of the FHIR version of the query.</param>
+    /// <returns>
+    /// The request, or null when the text is not a search. The messages of the reader have the position of the part
+    /// of <paramref name="query"/> that they are about; those of the validator have position 0 and length 0. A
+    /// parameter that cannot be read is in the request as a <see cref="RawCriterion"/>, so the request still writes
+    /// the same query.
+    /// </returns>
+    /// <exception cref="ArgumentNullException">An argument is null.</exception>
+    public static (SearchRequest? Request, IReadOnlyList<Message> Messages) Read(string query, FhirDefinitions definitions)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        ArgumentNullException.ThrowIfNull(definitions);
+        return new Reader(query, definitions).Run();
+    }
+
+    private sealed record Segment(string Name, string Value, int Start, int Length);
+
+    private sealed class Reader(string text, FhirDefinitions definitions)
+    {
+        private static readonly HashSet<string> OptionNames = new(StringComparer.Ordinal)
+        {
+            "_sort", "_count", "_include", "_revinclude", "_summary", "_elements", "_total", "_contained",
+            "_containedType", "_maxresults", "_graph", "_score", "_format", "_pretty",
+        };
+
+        private readonly List<Message> _messages = [];
+        private readonly List<Criterion> _criteria = [];
+        private readonly List<Include> _includes = [];
+        private readonly HashSet<string> _seenOptions = new(StringComparer.Ordinal);
+        private readonly string _version = SearchPaths.VersionName(definitions.Version);
+        private ResultOptions _options = new();
+        private IReadOnlyList<string> _scopeTypes = [];
+
+        public (SearchRequest?, IReadOnlyList<Message>) Run()
+        {
+            var start = 0;
+            var end = text.Length;
+            while (start < end && char.IsWhiteSpace(text[start]))
+            {
+                start++;
+            }
+
+            while (end > start && char.IsWhiteSpace(text[end - 1]))
+            {
+                end--;
+            }
+
+            if (string.CompareOrdinal(text, start, "GET ", 0, 4) == 0 && end - start >= 4)
+            {
+                start += 4;
+                while (start < end && char.IsWhiteSpace(text[start]))
+                {
+                    start++;
+                }
+            }
+
+            var hasBase = false;
+            foreach (var front in (string[])["[base]/", "[base]"])
+            {
+                if (end - start >= front.Length && string.CompareOrdinal(text, start, front, 0, front.Length) == 0)
+                {
+                    start += front.Length;
+                    hasBase = true;
+                    break;
+                }
+            }
+
+            if (start == end && !hasBase)
+            {
+                Add(Severity.Error, MessageCodes.NotASearch, "There is no query.", 0, 0);
+                return (null, _messages.AsReadOnly());
+            }
+
+            var question = text.IndexOf('?', start, end - start);
+            var pathEnd = question < 0 ? end : question;
+            var scope = ReadScope(start, pathEnd);
+            if (scope is null)
+            {
+                return (null, _messages.AsReadOnly());
+            }
+
+            var segments = question < 0 ? [] : Split(question + 1, end);
+            if (scope is AllTypesScope)
+            {
+                scope = new AllTypesScope([.. segments.Where(s => s.Name == "_type").SelectMany(s => ReadTypes(s.Value))]);
+            }
+
+            _scopeTypes = SearchPaths.ScopeTypes(scope, definitions);
+            foreach (var segment in segments)
+            {
+                ReadSegment(segment, scope);
+            }
+
+            JoinNearDistance();
+            var options = _options;
+            if (options.Count == 0 && options.Summary is null or "count")
+            {
+                options = options with { Count = null, Summary = "count" };
+            }
+
+            var request = new SearchRequest(definitions.Version, scope, [.. _criteria], [.. _includes], options);
+            _messages.AddRange(RequestValidator.Validate(request, definitions));
+            return (request, _messages.AsReadOnly());
+        }
+
+        private SearchScope? ReadScope(int start, int end)
+        {
+            var path = text[start..end];
+            var offset = start;
+            var scheme = path.IndexOf("://", StringComparison.Ordinal);
+            var absolute = scheme > 0 && path[..scheme].All(c => char.IsAsciiLetterOrDigit(c) || c is '+' or '-' or '.');
+            if (absolute)
+            {
+                var slash = path.IndexOf('/', scheme + 3);
+                offset += slash < 0 ? path.Length : slash;
+                path = slash < 0 ? string.Empty : path[slash..];
+            }
+
+            var bad = false;
+            var parts = path.Split('/', StringSplitOptions.RemoveEmptyEntries).Select(p => Decode(p, false, ref bad)).ToList();
+            if (bad)
+            {
+                Add(Severity.Warning, MessageCodes.BadEncoding, "The path has a % that is not followed by two hex digits, or bytes that are not UTF-8.", start, end - start);
+            }
+
+            if (parts.Count > 0 && parts[^1] == "_search")
+            {
+                parts.RemoveAt(parts.Count - 1);
+            }
+
+            var n = parts.Count;
+            if (n == 0)
+            {
+                return new AllTypesScope([]);
+            }
+
+            var last = parts[^1];
+            var compartment = n >= 3 && SearchPaths.IsCompartment(parts[^3], definitions);
+            if (compartment && (last == "*" || SearchPaths.IsType(last, definitions)))
+            {
+                return new CompartmentScope(parts[^3], parts[^2], last == "*" ? null : last);
+            }
+
+            if (SearchPaths.IsType(last, definitions))
+            {
+                return new TypeScope(last);
+            }
+
+            if (n >= 2 && SearchPaths.IsType(parts[^2], definitions))
+            {
+                Add(Severity.Error, MessageCodes.NotASearch, $"{parts[^2]}/{last} reads one resource. A search has a resource type and then ?parameters.", start, end - start);
+                return null;
+            }
+
+            if (compartment || !absolute)
+            {
+                Add(Severity.Error, MessageCodes.UnknownResource, $"{last} is not a resource type in {_version}.", offset, end - offset,
+                    Suggestions.For(last, definitions.ResourceTypes));
+                return null;
+            }
+
+            return new AllTypesScope([]);
+        }
+
+        private List<Segment> Split(int start, int end)
+        {
+            var segments = new List<Segment>();
+            var position = start;
+            while (position <= end)
+            {
+                var amp = text.IndexOf('&', position, end - position);
+                var stop = amp < 0 ? end : amp;
+                if (stop > position)
+                {
+                    var raw = text[position..stop];
+                    var equals = raw.IndexOf('=', StringComparison.Ordinal);
+                    var bad = false;
+                    var name = Decode(equals < 0 ? raw : raw[..equals], false, ref bad);
+                    var value = equals < 0 ? string.Empty : Decode(raw[(equals + 1)..], true, ref bad);
+                    if (bad)
+                    {
+                        Add(Severity.Warning, MessageCodes.BadEncoding, "The parameter has a % that is not followed by two hex digits, or bytes that are not UTF-8. They are read as they are.", position, stop - position);
+                    }
+
+                    segments.Add(new Segment(name, value, position, stop - position));
+                }
+
+                position = stop + 1;
+            }
+
+            return segments;
+        }
+
+        private static IEnumerable<string> ReadTypes(string value) =>
+            ValueEscaping.Split(value, ',').Where(t => t.Length > 0).Select(ValueEscaping.Unescape);
+
+        private void ReadSegment(Segment segment, SearchScope scope)
+        {
+            if (segment.Value.Length == 0)
+            {
+                Add(Severity.Note, MessageCodes.EmptyValue, $"{segment.Name} has no value. FHIR ignores it, so it is left out.", segment);
+                return;
+            }
+
+            if (segment.Name == "_type")
+            {
+                if (scope is not AllTypesScope)
+                {
+                    Add(Severity.Error, MessageCodes.TypeWithScope, "_type is only for a search on all types. The path already names a type.", segment);
+                    Raw(segment);
+                }
+
+                return;
+            }
+
+            if (segment.Name == "_filter")
+            {
+                Raw(segment);
+                return;
+            }
+
+            var colon = segment.Name.IndexOf(':', StringComparison.Ordinal);
+            var baseName = colon < 0 ? segment.Name : segment.Name[..colon];
+            if (OptionNames.Contains(baseName))
+            {
+                if (baseName is "_include" or "_revinclude")
+                {
+                    ReadInclude(segment, baseName == "_revinclude", colon < 0 ? null : segment.Name[(colon + 1)..]);
+                }
+                else if (colon >= 0)
+                {
+                    Add(Severity.Error, MessageCodes.BadName, $"{baseName} has no modifiers.", segment);
+                    Raw(segment);
+                }
+                else
+                {
+                    ReadOption(segment);
+                }
+
+                return;
+            }
+
+            ReadCriterion(segment);
+        }
+
+        private void ReadCriterion(Segment segment)
+        {
+            var (name, problem) = NameReader.Read(segment.Name, _scopeTypes, definitions);
+            if (name is null)
+            {
+                Add(problem!.Severity, problem.Code, problem.Text, segment.Start, segment.Length, problem.Suggestions);
+                Raw(segment);
+                return;
+            }
+
+            var values = new List<SearchValue>();
+            var empty = false;
+            foreach (var item in ValueEscaping.Split(segment.Value, ','))
+            {
+                if (item.Length == 0)
+                {
+                    empty = true;
+                    continue;
+                }
+
+                var result = ValueReader.Read(item, name.Definition, name.Modifier, name.TypeModifier, definitions);
+                if (result.Value is null)
+                {
+                    Add(Severity.Error, result.Code!, result.Text!, segment);
+                    Raw(segment);
+                    return;
+                }
+
+                values.Add(result.Value);
+            }
+
+            if (empty)
+            {
+                Add(Severity.Note, MessageCodes.EmptyValue, $"{segment.Name} has an empty value in its list. FHIR ignores it, so it is left out.", segment);
+            }
+
+            if (values.Count > 0)
+            {
+                _criteria.Add(new ParameterCriterion(name.Steps, name.Code, name.Modifier, [.. values]));
+            }
+        }
+
+        private void ReadInclude(Segment segment, bool reverse, string? modifier)
+        {
+            var rules = definitions.Rules;
+            if (modifier is not (null or "iterate" or "recurse"))
+            {
+                Add(Severity.Error, MessageCodes.BadName, $"The only modifier of {segment.Name[..segment.Name.IndexOf(':', StringComparison.Ordinal)]} is :{rules.IterateWord}.", segment);
+                Raw(segment);
+                return;
+            }
+
+            var parts = segment.Value.Split(':');
+            Include? include = parts.Length switch
+            {
+                _ when parts.Any(p => p.Length == 0) => null,
+                1 when parts[0] == "*" => new Include(reverse, modifier is not null, null, "*", null),
+                2 => new Include(reverse, modifier is not null, parts[0], parts[1], null),
+                3 => new Include(reverse, modifier is not null, parts[0], parts[1], parts[2]),
+                _ => null,
+            };
+            if (include is null)
+            {
+                Add(Severity.Error, MessageCodes.BadValue, "An include is Type:parameter or Type:parameter:TargetType.", segment);
+                Raw(segment);
+                return;
+            }
+
+            if (modifier is not null && modifier != rules.IterateWord)
+            {
+                Add(Severity.Warning, MessageCodes.NotInVersion, $":{modifier} is not the {_version} word. {_version} uses :{rules.IterateWord}.", segment, [rules.IterateWord]);
+            }
+
+            _includes.Add(include);
+        }
+
+        private void ReadOption(Segment segment)
+        {
+            var name = segment.Name;
+            var value = segment.Value;
+            var joins = name is "_sort" or "_elements";
+            if (!joins && !_seenOptions.Add(name))
+            {
+                Add(Severity.Error, MessageCodes.RepeatedOption, $"{name} is given more than once. Only the first is used.", segment);
+                Raw(segment);
+                return;
+            }
+
+            switch (name)
+            {
+                case "_sort":
+                    ReadSort(segment);
+                    return;
+                case "_elements":
+                    var elements = value.Split(',');
+                    if (elements.Any(e => e.Length == 0))
+                    {
+                        Add(Severity.Note, MessageCodes.EmptyValue, "_elements has an empty name in its list. It is left out.", segment);
+                    }
+
+                    _options = _options with { Elements = [.. _options.Elements, .. elements.Where(e => e.Length > 0)] };
+                    return;
+                case "_count" or "_maxresults":
+                    if (!int.TryParse(value, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var number))
+                    {
+                        BadOption(segment, "a whole number");
+                        return;
+                    }
+
+                    _options = name == "_count" ? _options with { Count = number } : _options with { MaxResults = number };
+                    return;
+                case "_score" or "_pretty":
+                    if (value is not ("true" or "false"))
+                    {
+                        BadOption(segment, "true or false");
+                        return;
+                    }
+
+                    _options = name == "_score" ? _options with { Score = value == "true" } : _options with { Pretty = value == "true" };
+                    return;
+                case "_summary":
+                    _options = _options with { Summary = value };
+                    return;
+                case "_total":
+                    _options = _options with { Total = value };
+                    return;
+                case "_contained":
+                    _options = _options with { Contained = value };
+                    return;
+                case "_containedType":
+                    _options = _options with { ContainedType = value };
+                    return;
+                case "_graph":
+                    _options = _options with { Graph = value };
+                    return;
+                default:
+                    _options = _options with { Format = value };
+                    return;
+            }
+        }
+
+        private void ReadSort(Segment segment)
+        {
+            var keys = new List<SortKey>();
+            var items = segment.Value.Split(',');
+            foreach (var item in items.Where(i => i.Length > 0))
+            {
+                var descending = item.StartsWith('-');
+                var parts = item[(descending ? 1 : 0)..].Split(':');
+                if (parts.Length > 2 || parts.Any(p => p.Length == 0))
+                {
+                    BadOption(segment, "a list of parameters, each with - in front to sort high to low");
+                    return;
+                }
+
+                Modifier? modifier = null;
+                if (parts.Length == 2)
+                {
+                    modifier = SyntaxNames.ParseModifier(parts[1]);
+                    if (modifier is null)
+                    {
+                        Add(Severity.Error, MessageCodes.UnknownModifier, $":{parts[1]} is not a FHIR modifier.", segment);
+                        Raw(segment);
+                        return;
+                    }
+                }
+
+                keys.Add(new SortKey(parts[0], descending, modifier));
+            }
+
+            if (keys.Count < items.Length)
+            {
+                Add(Severity.Note, MessageCodes.EmptyValue, "_sort has an empty key in its list. It is left out.", segment);
+            }
+
+            _options = _options with { Sort = [.. _options.Sort, .. keys] };
+        }
+
+        private void BadOption(Segment segment, string expected)
+        {
+            Add(Severity.Error, MessageCodes.BadOptionValue, $"{segment.Name} takes {expected}.", segment);
+            Raw(segment);
+        }
+
+        // STU3 writes the distance of near as a second parameter. Join it to the one near value it belongs to.
+        private void JoinNearDistance()
+        {
+            if (definitions.Version != FhirVersion.Stu3)
+            {
+                return;
+            }
+
+            var distances = _criteria.OfType<ParameterCriterion>().Where(c => c is
+            {
+                Code: "near-distance", Modifier: null, Values: [QuantityValue { Prefix: null, System: null }],
+            }).ToList();
+            if (distances.Count != 1)
+            {
+                return;
+            }
+
+            var distance = distances[0];
+            var nears = _criteria.OfType<ParameterCriterion>().Where(c => c is
+            {
+                Code: "near", Modifier: null, Values: [NearValue { Distance: null, Units: null }],
+            } && c.Steps.Equals(distance.Steps)).ToList();
+            if (nears.Count != 1)
+            {
+                return;
+            }
+
+            var quantity = (QuantityValue)distance.Values[0];
+            var near = (NearValue)nears[0].Values[0];
+            _criteria[_criteria.IndexOf(nears[0])] = nears[0] with
+            {
+                Values = [near with { Distance = quantity.Number, Units = quantity.Unit }],
+            };
+            _criteria.Remove(distance);
+        }
+
+        private void Raw(Segment segment) => _criteria.Add(new RawCriterion(segment.Name, segment.Value));
+
+        private void Add(Severity severity, string code, string message, Segment segment, IReadOnlyList<string>? suggestions = null) =>
+            Add(severity, code, message, segment.Start, segment.Length, suggestions);
+
+        private void Add(Severity severity, string code, string message, int start, int length, IReadOnlyList<string>? suggestions = null) =>
+            _messages.Add(new Message(severity, code, message, start, length, suggestions ?? []));
+    }
+
+    /// <summary>
+    /// Percent-decodes text. A <c>+</c> is a space, except in a value before <c>hh:mm</c> at the end of a date, where it
+    /// starts a time zone. A <c>%</c> that is not followed by two hex digits stays as it is.
+    /// </summary>
+    private static string Decode(string text, bool value, ref bool bad)
+    {
+        if (text.IndexOfAny(['%', '+']) < 0)
+        {
+            return text;
+        }
+
+        var builder = new StringBuilder(text.Length);
+        var bytes = new List<byte>();
+        for (var i = 0; i < text.Length; i++)
+        {
+            var c = text[i];
+            if (c == '%' && i + 2 < text.Length && IsHex(text[i + 1]) && IsHex(text[i + 2]))
+            {
+                bytes.Add(byte.Parse(text.AsSpan(i + 1, 2), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture));
+                i += 2;
+                continue;
+            }
+
+            Flush(builder, bytes, ref bad);
+            if (c == '%')
+            {
+                bad = true;
+            }
+
+            builder.Append(c == '+' && !(value && StartsTimeZone(text, i)) ? ' ' : c);
+        }
+
+        Flush(builder, bytes, ref bad);
+        return builder.ToString();
+    }
+
+    private static readonly UTF8Encoding StrictUtf8 = new(false, true);
+
+    private static void Flush(StringBuilder builder, List<byte> bytes, ref bool bad)
+    {
+        if (bytes.Count == 0)
+        {
+            return;
+        }
+
+        var array = bytes.ToArray();
+        try
+        {
+            builder.Append(StrictUtf8.GetString(array));
+        }
+        catch (DecoderFallbackException)
+        {
+            bad = true;
+            builder.Append(Encoding.UTF8.GetString(array));
+        }
+
+        bytes.Clear();
+    }
+
+    private static bool IsHex(char c) => char.IsAsciiHexDigit(c);
+
+    // A + after a digit and before hh:mm at the end of the value or of one part of it.
+    private static bool StartsTimeZone(string text, int i) =>
+        i > 0 && char.IsAsciiDigit(text[i - 1])
+        && i + 6 <= text.Length
+        && char.IsAsciiDigit(text[i + 1]) && char.IsAsciiDigit(text[i + 2]) && text[i + 3] == ':'
+        && char.IsAsciiDigit(text[i + 4]) && char.IsAsciiDigit(text[i + 5])
+        && (i + 6 == text.Length || text[i + 6] is ',' or '|' or '$');
+}

@@ -1,0 +1,141 @@
+namespace HotSearch;
+
+/// <summary>How serious a message is.</summary>
+public enum Severity
+{
+    /// <summary>Information. The result is still what was asked.</summary>
+    Note,
+
+    /// <summary>The result can be different from what was meant, or a server can reject it.</summary>
+    Warning,
+
+    /// <summary>The input is not valid. The part with the error is not used, or the result is not given.</summary>
+    Error,
+}
+
+/// <summary>A problem or a note about the input.</summary>
+/// <param name="Severity">How serious the message is.</param>
+/// <param name="Code">A stable kebab-case id, one of the <see cref="MessageCodes"/>.</param>
+/// <param name="Text">The message for people. The wording can change.</param>
+/// <param name="Start">The position in the input of the part that the message is about.</param>
+/// <param name="Length">The length of that part. 0 with a <paramref name="Start"/> of 0 means the whole input.</param>
+/// <param name="Suggestions">Replacement text that could be meant, best first. Empty when there is none.</param>
+public sealed record Message(Severity Severity, string Code, string Text, int Start, int Length, IReadOnlyList<string> Suggestions);
+
+/// <summary>The codes of <see cref="Message"/>. They do not change between releases.</summary>
+public static class MessageCodes
+{
+    /// <summary>Error: the path is a read of one resource, such as <c>Patient/23</c>, not a search.</summary>
+    public const string NotASearch = "not-a-search";
+
+    /// <summary>Error: a resource type that the version does not define.</summary>
+    public const string UnknownResource = "unknown-resource";
+
+    /// <summary>Error: a compartment type that is not a compartment.</summary>
+    public const string NotACompartment = "not-a-compartment";
+
+    /// <summary>Error: the compartment cannot contain the resource type.</summary>
+    public const string NotInCompartment = "not-in-compartment";
+
+    /// <summary>Error: a compartment id or reference id that is not a valid FHIR id.</summary>
+    public const string BadId = "bad-id";
+
+    /// <summary>Error: <c>_type</c> on a search that already names a type in its path.</summary>
+    public const string TypeWithScope = "type-with-scope";
+
+    /// <summary>Warning: a parameter, or a type in a parameter name, that the version does not define.</summary>
+    public const string UnknownParameter = "unknown-parameter";
+
+    /// <summary>
+    /// A parameter or option that another FHIR version has. A warning for a search parameter, which is then passed
+    /// through as it is; an error for a result option, a scope or an include wildcard.
+    /// </summary>
+    public const string NotInVersion = "not-in-version";
+
+    /// <summary>Error: a parameter name that cannot be read, such as <c>_has:Observation</c>.</summary>
+    public const string BadName = "bad-name";
+
+    /// <summary>Error: a modifier that FHIR does not define.</summary>
+    public const string UnknownModifier = "unknown-modifier";
+
+    /// <summary>Error: a modifier that the parameter type does not allow.</summary>
+    public const string ModifierNotAllowed = "modifier-not-allowed";
+
+    /// <summary>Error: a prefix on a parameter that is not a number, date or quantity.</summary>
+    public const string PrefixNotAllowed = "prefix-not-allowed";
+
+    /// <summary>Error: a system on a token whose element has no system, such as a ContactPoint.</summary>
+    public const string PipeNotAllowed = "pipe-not-allowed";
+
+    /// <summary>Error: a code that is not in the fixed list of codes of the element.</summary>
+    public const string UnknownCode = "unknown-code";
+
+    /// <summary>Warning: <c>:not</c> with several values, which matches almost everything.</summary>
+    public const string NotWithList = "not-with-list";
+
+    /// <summary>Error: a value that the parameter or modifier cannot take.</summary>
+    public const string BadValue = "bad-value";
+
+    /// <summary>Error: a date that is not in a FHIR date form, or is not a real date.</summary>
+    public const string BadDate = "bad-date";
+
+    /// <summary>Error: a number that is not a decimal number.</summary>
+    public const string BadNumber = "bad-number";
+
+    /// <summary>Error: a composite value with the wrong number of parts.</summary>
+    public const string BadComposite = "bad-composite";
+
+    /// <summary>Error: a <c>near</c> value with coordinates or a distance that are not valid.</summary>
+    public const string BadNear = "bad-near";
+
+    /// <summary>Error: <c>:above</c> or <c>:below</c> on a URN.</summary>
+    public const string UrnNotAllowed = "urn-not-allowed";
+
+    /// <summary>Warning: a chain with no type, where several target types have the next parameter.</summary>
+    public const string ChainTargetUnclear = "chain-target-unclear";
+
+    /// <summary>Error: a chain through <c>:identifier</c>, which does not refer to a resource.</summary>
+    public const string ChainThroughIdentifier = "chain-through-identifier";
+
+    /// <summary>Error: a chain through a parameter that is not a reference.</summary>
+    public const string ChainNeedsReference = "chain-needs-reference";
+
+    /// <summary>
+    /// A type that the reference parameter cannot refer to. An error on a chain or an include; a warning on a
+    /// reference value.
+    /// </summary>
+    public const string NotATarget = "not-a-target";
+
+    /// <summary>Error: a <c>_has</c> whose reference parameter cannot refer to the type before it.</summary>
+    public const string NoLink = "no-link";
+
+    /// <summary>Warning: <c>:missing=true</c> and a value for the same parameter, which together match nothing.</summary>
+    public const string MissingWithValue = "missing-with-value";
+
+    /// <summary>Error: an include of a parameter that is not a reference.</summary>
+    public const string IncludeNeedsReference = "include-needs-reference";
+
+    /// <summary>Error: an include with <c>_summary=text</c>.</summary>
+    public const string IncludeWithSummaryText = "include-with-summary-text";
+
+    /// <summary>Error: more than one <c>_query</c>.</summary>
+    public const string OneQueryOnly = "one-query-only";
+
+    /// <summary>Error: a parameter that not every type of the search has.</summary>
+    public const string NotSharedByTypes = "not-shared-by-types";
+
+    /// <summary>Error: a result option that is given more than once.</summary>
+    public const string RepeatedOption = "repeated-option";
+
+    /// <summary>Error: a result option with a value that it cannot take.</summary>
+    public const string BadOptionValue = "bad-option-value";
+
+    /// <summary>Error: an <c>_elements</c> name that is not an element of the type.</summary>
+    public const string UnknownElement = "unknown-element";
+
+    /// <summary>Warning: a percent sign that is not followed by two hex digits, or bytes that are not UTF-8.</summary>
+    public const string BadEncoding = "bad-encoding";
+
+    /// <summary>Note: an empty value, which FHIR ignores, so it is left out.</summary>
+    public const string EmptyValue = "empty-value";
+}

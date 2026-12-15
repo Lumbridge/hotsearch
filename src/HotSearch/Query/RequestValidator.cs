@@ -1,0 +1,564 @@
+using HotSearch.Definitions;
+
+namespace HotSearch.Query;
+
+/// <summary>
+/// Checks a <see cref="SearchRequest"/> against the definitions of its version: types, parameters, modifiers, prefixes,
+/// values, includes and result options. A <see cref="RawCriterion"/> is not checked.
+/// </summary>
+public static class RequestValidator
+{
+    private static readonly string[] NoSystemTypes = ["ContactPoint", "uri", "boolean"];
+
+    /// <summary>Checks a request.</summary>
+    /// <param name="request">The request.</param>
+    /// <param name="definitions">The definitions of the request's version.</param>
+    /// <returns>The problems, in a stable order. Each has position 0 and length 0, which means the whole request.</returns>
+    /// <exception cref="ArgumentNullException">An argument is null.</exception>
+    /// <exception cref="ArgumentException">The definitions are for another version.</exception>
+    public static IReadOnlyList<Message> Validate(SearchRequest request, FhirDefinitions definitions)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(definitions);
+        if (request.Version != definitions.Version)
+        {
+            throw new ArgumentException($"The request is {request.Version} but the definitions are {definitions.Version}.", nameof(definitions));
+        }
+
+        return new Checker(request, definitions).Run().AsReadOnly();
+    }
+
+    private sealed class Checker(SearchRequest request, FhirDefinitions definitions)
+    {
+        private readonly List<Message> _messages = [];
+        private readonly VersionRules _rules = definitions.Rules;
+        private readonly string _version = SearchPaths.VersionName(definitions.Version);
+
+        // The known types of the scope; empty means any type.
+        private IReadOnlyList<string> _types = [];
+
+        public List<Message> Run()
+        {
+            if (!CheckScope())
+            {
+                return _messages;
+            }
+
+            var parameters = request.Criteria.OfType<ParameterCriterion>().ToList();
+            foreach (var criterion in parameters)
+            {
+                CheckCriterion(criterion);
+            }
+
+            CheckMissingWithValue(parameters);
+            if (parameters.Where(c => c is { Code: "_query", Steps.Count: 0 }).Sum(c => c.Values.Count) > 1)
+            {
+                Error(MessageCodes.OneQueryOnly, "A search can use only one named query (_query).");
+            }
+
+            foreach (var include in request.Includes)
+            {
+                CheckInclude(include);
+            }
+
+            if (request.Includes.Count > 0 && request.Options.Summary == "text")
+            {
+                Error(MessageCodes.IncludeWithSummaryText, "_summary=text cannot be used with _include or _revinclude.");
+            }
+
+            CheckOptions(request.Options);
+            return _messages;
+        }
+
+        // False when the scope type is not known, so nothing else can be checked.
+        private bool CheckScope()
+        {
+            switch (request.Scope)
+            {
+                case TypeScope type:
+                    if (!IsType(type.ResourceType))
+                    {
+                        UnknownResource(type.ResourceType);
+                        return false;
+                    }
+
+                    break;
+                case AllTypesScope all:
+                    foreach (var name in all.Types.Where(t => !IsType(t)))
+                    {
+                        UnknownResource(name);
+                    }
+
+                    if (all.Types.Count > 0 && !all.Types.Any(IsType))
+                    {
+                        return false;
+                    }
+
+                    break;
+                case CompartmentScope compartment:
+                    if (!SearchPaths.IsCompartment(compartment.Compartment, definitions))
+                    {
+                        Error(MessageCodes.NotACompartment, $"{compartment.Compartment} is not a compartment in {_version}.");
+                        return false;
+                    }
+
+                    if (!ValueReader.IsId(compartment.Id))
+                    {
+                        Error(MessageCodes.BadId, "An id is 1 to 64 letters, digits, hyphens and full stops.");
+                    }
+
+                    if (compartment.ResourceType is null)
+                    {
+                        if (definitions.Version < FhirVersion.R5)
+                        {
+                            Error(MessageCodes.NotInVersion, $"A search of all types in a compartment ({compartment.Compartment}/id/*) is in R5, not {_version}.");
+                        }
+                    }
+                    else if (!IsType(compartment.ResourceType))
+                    {
+                        UnknownResource(compartment.ResourceType);
+                        return false;
+                    }
+                    else if (!definitions.IsInCompartment(compartment.Compartment, compartment.ResourceType))
+                    {
+                        Error(MessageCodes.NotInCompartment, $"The {compartment.Compartment} compartment cannot contain {compartment.ResourceType}.");
+                    }
+
+                    break;
+                default:
+                    throw new ArgumentOutOfRangeException(nameof(request), request.Scope, "Unknown search scope.");
+            }
+
+            _types = SearchPaths.ScopeTypes(request.Scope, definitions);
+            return true;
+        }
+
+        private void CheckCriterion(ParameterCriterion criterion)
+        {
+            var first = criterion.Steps.Count == 0 ? criterion.Code : (criterion.Steps[0] as ChainStep)?.Code;
+            if (first is not null)
+            {
+                CheckShared(first);
+            }
+
+            var current = _types;
+            for (var i = 0; i < criterion.Steps.Count; i++)
+            {
+                switch (criterion.Steps[i])
+                {
+                    case HasStep has:
+                        if (!IsType(has.SourceType))
+                        {
+                            UnknownResource(has.SourceType);
+                            return;
+                        }
+
+                        if (definitions.Find(has.SourceType, has.ReferenceCode) is not { } link)
+                        {
+                            UnknownParameter(has.ReferenceCode, [has.SourceType]);
+                            return;
+                        }
+
+                        if (link.Type != ParameterType.Reference
+                            || (current.Count > 0 && !current.Any(t => link.Targets.Contains(t))))
+                        {
+                            Error(MessageCodes.NoLink, $"{has.SourceType}.{has.ReferenceCode} cannot refer to {string.Join(" or ", current)}.");
+                        }
+
+                        current = [has.SourceType];
+                        break;
+                    case ChainStep chain:
+                        if (SearchPaths.Find(current, chain.Code, definitions) is not { } reference)
+                        {
+                            UnknownParameter(chain.Code, current);
+                            return;
+                        }
+
+                        if (reference.Type != ParameterType.Reference)
+                        {
+                            Error(MessageCodes.ChainNeedsReference, $"{chain.Code} is not a reference, so it cannot be chained.");
+                            return;
+                        }
+
+                        var targets = SearchPaths.Targets(current, chain.Code, definitions);
+                        if (chain.TargetType is { } target)
+                        {
+                            if (!IsType(target))
+                            {
+                                UnknownResource(target);
+                                return;
+                            }
+
+                            if (targets.Count > 0 && !targets.Contains(target))
+                            {
+                                Error(MessageCodes.NotATarget, $"{chain.Code} cannot refer to {target}.");
+                            }
+
+                            current = [target];
+                        }
+                        else
+                        {
+                            var next = targets.Count > 0 ? targets : definitions.ResourceTypes;
+                            var nextCode = i + 1 < criterion.Steps.Count ? (criterion.Steps[i + 1] as ChainStep)?.Code : criterion.Code;
+                            if (nextCode is not null)
+                            {
+                                CheckChainTarget(chain.Code, nextCode, targets, next);
+                            }
+
+                            current = next;
+                        }
+
+                        break;
+                    default:
+                        throw new ArgumentOutOfRangeException(nameof(criterion), criterion.Steps[i], "Unknown path step.");
+                }
+            }
+
+            if (SearchPaths.Find(current, criterion.Code, definitions) is not { } parameter)
+            {
+                UnknownParameter(criterion.Code, current);
+                return;
+            }
+
+            if (criterion.Modifier is { } modifier && !_rules.Allows(modifier, parameter))
+            {
+                Error(MessageCodes.ModifierNotAllowed, $":{SyntaxNames.ModifierName(modifier)} cannot be used on {criterion.Code} in {_version}.");
+            }
+
+            foreach (var value in criterion.Values)
+            {
+                CheckValue(value, parameter, criterion.Modifier);
+            }
+
+            if (criterion.Modifier == Modifier.Not && criterion.Values.Count > 1)
+            {
+                Warning(
+                    MessageCodes.NotWithList,
+                    $"{criterion.Code}:not with several values matches a resource that lacks any one of them, which is almost every resource. Give each value its own {criterion.Code}:not.");
+            }
+        }
+
+        // The first parameter of a criterion must be on every type of the search, or common when there is no type.
+        private void CheckShared(string code)
+        {
+            if (_types.Count == 0)
+            {
+                if (SearchPaths.Find(_types, code, definitions) is { } parameter && !SearchPaths.IsCommon(parameter))
+                {
+                    Error(MessageCodes.NotSharedByTypes, $"A search of all types can use only the parameters that every type has. {code} is not one.");
+                }
+
+                return;
+            }
+
+            var lacking = _types.Where(t => definitions.Find(t, code) is null).ToList();
+            if (lacking.Count > 0 && lacking.Count < _types.Count)
+            {
+                Error(MessageCodes.NotSharedByTypes, $"{code} is not a parameter of {string.Join(", ", lacking)}. Every type of the search must have it.");
+            }
+        }
+
+        private void CheckChainTarget(string code, string nextCode, IReadOnlyList<string> targets, IReadOnlyList<string> next)
+        {
+            var plain = code.Replace("-", string.Empty, StringComparison.Ordinal);
+            if (targets.Any(t => string.Equals(t, plain, StringComparison.OrdinalIgnoreCase)))
+            {
+                return;
+            }
+
+            var having = next.Where(t => definitions.Find(t, nextCode) is not null).ToList();
+            if (having.Count >= 2)
+            {
+                Warning(
+                    MessageCodes.ChainTargetUnclear,
+                    $"{code} can refer to {having.Count} types that have {nextCode}: {string.Join(", ", having)}. Name the type if only one is meant.",
+                    [.. having.Take(Suggestions.Limit).Select(t => $"{code}:{t}")]);
+            }
+        }
+
+        private void CheckValue(SearchValue value, ParameterDefinition parameter, Modifier? modifier)
+        {
+            switch (value)
+            {
+                case TokenValue token:
+                    if (parameter.Type == ParameterType.Token && token.System is not null && parameter.ElementTypes.Count > 0
+                        && parameter.ElementTypes.All(t => NoSystemTypes.Contains(t, StringComparer.Ordinal)))
+                    {
+                        Error(
+                            MessageCodes.PipeNotAllowed,
+                            $"{parameter.Code} is a {string.Join(" or ", parameter.ElementTypes)}, which has no system, so the value cannot have a | in it. Write \\| for a | in the value.");
+                    }
+
+                    if (parameter.Codes.Count > 0 && modifier is null or Modifier.Not && token.Code is not null
+                        && !parameter.Codes.Contains(token.Code, StringComparer.Ordinal))
+                    {
+                        Error(
+                            MessageCodes.UnknownCode,
+                            $"\"{token.Code}\" is not a code of {parameter.Code}. The codes are {string.Join(", ", parameter.Codes)}.",
+                            Suggestions.For(token.Code, parameter.Codes));
+                    }
+
+                    break;
+                case OrderedValue ordered:
+                    CheckPrefix(ordered.Prefix, parameter);
+                    if (parameter.Type == ParameterType.Date && !ValueReader.IsDate(ordered.Literal))
+                    {
+                        Error(MessageCodes.BadDate, $"\"{ordered.Literal}\" is not a FHIR date.");
+                    }
+                    else if (parameter.Type == ParameterType.Number && !ValueReader.IsNumber(ordered.Literal))
+                    {
+                        Error(MessageCodes.BadNumber, $"\"{ordered.Literal}\" is not a number.");
+                    }
+
+                    break;
+                case QuantityValue quantity:
+                    CheckPrefix(quantity.Prefix, parameter);
+                    if (!ValueReader.IsNumber(quantity.Number))
+                    {
+                        Error(MessageCodes.BadNumber, $"\"{quantity.Number}\" is not a number.");
+                    }
+
+                    break;
+                case ReferenceValue reference:
+                    if (!ValueReader.IsId(reference.Id))
+                    {
+                        Error(MessageCodes.BadId, $"\"{reference.Id}\" is not an id. An id is 1 to 64 letters, digits, hyphens and full stops.");
+                    }
+
+                    if (reference.Type is { } type)
+                    {
+                        if (!IsType(type))
+                        {
+                            UnknownResource(type);
+                        }
+                        else if (parameter.Type == ParameterType.Reference && parameter.Targets.Count > 0 && !parameter.Targets.Contains(type))
+                        {
+                            Warning(MessageCodes.NotATarget, $"{parameter.Code} cannot refer to {type}, so this value matches nothing.");
+                        }
+                    }
+
+                    break;
+                case TextValue text:
+                    if (parameter.Type == ParameterType.Uri && modifier is Modifier.Above or Modifier.Below
+                        && text.Text.StartsWith("urn:", StringComparison.OrdinalIgnoreCase))
+                    {
+                        Error(MessageCodes.UrnNotAllowed, ":above and :below work on URLs, not URNs.");
+                    }
+
+                    break;
+                case CompositeValue composite:
+                    if (composite.Parts.Count != parameter.Components.Count)
+                    {
+                        Error(MessageCodes.BadComposite, $"{parameter.Code} takes {parameter.Components.Count} parts joined with $.");
+                        break;
+                    }
+
+                    for (var i = 0; i < composite.Parts.Count; i++)
+                    {
+                        if (definitions.Find(parameter.Resource, parameter.Components[i].Code) is { } component)
+                        {
+                            CheckValue(composite.Parts[i], component, null);
+                        }
+                    }
+
+                    break;
+                case NearValue near:
+                    if (ValueReader.NearProblem(near) is { } problem)
+                    {
+                        Error(MessageCodes.BadNear, problem);
+                    }
+
+                    break;
+            }
+        }
+
+        private void CheckPrefix(Prefix? prefix, ParameterDefinition parameter)
+        {
+            if (prefix is not null && !_rules.AllowsPrefix(parameter.Type))
+            {
+                Error(MessageCodes.PrefixNotAllowed, $"{parameter.Code} is not a number, date or quantity, so it cannot take a prefix such as gt.");
+            }
+        }
+
+        private void CheckMissingWithValue(List<ParameterCriterion> criteria)
+        {
+            foreach (var group in criteria.GroupBy(c => (c.Steps, c.Code)))
+            {
+                if (group.Any(c => c.Modifier == Modifier.Missing && c.Values.Contains(new BooleanValue(true)))
+                    && group.Any(c => c.Modifier != Modifier.Missing))
+                {
+                    Warning(MessageCodes.MissingWithValue, $"{group.Key.Code}:missing=true and a value for {group.Key.Code} together match nothing.");
+                }
+            }
+        }
+
+        private void CheckInclude(Include include)
+        {
+            if (include.SourceType is null)
+            {
+                if (include.Code != "*" || include.TargetType is not null)
+                {
+                    Error(MessageCodes.BadValue, "An include needs a source type, such as Observation:subject.");
+                }
+                else if (!_rules.AllowsFullIncludeWildcard)
+                {
+                    Error(MessageCodes.NotInVersion, $"An include of * alone is in R5, not {_version}. Use Type:*.");
+                }
+
+                return;
+            }
+
+            if (!IsType(include.SourceType))
+            {
+                UnknownResource(include.SourceType);
+                return;
+            }
+
+            if (include.Code == "*")
+            {
+                return;
+            }
+
+            if (definitions.Find(include.SourceType, include.Code) is not { } parameter)
+            {
+                UnknownParameter(include.Code, [include.SourceType]);
+                return;
+            }
+
+            if (parameter.Type != ParameterType.Reference)
+            {
+                Error(MessageCodes.IncludeNeedsReference, $"{include.SourceType}:{include.Code} is not a reference, so it cannot be included.");
+                return;
+            }
+
+            if (include.TargetType is { } target)
+            {
+                if (!IsType(target))
+                {
+                    UnknownResource(target);
+                }
+                else if (parameter.Targets.Count > 0 && !parameter.Targets.Contains(target))
+                {
+                    Error(MessageCodes.NotATarget, $"{include.SourceType}:{include.Code} cannot refer to {target}.");
+                }
+            }
+        }
+
+        private void CheckOptions(ResultOptions options)
+        {
+            foreach (var key in options.Sort)
+            {
+                CheckSortKey(key);
+            }
+
+            if (options.Count < 0)
+            {
+                Error(MessageCodes.BadOptionValue, "_count cannot be negative.");
+            }
+
+            if (options.MaxResults is { } max && HasOption("_maxresults") && max < 0)
+            {
+                Error(MessageCodes.BadOptionValue, "_maxresults cannot be negative.");
+            }
+
+            CheckChoice("_summary", options.Summary, ["true", "text", "data", "count", "false"]);
+            if (options.Total is not null && HasOption("_total"))
+            {
+                CheckChoice("_total", options.Total, ["none", "estimate", "accurate"]);
+            }
+
+            CheckChoice("_contained", options.Contained, ["true", "false", "both"]);
+            CheckChoice("_containedType", options.ContainedType, ["container", "contained"]);
+            if (options.Graph is not null)
+            {
+                HasOption("_graph");
+            }
+
+            if (options.Score is not null)
+            {
+                HasOption("_score");
+            }
+
+            if (_types.Count > 0)
+            {
+                foreach (var element in options.Elements)
+                {
+                    CheckElement(element);
+                }
+            }
+        }
+
+        private void CheckSortKey(SortKey key)
+        {
+            if (key.Code == "_score" && _rules.HasParameter("_score"))
+            {
+                // Sort by relevance (R5).
+            }
+            else if (SearchPaths.Find(_types, key.Code, definitions) is not { } parameter)
+            {
+                UnknownParameter(key.Code, _types);
+            }
+            else if (_types.Count == 0 ? !SearchPaths.IsCommon(parameter) : _types.Any(t => definitions.Find(t, key.Code) is null))
+            {
+                Error(MessageCodes.NotSharedByTypes, $"_sort by {key.Code} needs a parameter that every type of the search has.");
+            }
+
+            if (key.Modifier is { } modifier && !(modifier == Modifier.Text && definitions.Version >= FhirVersion.R5))
+            {
+                Error(MessageCodes.ModifierNotAllowed, $"_sort can take only :text, and only in R5. :{SyntaxNames.ModifierName(modifier)} is not allowed.");
+            }
+        }
+
+        private void CheckElement(string element)
+        {
+            var dot = element.IndexOf('.', StringComparison.Ordinal);
+            var types = dot < 0 ? _types : [element[..dot]];
+            var name = dot < 0 ? element : element[(dot + 1)..];
+            if (!types.Any(t => definitions.RootElements(t).Contains(name, StringComparer.Ordinal)))
+            {
+                Error(
+                    MessageCodes.UnknownElement,
+                    $"{element} is not an element of {string.Join(" or ", types)}. Element names are case-sensitive, such as birthDate.",
+                    Suggestions.For(name, types.SelectMany(definitions.RootElements)));
+            }
+        }
+
+        private void CheckChoice(string name, string? value, string[] allowed)
+        {
+            if (value is not null && !allowed.Contains(value, StringComparer.Ordinal))
+            {
+                Error(MessageCodes.BadOptionValue, $"{name} takes {string.Join(", ", allowed)}.", Suggestions.For(value, allowed));
+            }
+        }
+
+        // True when the version has the option; else adds an error.
+        private bool HasOption(string name)
+        {
+            if (_rules.HasParameter(name))
+            {
+                return true;
+            }
+
+            var other = SearchPaths.OtherVersionWith(name, definitions.Version);
+            Error(MessageCodes.NotInVersion, $"{name} is in {(other is { } v ? SearchPaths.VersionName(v) : "another version")}, not {_version}.");
+            return false;
+        }
+
+        private bool IsType(string name) => SearchPaths.IsType(name, definitions);
+
+        private void UnknownResource(string name) =>
+            Error(MessageCodes.UnknownResource, $"{name} is not a resource type in {_version}.", Suggestions.For(name, definitions.ResourceTypes));
+
+        private void UnknownParameter(string code, IReadOnlyList<string> types)
+        {
+            var problem = NameReader.UnknownCode(code, types, definitions);
+            _messages.Add(new Message(problem.Severity, problem.Code, problem.Text, 0, 0, problem.Suggestions));
+        }
+
+        private void Error(string code, string text, IReadOnlyList<string>? suggestions = null) =>
+            _messages.Add(new Message(Severity.Error, code, text, 0, 0, suggestions ?? []));
+
+        private void Warning(string code, string text, IReadOnlyList<string>? suggestions = null) =>
+            _messages.Add(new Message(Severity.Warning, code, text, 0, 0, suggestions ?? []));
+    }
+}

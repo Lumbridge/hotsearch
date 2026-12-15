@@ -239,37 +239,9 @@ public static class QueryWriter
         }
     }
 
-    private static string ModifierName(Modifier modifier) => modifier switch
-    {
-        Modifier.Missing => "missing",
-        Modifier.Exact => "exact",
-        Modifier.Contains => "contains",
-        Modifier.Text => "text",
-        Modifier.Not => "not",
-        Modifier.Above => "above",
-        Modifier.Below => "below",
-        Modifier.In => "in",
-        Modifier.NotIn => "not-in",
-        Modifier.OfType => "of-type",
-        Modifier.Identifier => "identifier",
-        Modifier.CodeText => "code-text",
-        Modifier.TextAdvanced => "text-advanced",
-        _ => throw new ArgumentOutOfRangeException(nameof(modifier), modifier, "Unknown modifier."),
-    };
+    private static string ModifierName(Modifier modifier) => SyntaxNames.ModifierName(modifier);
 
-    private static string PrefixName(Prefix? prefix) => prefix is null ? string.Empty : prefix.Value switch
-    {
-        Prefix.Eq => "eq",
-        Prefix.Ne => "ne",
-        Prefix.Gt => "gt",
-        Prefix.Lt => "lt",
-        Prefix.Ge => "ge",
-        Prefix.Le => "le",
-        Prefix.Sa => "sa",
-        Prefix.Eb => "eb",
-        Prefix.Ap => "ap",
-        _ => throw new ArgumentOutOfRangeException(nameof(prefix), prefix, "Unknown prefix."),
-    };
+    private static string PrefixName(Prefix? prefix) => SyntaxNames.PrefixName(prefix);
 
     private static string Join(List<(string Name, string Value)> parameters, Func<string, string> value) =>
         string.Join('&', parameters.Select(p => EncodeName(p.Name) + "=" + value(p.Value)));
