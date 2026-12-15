@@ -43,13 +43,10 @@ internal sealed partial class EnglishParser
     }
 
     // "value": the value parameter that the shape of the value gives. A number, with or without a unit, is the
-    // quantity; another date form is the date; a code system or a | is the concept; quotes or letters are the string;
-    // a word with letters and digits can be the string or the code.
-    /// <param name="draft">The draft.</param>
-    /// <param name="members">The value parameters of the group.</param>
-    /// <param name="position">The position of the value.</param>
-    /// <param name="quiet">True for a repeat with no name, where "in" or "on" with no date can start another clause.</param>
-    private List<ValueParse> ValueGroupValues(Draft draft, IReadOnlyList<ParameterDefinition> members, int position, bool quiet = false)
+    // quantity, except a bare year after a time word such as "after"; another date form is the date; a code system or
+    // a | is the concept; quotes or letters are the string; a word with letters and digits can be the string or the
+    // code.
+    private List<ValueParse> ValueGroupValues(Draft draft, IReadOnlyList<ParameterDefinition> members, int position)
     {
         var group = members[0].Code[..members[0].Code.LastIndexOf('-')];
         ParameterDefinition? Member(string suffix) => members.FirstOrDefault(m => m.Code == $"{group}-{suffix}");
@@ -70,17 +67,20 @@ internal sealed partial class EnglishParser
         var words = PhraseMatches(position);
         if (words.Count > 0)
         {
+            // A time word with a bare year is a date: "value after 1980" (R34).
             var shapes = words.Select(w => (w.Word, Shape: w.Next == _tokens.Count ? ValueShape.Other : Shape(w.Next, w.Joined))).ToList();
-            var numbers = shapes.Any(s => s.Shape == ValueShape.Number && s.Word.Kind != CompareKind.OnDate);
-            var dates = shapes.Any(s => s.Shape == ValueShape.Date || s.Word.Kind == CompareKind.OnDate);
+            var years = words.Any(w => w.Joined is null && w.Word.Use == WordUse.Time && IsBareYear(w.Next));
+            var numbers = shapes.Any(s => s.Shape == ValueShape.Number && s.Word.Kind != CompareKind.OnDate)
+                && !words.All(w => w.Joined is null && w.Word.Use == WordUse.Time && IsBareYear(w.Next));
+            var dates = years || shapes.Any(s => s.Shape == ValueShape.Date || s.Word.Kind == CompareKind.OnDate);
             if (numbers)
             {
-                Read(quantity, "quantity", m => ComparisonValues(draft, m, position, new ReadMode(NeedPhrase: true, Quiet: quiet)));
+                Read(quantity, "quantity", m => ComparisonValues(draft, m, position, new ReadMode(NeedPhrase: true)));
             }
 
             if (dates)
             {
-                Read(date, "date", m => ComparisonValues(draft, m, position, new ReadMode(NeedPhrase: true, NotBareNumber: true, Quiet: quiet)));
+                Read(date, "date", m => ComparisonValues(draft, m, position, new ReadMode(NeedPhrase: true, NotBareNumber: !years)));
             }
 
             if (!numbers && !dates)

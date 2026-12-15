@@ -20,12 +20,29 @@ internal enum CompareKind
     From,
 }
 
+/// <summary>What a comparison phrase compares.</summary>
+internal enum WordUse
+{
+    /// <summary>Only times, such as <c>after</c>: with a date or a bare year it is a date.</summary>
+    Time,
+
+    /// <summary>Times or amounts, such as <c>from</c> or <c>about</c>: the value decides.</summary>
+    Either,
+
+    /// <summary>Only amounts, such as <c>over</c>.</summary>
+    Amount,
+}
+
 /// <summary>A comparison phrase, such as <c>at least</c>.</summary>
 /// <param name="Prefix">The prefix it gives, or null.</param>
 /// <param name="Kind">What it does.</param>
-/// <param name="DateWord">True when it starts a date clause with no parameter name, such as <c>after 2020</c>.</param>
+/// <param name="Use">What it compares.</param>
 /// <param name="AgeWord">True when it works on an age, such as <c>aged over 60</c>.</param>
-internal sealed record CompareWord(Prefix? Prefix, CompareKind Kind, bool DateWord, bool AgeWord);
+internal sealed record CompareWord(Prefix? Prefix, CompareKind Kind, WordUse Use, bool AgeWord)
+{
+    /// <summary>True when it starts a date clause with no parameter name, such as <c>after 2020</c>.</summary>
+    public bool DateWord => Use != WordUse.Amount;
+}
 
 /// <summary>How a comparison is read.</summary>
 /// <param name="NeedPhrase">True when the value must start with a comparison phrase.</param>
@@ -48,47 +65,64 @@ internal sealed partial class EnglishParser
 {
     private static readonly PhraseTable<CompareWord> CompareWords = new(
     [
-        ("after", new CompareWord(Prefix.Gt, CompareKind.Prefix, true, false)),
-        ("before", new CompareWord(Prefix.Lt, CompareKind.Prefix, true, false)),
-        ("since", new CompareWord(Prefix.Ge, CompareKind.Prefix, true, false)),
-        ("on or after", new CompareWord(Prefix.Ge, CompareKind.Prefix, true, false)),
-        ("from", new CompareWord(Prefix.Ge, CompareKind.From, true, false)),
-        ("up to", new CompareWord(Prefix.Le, CompareKind.Prefix, true, false)),
-        ("until", new CompareWord(Prefix.Le, CompareKind.Prefix, true, false)),
-        ("on or before", new CompareWord(Prefix.Le, CompareKind.Prefix, true, false)),
-        ("on", new CompareWord(null, CompareKind.OnDate, true, false)),
-        ("in", new CompareWord(null, CompareKind.OnDate, true, false)),
-        ("about", new CompareWord(Prefix.Ap, CompareKind.Prefix, true, false)),
-        ("around", new CompareWord(Prefix.Ap, CompareKind.Prefix, true, false)),
-        ("approximately", new CompareWord(Prefix.Ap, CompareKind.Prefix, true, false)),
-        ("starting after", new CompareWord(Prefix.Sa, CompareKind.Prefix, true, false)),
-        ("ending before", new CompareWord(Prefix.Eb, CompareKind.Prefix, true, false)),
-        ("between", new CompareWord(null, CompareKind.Between, true, true)),
-        ("over", new CompareWord(Prefix.Gt, CompareKind.Prefix, false, true)),
-        ("more than", new CompareWord(Prefix.Gt, CompareKind.Prefix, false, true)),
-        ("greater than", new CompareWord(Prefix.Gt, CompareKind.Prefix, false, true)),
-        (">", new CompareWord(Prefix.Gt, CompareKind.Prefix, false, true)),
-        ("under", new CompareWord(Prefix.Lt, CompareKind.Prefix, false, true)),
-        ("less than", new CompareWord(Prefix.Lt, CompareKind.Prefix, false, true)),
-        ("<", new CompareWord(Prefix.Lt, CompareKind.Prefix, false, true)),
-        ("at least", new CompareWord(Prefix.Ge, CompareKind.Prefix, false, true)),
-        (">=", new CompareWord(Prefix.Ge, CompareKind.Prefix, false, true)),
-        ("at most", new CompareWord(Prefix.Le, CompareKind.Prefix, false, true)),
-        ("<=", new CompareWord(Prefix.Le, CompareKind.Prefix, false, true)),
+        ("after", new CompareWord(Prefix.Gt, CompareKind.Prefix, WordUse.Time, false)),
+        ("before", new CompareWord(Prefix.Lt, CompareKind.Prefix, WordUse.Time, false)),
+        ("since", new CompareWord(Prefix.Ge, CompareKind.Prefix, WordUse.Time, false)),
+        ("on or after", new CompareWord(Prefix.Ge, CompareKind.Prefix, WordUse.Time, false)),
+        ("from", new CompareWord(Prefix.Ge, CompareKind.From, WordUse.Either, false)),
+        ("up to", new CompareWord(Prefix.Le, CompareKind.Prefix, WordUse.Either, false)),
+        ("until", new CompareWord(Prefix.Le, CompareKind.Prefix, WordUse.Time, false)),
+        ("on or before", new CompareWord(Prefix.Le, CompareKind.Prefix, WordUse.Time, false)),
+        ("on", new CompareWord(null, CompareKind.OnDate, WordUse.Time, false)),
+        ("in", new CompareWord(null, CompareKind.OnDate, WordUse.Time, false)),
+        ("about", new CompareWord(Prefix.Ap, CompareKind.Prefix, WordUse.Either, false)),
+        ("around", new CompareWord(Prefix.Ap, CompareKind.Prefix, WordUse.Either, false)),
+        ("approximately", new CompareWord(Prefix.Ap, CompareKind.Prefix, WordUse.Either, false)),
+        ("starting after", new CompareWord(Prefix.Sa, CompareKind.Prefix, WordUse.Time, false)),
+        ("ending before", new CompareWord(Prefix.Eb, CompareKind.Prefix, WordUse.Time, false)),
+        ("between", new CompareWord(null, CompareKind.Between, WordUse.Either, true)),
+        ("over", new CompareWord(Prefix.Gt, CompareKind.Prefix, WordUse.Amount, true)),
+        ("more than", new CompareWord(Prefix.Gt, CompareKind.Prefix, WordUse.Amount, true)),
+        ("greater than", new CompareWord(Prefix.Gt, CompareKind.Prefix, WordUse.Amount, true)),
+        (">", new CompareWord(Prefix.Gt, CompareKind.Prefix, WordUse.Amount, true)),
+        ("under", new CompareWord(Prefix.Lt, CompareKind.Prefix, WordUse.Amount, true)),
+        ("less than", new CompareWord(Prefix.Lt, CompareKind.Prefix, WordUse.Amount, true)),
+        ("<", new CompareWord(Prefix.Lt, CompareKind.Prefix, WordUse.Amount, true)),
+        ("at least", new CompareWord(Prefix.Ge, CompareKind.Prefix, WordUse.Amount, true)),
+        (">=", new CompareWord(Prefix.Ge, CompareKind.Prefix, WordUse.Amount, true)),
+        ("at most", new CompareWord(Prefix.Le, CompareKind.Prefix, WordUse.Amount, true)),
+        ("<=", new CompareWord(Prefix.Le, CompareKind.Prefix, WordUse.Amount, true)),
     ]);
 
     // A symbol joined to the number, such as >5. The longer symbols first.
     private static readonly (string Symbol, CompareWord Word)[] JoinedSymbols =
     [
-        (">=", new CompareWord(Prefix.Ge, CompareKind.Prefix, false, true)),
-        ("<=", new CompareWord(Prefix.Le, CompareKind.Prefix, false, true)),
-        (">", new CompareWord(Prefix.Gt, CompareKind.Prefix, false, true)),
-        ("<", new CompareWord(Prefix.Lt, CompareKind.Prefix, false, true)),
+        (">=", new CompareWord(Prefix.Ge, CompareKind.Prefix, WordUse.Amount, true)),
+        ("<=", new CompareWord(Prefix.Le, CompareKind.Prefix, WordUse.Amount, true)),
+        (">", new CompareWord(Prefix.Gt, CompareKind.Prefix, WordUse.Amount, true)),
+        ("<", new CompareWord(Prefix.Lt, CompareKind.Prefix, WordUse.Amount, true)),
     ];
 
     // After the value: "60 or over".
     private static readonly PhraseTable<Prefix> AfterWords =
         new([("or over", Prefix.Ge), ("or more", Prefix.Ge), ("or under", Prefix.Le), ("or less", Prefix.Le)]);
+
+    // Words for ages only: "older than 60", with or without "aged".
+    private static readonly PhraseTable<CompareWord> AgeOnlyWords = new(
+    [
+        ("older than", new CompareWord(Prefix.Gt, CompareKind.Prefix, WordUse.Amount, true)),
+        ("younger than", new CompareWord(Prefix.Lt, CompareKind.Prefix, WordUse.Amount, true)),
+    ]);
+
+    // After an age: "60 or over", and also "18 and over" and "60 or older".
+    private static readonly PhraseTable<Prefix> AgeAfterWords = new(
+    [
+        ("or over", Prefix.Ge), ("or more", Prefix.Ge), ("or under", Prefix.Le), ("or less", Prefix.Le),
+        ("and over", Prefix.Ge), ("and under", Prefix.Le), ("or older", Prefix.Ge), ("or younger", Prefix.Le),
+    ]);
+
+    // Days that are a date alone, with no comparison word: "observations today".
+    private static readonly string[] DayWords = ["today", "yesterday", "tomorrow"];
 
     private List<(Draft Draft, int Next)> ComparisonClause(Draft draft, int position, bool afterConnector)
     {
@@ -97,7 +131,12 @@ internal sealed partial class EnglishParser
             return Born(draft, position);
         }
 
-        return IsWord(position, "aged") ? Aged(draft, position) : Unnamed(draft, position);
+        if (IsWord(position, "aged"))
+        {
+            return Aged(draft, position);
+        }
+
+        return AgeOnlyWords.Match(_tokens, position).Any() ? OlderOrYounger(draft, position) : Unnamed(draft, position);
     }
 
     // "born after 1980": the birth date.
@@ -136,48 +175,53 @@ internal sealed partial class EnglishParser
         return null;
     }
 
-    // A comparison with no parameter name: it repeats the comparison just before it when the value fits, else a date
-    // word uses the type's date.
+    // A comparison with no parameter name. After a date it repeats that date. After a number or quantity the word
+    // and the value choose (R34): an amount word repeats it; a time word with a date or a year is the type's date,
+    // and with another number a repeat; a word for either takes a date as the type's date, another number as a
+    // repeat, and a bare year as both. With no comparison before it, a date
+    // word or a day such as "today" uses the type's date.
     private List<(Draft Draft, int Next)> Unnamed(Draft draft, int position)
     {
         var words = PhraseMatches(position);
         var unclear = DateWords.UnclearPeriod(_tokens, position) is not null;
-        if (words.Count == 0 && !unclear)
+        var day = words.Count == 0 && !unclear && DayWords.Any(d => IsWord(position, d));
+        if (words.Count == 0 && !unclear && !day)
         {
             return [];
         }
 
         var results = new List<(Draft Draft, int Next)>();
+        var (repeat, date) = (true, true);
         if (draft.LastComparison is { } last)
         {
             // After an age, a comparison that is not an age repeats the birth date as a date: "aged over 18 and in
             // the last 2 years".
-            // After "value", the repeat is "value" again, so its shape chooses: "value over 5 and under 10".
-            var values = last.IsAge ? AgeValues(position, true) : [];
-            if (values.Count == 0 && last.Group is { } group && words.Count > 0)
+            var values = last.IsAge && words.Count > 0 ? AgeValues(position, true) : [];
+            if (values.Count == 0 && last.Parameter.Type == ParameterType.Date)
             {
-                values = ValueGroupValues(draft, _valueGroups[group], position, quiet: true);
-            }
-            else if (values.Count == 0)
-            {
-                values = ComparisonValues(draft, last.Parameter, position, new ReadMode(NeedPhrase: true, Quiet: true));
+                values = ComparisonValues(draft, last.Parameter, position, new ReadMode(NeedPhrase: !day, Quiet: true));
                 last = last with { IsAge = false };
             }
-
-            foreach (var value in values)
+            else if (last.Parameter.Type != ParameterType.Date)
             {
-                results.Add((Repeat(draft, last, value, position), value.Next));
-
-                // "over 5 mg and under 10": 10 can be any unit, as written, or mg, as in "between 4 and 6 mg".
-                if (last.Unit is { } unit && WithUnit(value, unit) is { } withUnit)
+                (repeat, date) = day || unclear ? (false, true) : ReadingsAfterAmount(words);
+                if (repeat)
                 {
-                    results.Add((Repeat(draft, last, withUnit, position), value.Next));
+                    values = ComparisonValues(draft, last.Parameter, position, new ReadMode(NeedPhrase: true, Quiet: true));
                 }
+            }
+
+            results.AddRange(values.Select(v => (Repeat(draft, last, v, position), v.Next)));
+
+            // A repeat of a date wins over the type's date.
+            if (results.Count > 0 && last.Parameter.Type == ParameterType.Date)
+            {
+                return results;
             }
         }
 
         var onDateOnly = words.Count > 0 && words.All(w => w.Word.Kind == CompareKind.OnDate);
-        if (!unclear && !words.Any(w => w.Word.DateWord))
+        if (!unclear && !day && !words.Any(w => w.Word.DateWord))
         {
             if (draft.LastComparison is null)
             {
@@ -191,10 +235,7 @@ internal sealed partial class EnglishParser
             return results;
         }
 
-        // A repeat of a date wins over the type's date. A repeat of a number or quantity does not: in
-        // "value over 5 since 2020", 2020 can be either, and in "value over 5 since 2 Jan 2020" the date can be the
-        // value's or the type's.
-        if (results.Count > 0 && draft.LastComparison!.Parameter.Type == ParameterType.Date)
+        if (!date)
         {
             return results;
         }
@@ -214,14 +255,58 @@ internal sealed partial class EnglishParser
             return results;
         }
 
+        var mode = day ? new ReadMode(Quiet: true) : new ReadMode(NeedPhrase: true, DateWordsOnly: true, Quiet: true);
         foreach (var parameter in dates)
         {
-            results.AddRange(ComparisonValues(draft, parameter, position, new ReadMode(NeedPhrase: true, DateWordsOnly: true, Quiet: true))
+            results.AddRange(ComparisonValues(draft, parameter, position, mode)
                 .Select(v => (Criterion(draft, parameter.Code, v, position, -1, -1), v.Next)));
         }
 
         return results;
     }
+
+    // After a number or quantity, whether the comparison words at a position repeat it, give the type's date, or
+    // both: by the word, and for a word that can be either, by the value after it.
+    private (bool Repeat, bool Date) ReadingsAfterAmount(List<(CompareWord Word, int Next, string? Joined)> words)
+    {
+        var (repeat, date) = (false, false);
+        foreach (var (word, next, joined) in words)
+        {
+            if (joined is not null || word.Use == WordUse.Amount)
+            {
+                repeat = true;
+                continue;
+            }
+
+            if (word.Kind == CompareKind.OnDate || next == _tokens.Count)
+            {
+                date = true;
+                continue;
+            }
+
+            var shape = Shape(next, null);
+            var year = IsBareYear(next);
+            if (word.Use == WordUse.Time)
+            {
+                // "after 2020" is a time; "starting after 5.4" is not.
+                date |= year || shape != ValueShape.Number;
+                repeat |= !year && shape == ValueShape.Number;
+            }
+            else
+            {
+                // "from 2 Jan 2020" is a date, "from 6" an amount, and "from 2020" either.
+                date |= shape != ValueShape.Number || year;
+                repeat |= shape != ValueShape.Date;
+            }
+        }
+
+        return (repeat, date);
+    }
+
+    // A number of four digits alone, such as 2020, which can be a year or an amount.
+    private bool IsBareYear(int position) =>
+        position < _tokens.Count && !_tokens[position].Quoted && _tokens[position].Text.Length == 4
+        && _tokens[position].Text.All(char.IsAsciiDigit);
 
     // The default date parameters of the draft's types.
     private List<ParameterDefinition> DefaultDates(Draft draft) =>
@@ -230,7 +315,9 @@ internal sealed partial class EnglishParser
             : [.. DefaultDate.For(_vocabulary.Definitions, draft.Types[0]).Where(p => FindParameter(draft, p.Code) is not null)];
 
     // The draft with a repeat of the last comparison. An upper limit by today takes away the note that a period
-    // such as "in the last 7 days" also matches later dates.
+    // such as "in the last 7 days" also matches later dates. One unit covers the repeat and the numbers before it
+    // (R35): a number with no unit takes the unit before it, and a unit gives itself to the numbers before it that
+    // have none.
     private Draft Repeat(Draft draft, LastComparison last, ValueParse value, int position)
     {
         if (last.OpenNote is { } note && ReferenceEquals(draft.Messages?.Head, note) && EndsByToday(value.Value))
@@ -238,21 +325,26 @@ internal sealed partial class EnglishParser
             draft = draft with { Messages = draft.Messages!.Tail };
         }
 
-        return Criterion(draft, last.Group?.Code ?? last.Parameter.Code, value with { IsAge = last.IsAge }, position, -1, -1);
-    }
-
-    // The value with the unit of the comparison before it, when it has no unit of its own; else null.
-    private static ValueParse? WithUnit(ValueParse value, QuantityValue unit)
-    {
-        static SearchValue? Add(SearchValue? v, QuantityValue unit) =>
-            v is QuantityValue { System: null, Unit: null } q ? q with { System = unit.System, Unit = unit.Unit } : null;
-
-        if (Add(value.Value, unit) is not { } first)
+        var notes = new List<Message>();
+        if (last.Unit is { } unit && WithUnit(value, unit) is { } shared)
         {
-            return null;
+            notes.Add(UnitNote(value.From, value.To, [value.Value, value.Second], unit));
+            value = shared;
+        }
+        else if (last.Unitless.Count > 0 && new[] { value.Value, value.Second }.OfType<QuantityValue>().FirstOrDefault(q => q.Unit is not null) is { } given)
+        {
+            draft = GiveUnit(draft, last, given);
         }
 
-        return value with { Value = first, Second = value.Second is null ? null : Add(value.Second, unit) ?? value.Second };
+        var result = Criterion(draft, last.Parameter.Code, value with { IsAge = last.IsAge, Notes = [.. value.Notes, .. notes] }, position, -1, -1);
+
+        // A repeat with no unit after numbers with no unit joins their run.
+        if (result.LastComparison is { Unitless.Count: > 0 } now && last.Unitless.Count > 0)
+        {
+            result = result with { LastComparison = now with { Unitless = [.. last.Unitless, .. now.Unitless] } };
+        }
+
+        return result;
     }
 
     private bool EndsByToday(SearchValue value) =>
@@ -274,7 +366,8 @@ internal sealed partial class EnglishParser
             var (period, problem) = DateWords.ReadPeriod(_tokens, position, _now);
             if (problem is not null)
             {
-                Fail(position, Specific, Error(MessageCodes.BadDate, problem.Text, position, problem.To));
+                Fail(position, Specific, Error(
+                    MessageCodes.BadDate, problem.Text, position, problem.To, problem.Suggestion is null ? null : [problem.Suggestion]));
                 return results;
             }
 
@@ -350,26 +443,20 @@ internal sealed partial class EnglishParser
             foreach (var high in Operands(inner, parameter, low.Next + 1, null, mode, word))
             {
                 var (a, b) = SameUnit(low.Value, high.Value);
+                var shared = !ReferenceEquals(a, low.Value) ? UnitNote(low.From, low.Next, [low.Value], (QuantityValue)b)
+                    : !ReferenceEquals(b, high.Value) ? UnitNote(high.From, high.Next, [high.Value], (QuantityValue)a)
+                    : null;
                 results.Add(new ValueParse(WithPrefix(a, Prefix.Ge), low.From, high.Next, high.Next, high.Open)
                 {
                     Second = WithPrefix(b, Prefix.Le),
                     Order = low.Order == DateOrder.Unknown ? high.Order : low.Order,
-                    Notes = [.. new[] { low.Note, high.Note }.OfType<Message>()],
+                    Notes = [.. new[] { low.Note, high.Note, shared }.OfType<Message>()],
                 });
             }
         }
 
         return results;
     }
-
-    // In "between 4 and 6 mg" the unit of one end is the unit of the other, or 4 would match any unit.
-    private static (SearchValue Low, SearchValue High) SameUnit(SearchValue low, SearchValue high) =>
-        (low, high) switch
-        {
-            (QuantityValue { Unit: null, System: null } a, QuantityValue { Unit: not null } b) => (a with { System = b.System, Unit = b.Unit }, b),
-            (QuantityValue { Unit: not null } a, QuantityValue { Unit: null, System: null } b) => (a, b with { System = a.System, Unit = a.Unit }),
-            _ => (low, high),
-        };
 
     private static ValueParse Single(Operand operand, Prefix? prefix) =>
         new(WithPrefix(operand.Value, prefix), operand.From, operand.Next, operand.Next, operand.Open)

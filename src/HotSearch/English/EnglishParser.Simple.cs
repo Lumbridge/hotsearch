@@ -187,7 +187,6 @@ internal sealed partial class EnglishParser
     /// <param name="nameTo">The token after the name.</param>
     private Draft Criterion(Draft draft, string code, ValueParse value, int clauseStart, int nameFrom, int nameTo)
     {
-        var originalCode = code;
         code = value.Code ?? code;
         var start = _tokens[clauseStart].Start;
         var parsed = new ParsedCriterion(new ParameterCriterion([], code, null, [value.Value]), start, _tokens[value.Next - 1].End - start, draft.Noun)
@@ -213,13 +212,16 @@ internal sealed partial class EnglishParser
             openNote = note.Code == MessageCodes.IncludesLaterDates ? note : null;
         }
 
+        var quantities = new[] { value.Value, value.Second }.OfType<QuantityValue>().ToList();
         var compared = value.Value is OrderedValue or QuantityValue && FindParameter(draft, code) is { } parameter
             ? new LastComparison(
                 parameter,
                 value.IsAge,
                 openNote,
-                new[] { value.Value, value.Second }.OfType<QuantityValue>().FirstOrDefault(q => q.Unit is not null),
-                value.Code is not null && value.Code != originalCode ? ValueGroup(draft, originalCode) : null)
+                quantities.FirstOrDefault(q => q.Unit is not null),
+                quantities.Count > 0 && quantities.All(q => q is { Unit: null, System: null })
+                    ? [new UnitlessValue(value.From, value.To, quantities.Count)]
+                    : [])
             : null;
         return result with
         {

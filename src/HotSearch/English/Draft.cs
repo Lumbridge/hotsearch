@@ -29,10 +29,19 @@ internal sealed record ParsedCriterion(Criterion Criterion, int Start, int Lengt
 /// The note that a period such as <c>in the last 7 days</c> also matches later dates, while it is the newest message;
 /// an upper limit by today that repeats the parameter takes it away.
 /// </param>
-/// <param name="Unit">The quantity of the clause when it has a unit, so a repeat with no unit can also be read with it.</param>
-/// <param name="Group">The pseudo parameter of <c>value</c> when the clause named it, so a repeat chooses by shape again.</param>
+/// <param name="Unit">The quantity of the clause when it has a unit, whose unit a repeat with no unit shares.</param>
+/// <param name="Unitless">
+/// The numbers with no unit of this comparison and the repeats straight before it, newest last, which a repeat with a
+/// unit gives its unit to. Their criteria are the newest criteria of the draft.
+/// </param>
 internal sealed record LastComparison(
-    ParameterDefinition Parameter, bool IsAge, Message? OpenNote, QuantityValue? Unit = null, ParameterDefinition? Group = null);
+    ParameterDefinition Parameter, bool IsAge, Message? OpenNote, QuantityValue? Unit, IReadOnlyList<UnitlessValue> Unitless);
+
+/// <summary>A value of a comparison that is a number with no unit.</summary>
+/// <param name="From">The first token of the value.</param>
+/// <param name="To">The token after the value.</param>
+/// <param name="Criteria">The number of criteria it gave: two for <c>between</c>.</param>
+internal sealed record UnitlessValue(int From, int To, int Criteria);
 
 /// <summary>An immutable list that shares its tail, so each parse adds an item without a copy. Newest first.</summary>
 /// <typeparam name="T">The item type.</typeparam>

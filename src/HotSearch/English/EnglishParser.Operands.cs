@@ -1,11 +1,11 @@
-using System.Globalization;
 using System.Text.RegularExpressions;
 using HotSearch.Definitions;
 using HotSearch.Query;
 
 namespace HotSearch.English;
 
-// The numbers, dates and quantities of a comparison, with no prefix, and the errors for values that are not one.
+// The numbers, dates and quantities of a comparison, with no prefix, the errors for values that are not one, and the
+// sharing of one unit between the numbers of a comparison (R31, R35).
 internal sealed partial class EnglishParser
 {
     /// <summary>
@@ -272,6 +272,86 @@ internal sealed partial class EnglishParser
             english is null ? [] : [english]));
         return true;
     }
+
+    // The value with the given unit, when it is a number with no unit of its own; else null.
+    private static ValueParse? WithUnit(ValueParse value, QuantityValue unit)
+    {
+        static SearchValue? Add(SearchValue? v, QuantityValue unit) =>
+            v is QuantityValue { System: null, Unit: null } q ? q with { System = unit.System, Unit = unit.Unit } : null;
+
+        if (Add(value.Value, unit) is not { } first)
+        {
+            return null;
+        }
+
+        if (value.Second is not null && Add(value.Second, unit) is not { } second)
+        {
+            return null;
+        }
+
+        return value with { Value = first, Second = value.Second is null ? null : Add(value.Second, unit) };
+    }
+
+    // The draft with the unit given to the numbers of the run before it, which are its newest criteria, and a note
+    // for each.
+    private Draft GiveUnit(Draft draft, LastComparison last, QuantityValue unit)
+    {
+        var count = last.Unitless.Sum(u => u.Criteria);
+        var criteria = draft.Criteria;
+        var taken = new List<ParsedCriterion>();
+        for (var i = 0; i < count; i++)
+        {
+            if (criteria?.Head is not { Criterion: ParameterCriterion { Values: [QuantityValue { Unit: null, System: null }] } criterion }
+                || criterion.Code != last.Parameter.Code)
+            {
+                return draft;
+            }
+
+            taken.Add(criteria.Head);
+            criteria = criteria.Tail;
+        }
+
+        taken.Reverse();
+        draft = draft with { Criteria = criteria };
+        var values = new List<SearchValue>();
+        foreach (var parsed in taken)
+        {
+            var criterion = (ParameterCriterion)parsed.Criterion;
+            var quantity = (QuantityValue)criterion.Values[0];
+            values.Add(quantity);
+            draft = draft.Add(parsed with { Criterion = criterion with { Values = [quantity with { System = unit.System, Unit = unit.Unit }] } });
+        }
+
+        var at = 0;
+        foreach (var unitless in last.Unitless)
+        {
+            draft = draft.Add(UnitNote(unitless.From, unitless.To, values.GetRange(at, unitless.Criteria), unit));
+            at += unitless.Criteria;
+        }
+
+        return draft;
+    }
+
+    // The note that the numbers of the tokens were read with the unit of another number.
+    private Message UnitNote(int from, int to, IEnumerable<SearchValue?> values, QuantityValue unit)
+    {
+        var read = values.OfType<QuantityValue>().Select(q => $"{q.Number} {unit.Unit}");
+        return Message(
+            Severity.Note,
+            MessageCodes.UnitShared,
+            $"\"{Original(from, to)}\" is read as {string.Join(" and ", read)}, with the unit of the number it is compared with.",
+            from,
+            to);
+    }
+
+    // In "between 4 and 6 mg" the unit of one end is the unit of the other, or 4 would match any unit.
+    private static (SearchValue Low, SearchValue High) SameUnit(SearchValue low, SearchValue high) =>
+        (low, high) switch
+        {
+            (QuantityValue { Unit: null, System: null } a, QuantityValue { Unit: not null } b) => (a with { System = b.System, Unit = b.Unit }, b),
+            (QuantityValue { Unit: not null } a, QuantityValue { Unit: null, System: null } b) => (a, b with { System = a.System, Unit = a.Unit }),
+            _ => (low, high),
+        };
 
     [GeneratedRegex(@"^([+-]?(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+))([A-Za-z%\[µ].*)\z", RegexOptions.CultureInvariant)]
     private static partial Regex JoinedUnit();

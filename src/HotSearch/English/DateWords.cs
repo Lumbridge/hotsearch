@@ -28,7 +28,8 @@ internal readonly record struct DateReading(string Literal, int Next, DateOrder 
 /// <summary>Why words that look like a date are not one.</summary>
 /// <param name="Text">The message.</param>
 /// <param name="To">The position after the words that the message is about.</param>
-internal sealed record DateProblem(string Text, int To);
+/// <param name="Suggestion">Words to put in place of the words from the start to <paramref name="To"/>, or null.</param>
+internal sealed record DateProblem(string Text, int To, string? Suggestion = null);
 
 /// <summary>A period relative to now, such as <c>in the last 7 days</c>.</summary>
 /// <param name="From">The first date or time.</param>
@@ -103,6 +104,16 @@ internal static partial class DateWords
         return Words(tokens, position, first);
     }
 
+    // Numbers in words that a period may give, to suggest digits.
+    private static readonly Dictionary<string, string> NumberWords = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["one"] = "1", ["two"] = "2", ["three"] = "3", ["four"] = "4", ["five"] = "5", ["six"] = "6", ["seven"] = "7",
+        ["eight"] = "8", ["nine"] = "9", ["ten"] = "10", ["eleven"] = "11", ["twelve"] = "12", ["thirteen"] = "13",
+        ["fourteen"] = "14", ["fifteen"] = "15", ["sixteen"] = "16", ["seventeen"] = "17", ["eighteen"] = "18",
+        ["nineteen"] = "19", ["twenty"] = "20", ["thirty"] = "30", ["forty"] = "40", ["fifty"] = "50", ["sixty"] = "60",
+        ["ninety"] = "90", ["hundred"] = "100",
+    };
+
     /// <summary>
     /// A period such as <c>in the last 7 days</c>, <c>in the past year</c> or <c>in the next 24 hours</c> at the
     /// position, or a problem, or neither when the words are not a period.
@@ -131,6 +142,16 @@ internal static partial class DateWords
             }
 
             at++;
+        }
+
+        // "in the last seven days": the number in words.
+        if (at + 1 < tokens.Count && !tokens[at].Quoted && tokens[at].Text.All(char.IsLetter) && Unit(tokens[at + 1]) is not null)
+        {
+            var digits = NumberWords.TryGetValue(tokens[at].Text, out var n) ? n : null;
+            return (null, new DateProblem(
+                "Write the number in digits, such as \"in the last 7 days\".",
+                at + 2,
+                digits is null ? null : $"in the {tokens[position + 2].Text.ToLowerInvariant()} {digits} {tokens[at + 1].Text.ToLowerInvariant()}"));
         }
 
         if (at == tokens.Count || Unit(tokens[at]) is not { } unit)

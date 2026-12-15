@@ -22,8 +22,20 @@ internal sealed partial class EnglishParser
         ];
     }
 
+    // "older than 60" or "younger than 18" with no "aged": the birth date.
+    private List<(Draft Draft, int Next)> OlderOrYounger(Draft draft, int position)
+    {
+        if (BirthDate(draft, position) is not { } parameter)
+        {
+            return [];
+        }
+
+        return [.. AgeValues(position, true).Select(v => (Criterion(draft, parameter.Code, v, position, -1, -1), v.Next))];
+    }
+
     /// <summary>
-    /// The ages at the position, as birth dates in completed years: <c>over 60</c>, <c>60 or over</c>, <c>60</c>,
+    /// The ages at the position, as birth dates in completed years: <c>over 60</c>, <c>older than 60</c>,
+    /// <c>60 or over</c>, <c>18 and over</c>, <c>60 or older</c>, <c>60</c>,
     /// <c>between 18 and 65</c>, each with an optional <c>years</c> or <c>years old</c>.
     /// </summary>
     /// <param name="position">The position after <c>aged</c>, or of the comparison that repeats an age.</param>
@@ -32,6 +44,7 @@ internal sealed partial class EnglishParser
     {
         var results = new List<ValueParse>();
         var words = PhraseMatches(position);
+        words.AddRange(AgeOnlyWords.Match(_tokens, position).Select(m => (m.Value, m.Next, (string?)null)));
         if (words.Count > 0 && words.All(w => !w.Word.AgeWord))
         {
             if (!needPhrase)
@@ -83,7 +96,7 @@ internal sealed partial class EnglishParser
             return results;
         }
 
-        var after = AfterWords.Match(_tokens, exact.Next).ToList();
+        var after = AgeAfterWords.Match(_tokens, exact.Next).ToList();
         foreach (var (prefix, end) in after)
         {
             if (AgeLimit(prefix, exact.Years, position) is { } limit)
@@ -92,8 +105,8 @@ internal sealed partial class EnglishParser
             }
         }
 
-        // "aged 60": both limits.
-        if (after.Count == 0 && AgeLimit(Prefix.Le, exact.Years, position) is { } older && AgeLimit(Prefix.Ge, exact.Years, position) is { } younger)
+        // "aged 60": both limits. After "18 and over" it can also be 18 and another clause, as in "18 and over 65".
+        if (after.All(a => IsWord(exact.Next, "and")) && AgeLimit(Prefix.Le, exact.Years, position) is { } older && AgeLimit(Prefix.Ge, exact.Years, position) is { } younger)
         {
             results.Add(new ValueParse(older, position, exact.Next, exact.Next, false) { Second = younger, IsAge = true });
         }

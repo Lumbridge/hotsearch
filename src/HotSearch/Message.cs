@@ -186,4 +186,10 @@ public static class MessageCodes
     /// <c>up to today</c>.
     /// </summary>
     public const string IncludesLaterDates = "includes-later-dates";
+
+    /// <summary>
+    /// Note: a number with no unit took the unit of the number it is compared with, as in <c>between 4 and 6 mg</c> or
+    /// <c>over 5 mg/dL and under 10</c>. The text says how the number was read.
+    /// </summary>
+    public const string UnitShared = "unit-shared";
 }

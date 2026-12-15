@@ -24,7 +24,7 @@ internal sealed class Vocabulary
         "with", "having", "who", "that", "whose", "named", "for", "born", "aged",
         "after", "before", "since", "from", "to", "up", "until", "on", "in", "about", "around", "approximately",
         "starting", "ending", "between", "over", "under", "at", "more", "greater", "less", "last", "this", "past", "next",
-        ">", ">=", "<", "<=",
+        "older", "younger", "today", "yesterday", "tomorrow", ">", ">=", "<", "<=",
     ];
 
     private static readonly FrozenSet<string> ClauseStarts = ClauseStartWords.ToFrozenSet(StringComparer.OrdinalIgnoreCase);

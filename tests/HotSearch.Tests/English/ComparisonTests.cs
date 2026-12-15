@@ -535,59 +535,159 @@ public class ComparisonTests
     public void In_and_on_with_no_date_give_only_a_general_failure(string text) =>
         Assert.Equal("unknown-word", FailedWith(text, "unknown-word").Code);
 
-    [Fact]
-    public void A_date_word_after_a_quantity_with_a_year_is_ambiguous_not_guessed() =>
-        Assert.Equal(
-            ["Observation?value-quantity=gt5&value-quantity=ge2020", "Observation?value-quantity=gt5&date=ge2020"],
-            Readings("observations with value over 5 and since 2020"));
-
+    // R34: a repeat stays on the same parameter.
     [Theory]
-    [InlineData("observations with value over 5 since 2 Jan 2020", "value-date=ge2020-01-02", "date=ge2020-01-02")]
-    [InlineData("observations with value over 5 and after 2020-01-01", "value-date=gt2020-01-01", "date=gt2020-01-01")]
-    public void A_date_after_a_value_quantity_can_be_the_values_date_or_the_types(string text, string valueDate, string date) =>
-        Assert.Equal([$"Observation?value-quantity=gt5&{valueDate}", $"Observation?value-quantity=gt5&{date}"], Readings(text));
-
-    [Fact]
-    public void A_date_after_a_value_that_was_a_bare_year_is_not_guessed() =>
-        Assert.Equal(
-            ["Observation?value-quantity=gt1980&value-date=lt1980-02-02", "Observation?value-quantity=gt1980&date=lt1980-02-02"],
-            Readings("observations with value after 1980 and before 2 Feb 1980"));
-
-    [Theory]
-    [InlineData("observations with value 2 Jan 1980 and before 2 Feb 1980", "Observation?value-date=1980-01-02&value-date=lt1980-02-02")]
+    [InlineData("observations with value over 5 after 2020", "Observation?value-quantity=gt5&date=gt2020")]
+    [InlineData("observations with value over 5 and since 2020", "Observation?value-quantity=gt5&date=ge2020")]
+    [InlineData("observations with value over 5 since 2 Jan 2020", "Observation?value-quantity=gt5&date=ge2020-01-02")]
+    [InlineData("observations with value over 5 and after 2020-01-01", "Observation?value-quantity=gt5&date=gt2020-01-01")]
+    [InlineData("observations with value over 5 and on 2 Jan 2020", "Observation?value-quantity=gt5&date=2020-01-02")]
+    [InlineData("observations with value over 5 and in 2020", "Observation?value-quantity=gt5&date=2020")]
+    [InlineData("observations with value over 5 and until 2020", "Observation?value-quantity=gt5&date=le2020")]
+    [InlineData(
+        "observations with value over 5 in the last 7 days up to today",
+        "Observation?value-quantity=gt5&date=ge2026-12-08&date=le2026-12-15")]
+    [InlineData("observations with value over 5 and from 2 Jan 2020", "Observation?value-quantity=gt5&date=ge2020-01-02")]
+    [InlineData("observations with value over 5 and up to 10", "Observation?value-quantity=gt5&value-quantity=le10")]
+    [InlineData("observations with value over 5 and about 7", "Observation?value-quantity=gt5&value-quantity=ap7")]
+    [InlineData("observations with value over 5 and from 6 to 8", "Observation?value-quantity=gt5&value-quantity=ge6&value-quantity=le8")]
+    [InlineData("observations with value over 5 and between 6 and 8", "Observation?value-quantity=gt5&value-quantity=ge6&value-quantity=le8")]
+    [InlineData("observations with value over 5 and under 2020", "Observation?value-quantity=gt5&value-quantity=lt2020")]
+    [InlineData("observations with value over 5 and starting after 5.4", "Observation?value-quantity=gt5&value-quantity=sa5.4")]
     [InlineData("observations with value-quantity over 5 and since 2 Jan 2020", "Observation?value-quantity=gt5&date=ge2020-01-02")]
-    [InlineData("observations with value over 5 and in list 42 and under 10", null)]
-    public void A_repeat_of_value_chooses_by_shape(string text, string? query)
-    {
-        if (query is null)
-        {
-            Assert.Equal("unknown-word", Assert.Single(Translate(text).Messages).Code);
-            return;
-        }
-
+    [InlineData("risk assessments with probability over 0.5 after 2020", "RiskAssessment?probability=gt0.5&date=gt2020")]
+    [InlineData("risk assessments with probability over 0.5 and up to 0.8", "RiskAssessment?probability=gt0.5&probability=le0.8")]
+    public void After_a_number_or_quantity_a_comparison_with_no_name_is_read_by_its_word(string text, string query) =>
         Assert.Equal(query, Query(text));
+
+    [Theory]
+    [InlineData("observations with value over 5 and from 2020", "value-quantity=ge2020", "date=ge2020")]
+    [InlineData("observations with value over 5 and up to 2020", "value-quantity=le2020", "date=le2020")]
+    [InlineData("observations with value over 5 and about 2020", "value-quantity=ap2020", "date=ap2020")]
+    [InlineData("observations with value over 5 and between 2020 and 2021", "value-quantity=ge2020&value-quantity=le2021", "date=ge2020&date=le2021")]
+    public void After_a_quantity_a_bare_year_after_a_word_for_either_gives_both_readings(string text, string quantity, string date) =>
+        Assert.Equal(
+            [$"Observation?value-quantity=gt5&{date}", $"Observation?value-quantity=gt5&{quantity}"],
+            Readings(text).Order(StringComparer.Ordinal));
+
+    [Theory]
+    [InlineData("observations with value after 1980", "Observation?value-date=gt1980")]
+    [InlineData("observations with value since 2020", "Observation?value-date=ge2020")]
+    [InlineData("observations with value until 2020", "Observation?value-date=le2020")]
+    [InlineData("observations with value starting after 5.4", "Observation?value-quantity=sa5.4")]
+    [InlineData("observations with value over 1980", "Observation?value-quantity=gt1980")]
+    [InlineData("observations with value after 1980 and before 2 Feb 1980", "Observation?value-date=gt1980&value-date=lt1980-02-02")]
+    [InlineData("observations with value 2 Jan 1980 and before 2 Feb 1980", "Observation?value-date=1980-01-02&value-date=lt1980-02-02")]
+    public void Value_with_a_time_word_and_a_date_or_year_is_the_value_date(string text, string query) =>
+        Assert.Equal(query, Query(text));
+
+    [Fact]
+    public void A_repeat_of_value_does_not_cross_another_clause() =>
+        Assert.Equal("unknown-word", Assert.Single(Translate("observations with value over 5 and in list 42 and under 10").Messages).Code);
+
+    // R35: one unit covers a repeat, both ways, with a note.
+    [Theory]
+    [InlineData("observations with value over 5 mg/dL and under 10", "Observation?value-quantity=gt5||mg/dL&value-quantity=lt10||mg/dL", "10")]
+    [InlineData("observations with value over 5 and under 10 mg/dL", "Observation?value-quantity=gt5||mg/dL&value-quantity=lt10||mg/dL", "5")]
+    [InlineData(
+        "observations with value over 3 UCUM mg and between 4 and 6",
+        "Observation?value-quantity=gt3|http://unitsofmeasure.org|mg&value-quantity=ge4|http://unitsofmeasure.org|mg&value-quantity=le6|http://unitsofmeasure.org|mg",
+        "4 and 6")]
+    [InlineData("observations with value between 4 and 6 mg", "Observation?value-quantity=ge4||mg&value-quantity=le6||mg", "4")]
+    [InlineData("observations with value between 4 mg and 6", "Observation?value-quantity=ge4||mg&value-quantity=le6||mg", "6")]
+    [InlineData("observations with value-quantity over 5 and under 10 mg", "Observation?value-quantity=gt5||mg&value-quantity=lt10||mg", "5")]
+    public void A_shared_unit_has_a_note(string text, string query, string at)
+    {
+        var result = Success(text);
+        Assert.Equal(query, result.Query!.Readable);
+        var note = Assert.Single(result.Messages);
+        Assert.Equal(("unit-shared", Severity.Note, at), (note.Code, note.Severity, At(text, note)));
+        Assert.Contains(" is read as ", note.Text, StringComparison.Ordinal);
     }
 
-    // Found by probing: phrases that gave a wrong query, or a wrong message.
     [Fact]
-    public void A_repeat_with_no_unit_after_a_unit_gives_both_readings() =>
-        Assert.Equal(
-            ["Observation?value-quantity=gt5||mg/dL&value-quantity=lt10", "Observation?value-quantity=gt5||mg/dL&value-quantity=lt10||mg/dL"],
-            Readings("observations with value over 5 mg/dL and under 10"));
+    public void A_unit_at_the_end_covers_every_number_of_the_repeat_before_it()
+    {
+        const string run = "observations with value over 5 and under 10 and at most 20 mg";
+        var shared = Success(run);
+        Assert.Equal("Observation?value-quantity=gt5||mg&value-quantity=lt10||mg&value-quantity=le20||mg", shared.Query!.Readable);
+        Assert.Equal(["10", "5"], shared.Messages.Select(m => At(run, m)).Order(StringComparer.Ordinal));
+        Assert.All(shared.Messages, m => Assert.Equal("unit-shared", m.Code));
+    }
+
+    [Theory]
+    [InlineData("observations with value over 5 mg/dL and value under 10", "Observation?value-quantity=gt5||mg/dL&value-quantity=lt10")]
+    [InlineData("observations with value over 5 mg and under 10 g", "Observation?value-quantity=gt5||mg&value-quantity=lt10||g")]
+    [InlineData("observations with value over 5 and under 10", "Observation?value-quantity=gt5&value-quantity=lt10")]
+    [InlineData("observations with value between 4 g and 6 mg", "Observation?value-quantity=ge4||g&value-quantity=le6||mg")]
+    public void A_unit_is_not_shared_with_a_named_parameter_or_another_unit(string text, string query)
+    {
+        var result = Success(text);
+        Assert.Equal(query, result.Query!.Readable);
+        Assert.Empty(result.Messages);
+    }
+
+    // R36: everyday forms.
+    [Theory]
+    [InlineData("observations today", "Observation?date=2026-12-15")]
+    [InlineData("observations yesterday", "Observation?date=2026-12-14")]
+    [InlineData("appointments tomorrow", "Appointment?date=2026-12-16")]
+    [InlineData("patients born today", "Patient?birthdate=2026-12-15")]
+    [InlineData("observations with code 1234-5 today", "Observation?code=1234-5&date=2026-12-15")]
+    [InlineData("observations with value over 5 today", "Observation?value-quantity=gt5&date=2026-12-15")]
+    [InlineData("patients aged 18 and over", "Patient?birthdate=le2008-12-15")]
+    [InlineData("patients aged 18 and under", "Patient?birthdate=gt2007-12-15")]
+    [InlineData("patients aged 60 or older", "Patient?birthdate=le1966-12-15")]
+    [InlineData("patients aged 60 or younger", "Patient?birthdate=gt1965-12-15")]
+    [InlineData("patients older than 60", "Patient?birthdate=le1965-12-15")]
+    [InlineData("patients aged older than 60", "Patient?birthdate=le1965-12-15")]
+    [InlineData("patients younger than 18", "Patient?birthdate=gt2008-12-15")]
+    [InlineData("patients aged younger than 18", "Patient?birthdate=gt2008-12-15")]
+    [InlineData("patients older than 18 and younger than 65", "Patient?birthdate=le2007-12-15&birthdate=gt1961-12-15")]
+    [InlineData("patients aged over 18 and younger than 65", "Patient?birthdate=le2007-12-15&birthdate=gt1961-12-15")]
+    [InlineData("patients named Smith older than 60", "Patient?name=Smith&birthdate=le1965-12-15")]
+    [InlineData("patients aged 18 and over and named Smith", "Patient?birthdate=le2008-12-15&name=Smith")]
+    [InlineData("patients aged 18 and over 65", "Patient?birthdate=gt2007-12-15&birthdate=le2008-12-15&birthdate=le1960-12-15")]
+    [InlineData("observations today and in the last 7 days up to today", "Observation?date=2026-12-15&date=ge2026-12-08&date=le2026-12-15")]
+    public void Everyday_date_and_age_words(string text, string query) => Assert.Equal(query, Query(text));
+
+    [Theory]
+    [InlineData("observations older than 60", "unknown-parameter")]
+    [InlineData("observations with value older than 5", null)]
+    [InlineData("risk assessments with probability 5 or older", null)]
+    public void Older_and_younger_are_only_ages(string text, string? code)
+    {
+        var result = Translate(text);
+        Assert.Equal(Outcome.Failed, result.Outcome);
+        if (code is not null)
+        {
+            Assert.Equal(code, Assert.Single(result.Messages).Code);
+        }
+    }
+
+    [Theory]
+    [InlineData("observations in the last seven days", "in the last 7 days")]
+    [InlineData("observations in the past two weeks", "in the past 2 weeks")]
+    [InlineData("observations in the next Ten Days", "in the next 10 days")]
+    public void A_number_in_words_in_a_period_asks_for_digits(string text, string suggestion)
+    {
+        var message = FailedWith(text, "bad-date");
+        Assert.Contains("digits", message.Text, StringComparison.Ordinal);
+        Assert.Equal([suggestion], message.Suggestions);
+    }
 
     [Fact]
-    public void A_repeat_of_between_with_no_unit_after_a_unit_gives_both_readings() =>
-        Assert.Equal(
-            [
-                "Observation?value-quantity=gt3|http://unitsofmeasure.org|mg&value-quantity=ge4&value-quantity=le6",
-                "Observation?value-quantity=gt3|http://unitsofmeasure.org|mg&value-quantity=ge4|http://unitsofmeasure.org|mg&value-quantity=le6|http://unitsofmeasure.org|mg",
-            ],
-            Readings("observations with value over 3 UCUM mg and between 4 and 6"));
+    public void A_vague_count_in_a_period_asks_for_digits_with_no_suggestion()
+    {
+        var message = FailedWith("observations in the last few days", "bad-date");
+        Assert.Contains("digits", message.Text, StringComparison.Ordinal);
+        Assert.Empty(message.Suggestions);
+    }
 
     [Theory]
     [InlineData("observations with value 19800", "Observation?value-quantity=19800")]
-    [InlineData("observations with value over 5 mg and under 10 g", "Observation?value-quantity=gt5||mg&value-quantity=lt10||g")]
-    [InlineData("observations with value over 5 and under 10 mg", "Observation?value-quantity=gt5&value-quantity=lt10||mg")]
+    [InlineData("observations with value over 5 after 7", "Observation?value-quantity=gt5&value-quantity=gt7")]
+    [InlineData("observations with value around 2020 and before 2021", "Observation?value-quantity=ap2020&date=lt2021")]
     public void Probed_phrases(string text, string query) => Assert.Equal(query, Query(text));
 
     [Fact]
@@ -654,7 +754,6 @@ public class ComparisonTests
     [Theory]
     [InlineData("observations with value 1980", "Observation?value-quantity=1980")]
     [InlineData("observations with value 5 mg", "Observation?value-quantity=5||mg")]
-    [InlineData("observations with value after 1980", "Observation?value-quantity=gt1980")]
     [InlineData("observations with value 2 Jan 1980", "Observation?value-date=1980-01-02")]
     [InlineData("observations with value after 2 Jan 1980", "Observation?value-date=gt1980-01-02")]
     [InlineData("observations with value 1980-01", "Observation?value-date=1980-01")]
