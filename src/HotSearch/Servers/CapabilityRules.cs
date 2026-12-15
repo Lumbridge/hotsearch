@@ -103,50 +103,74 @@ internal sealed partial class CapabilityRules : ServerRules
                 StringComparer.Ordinal)
             : null;
 
-    [GeneratedRegex(@"\A(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})(\.(0|[1-9][0-9]{0,3}))?(-[0-9A-Za-z.-]+)?\z", RegexOptions.CultureInvariant)]
+    // major.minor, then .patch and a -label, both optional. The minor can have one letter, as in 3.5a.0, and leading
+    // zeros, as in 0.05: HL7's list has both.
+    [GeneratedRegex(@"\A([0-9]{1,4})\.([0-9]{1,4}[a-z]?)(\.[0-9]{1,4})?(-[0-9A-Za-z.-]+)?\z", RegexOptions.CultureInvariant)]
     private static partial Regex VersionPattern();
 
     /// <summary>
-    /// The FHIR version of a statement, by its major and minor numbers as the official list of versions
-    /// (https://hl7.org/fhir/directory.html) gives them. A pre-release label, such as <c>-ballot</c>, or a number that
-    /// the list gives to a ballot or preview, makes it a draft of that release.
+    /// The FHIR version of a statement (R129, R152), by its major and minor numbers as HL7's official list of versions,
+    /// https://hl7.org/fhir/package-list.json (the data behind https://hl7.org/fhir/directory.html), gives them. A
+    /// pre-release label, such as <c>-ballot</c>, or a number that the list gives only to ballots, previews or drafts,
+    /// makes it a draft of that release.
     /// </summary>
-    private sealed record StatementVersion(int Major, int Minor, string Release, bool Draft)
+    /// <param name="Number">The major and minor numbers, as this table writes them, never the statement's text.</param>
+    /// <param name="Release">The release, such as R4.</param>
+    /// <param name="Draft">True for a ballot, preview, snapshot or other draft.</param>
+    private sealed record StatementVersion(string Number, string Release, bool Draft)
     {
-        private static readonly (int Major, int Minor, string Release, bool Draft)[] Known =
-        [
-            (3, 0, "STU3", false),
-            (3, 3, "R4", true),
-            (3, 5, "R4", true),
-            (4, 0, "R4", false),
-            (4, 1, "R4B", true),
-            (4, 2, "R5", true),
-            (4, 3, "R4B", false),
-            (4, 4, "R5", true),
-            (4, 5, "R5", true),
-            (4, 6, "R5", true),
-            (5, 0, "R5", false),
-        ];
+        private const string Archive = "a version before DSTU1";
 
-        // Null for no version, or one that is not of the form major.minor[.patch][-label] or not in the list.
+        // Every major.minor in the list, read on 2026-12-15, with its release and whether the list has a published
+        // (trial-use or normative) version with those numbers.
+        private static readonly Dictionary<string, (string Release, bool Draft)> Known = new(StringComparer.Ordinal)
+        {
+            ["6.0"] = ("R6", true),
+            ["5.0"] = ("R5", false),
+            ["4.6"] = ("R5", true),
+            ["4.5"] = ("R5", true),
+            ["4.4"] = ("R5", true),
+            ["4.2"] = ("R5", true),
+            ["4.3"] = ("R4B", false),
+            ["4.1"] = ("R4B", true),
+            ["4.0"] = ("R4", false),
+            ["3.5a"] = ("R4", true),
+            ["3.5"] = ("R4", true),
+            ["3.3"] = ("R4", true),
+            ["3.2"] = ("R4", true),
+            ["3.0"] = ("STU3", false),
+            ["1.8"] = ("STU3", true),
+            ["1.6"] = ("STU3", true),
+            ["1.4"] = ("STU3", true),
+            ["1.2"] = ("STU3", true),
+            ["1.1"] = ("STU3", true),
+            ["1.0"] = ("DSTU2", false),
+            ["0.5"] = ("DSTU2", true),
+            ["0.4"] = ("DSTU2", true),
+            ["0.0"] = ("DSTU1", false),
+            ["0.11"] = ("DSTU1", true),
+            ["0.06"] = ("DSTU1", true),
+            ["0.05"] = ("DSTU1", true),
+            ["0.01"] = (Archive, true),
+            ["0.00"] = (Archive, true),
+        };
+
+        // Versions with the numbers of a published release that the list gives as a ballot: 1.0.0 was the DSTU2
+        // QA preview; 1.0.2 is DSTU2.
+        private static readonly HashSet<string> DraftVersions = new(StringComparer.Ordinal) { "1.0.0" };
+
+        // Null for no version, or text that is not of the form above, or numbers that are not in the list.
         public static StatementVersion? Parse(string? text)
         {
-            if (text is null || VersionPattern().Match(text) is not { Success: true } match)
+            if (text is null || VersionPattern().Match(text) is not { Success: true } match
+                || !Known.TryGetValue($"{match.Groups[1].Value}.{match.Groups[2].Value}", out var known))
             {
                 return null;
             }
 
-            var major = int.Parse(match.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
-            var minor = int.Parse(match.Groups[2].Value, System.Globalization.CultureInfo.InvariantCulture);
-            foreach (var known in Known)
-            {
-                if (known.Major == major && known.Minor == minor)
-                {
-                    return new StatementVersion(major, minor, known.Release, known.Draft || match.Groups[5].Success);
-                }
-            }
-
-            return null;
+            // The number comes from the table's own key, so the message has only text made here.
+            var number = Known.Keys.First(k => k == $"{match.Groups[1].Value}.{match.Groups[2].Value}");
+            return new StatementVersion(number, known.Release, known.Draft || match.Groups[4].Success || DraftVersions.Contains(text));
         }
     }
 
@@ -182,7 +206,7 @@ internal sealed partial class CapabilityRules : ServerRules
                 _position = Positions.Statement;
                 var draft = version.Draft ? ", a draft" : string.Empty;
                 Add(Severity.Warning, MessageCodes.ServerVersion,
-                    $"The server's capability statement is for FHIR {version.Major}.{version.Minor} ({version.Release}{draft}), but the request is {release}. What it lists may not match {release}.");
+                    $"The server's capability statement is for FHIR {version.Number} ({version.Release}{draft}), but the request is {release}. What it lists may not match {release}.");
             }
 
             _position = Positions.Scope;
@@ -258,7 +282,8 @@ internal sealed partial class CapabilityRules : ServerRules
 
             // R136: with _query, a parameter that the version does not define belongs to the named query, which a
             // statement describes as an operation.
-            if (_namedQuery && criterion.Steps.Count == 0 && criterion.Code is { } own && own != "_query"
+            // R153: the first name counts, also when a chain or a modifier follows it.
+            if (_namedQuery && criterion.FirstName is { } own && own is not "_query" and not "_has"
                 && !_definitions.Rules.HasParameter(own) && SearchPaths.Find(_types, own, _definitions) is null)
             {
                 Note("A capability statement describes the parameters of a named query (_query) as part of an operation, so it cannot say whether the server supports them.");

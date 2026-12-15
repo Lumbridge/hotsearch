@@ -761,25 +761,51 @@ public class ServerProfileTests
           "rest": [ { "mode": "server", "resource": [ { "type": "Patient", "searchParam": [ { "name": "name" } ] } ] } ] }
         """);
 
+    // R129 and R152: every version in HL7's list (https://hl7.org/fhir/package-list.json) is known. The message is
+    // compared whole, so that R4 does not pass for R4B.
     [Theory]
-    [InlineData("4.0.1", FhirVersion.R5, "4.0", "R4")]
-    [InlineData("4.0.0", FhirVersion.Stu3, "4.0", "R4")]
-    [InlineData("3.0.2", FhirVersion.R4, "3.0", "STU3")]
-    [InlineData("5.0.0", FhirVersion.R4, "5.0", "R5")]
-    [InlineData("4.3.0", FhirVersion.R4, "4.3", "R4B")]
-    [InlineData("4.3.0", FhirVersion.R5, "4.3", "R4B")]
-    [InlineData("4.1.0", FhirVersion.R4, "4.1", "R4B")]
-    [InlineData("5.0.0-snapshot1", FhirVersion.R4, "5.0", "R5")]
-    [InlineData("4.6.0", FhirVersion.R4, "4.6", "R5")]
-    [InlineData("3.5.0", FhirVersion.Stu3, "3.5", "R4")]
-    [InlineData("4.0.1-Zyxwv", FhirVersion.R5, "4.0", "R4")]
-    public void Statement_for_another_version_warns(string fhirVersion, FhirVersion version, string number, string name)
+    [InlineData("4.0.1", FhirVersion.R5, "4.0 (R4)")]
+    [InlineData("4.0.0", FhirVersion.Stu3, "4.0 (R4)")]
+    [InlineData("3.0.2", FhirVersion.R4, "3.0 (STU3)")]
+    [InlineData("5.0.0", FhirVersion.R4, "5.0 (R5)")]
+    [InlineData("4.3.0", FhirVersion.R4, "4.3 (R4B)")]
+    [InlineData("4.3.0", FhirVersion.R5, "4.3 (R4B)")]
+    [InlineData("4.3.0-snapshot1", FhirVersion.R4, "4.3 (R4B, a draft)")]
+    [InlineData("4.1.0", FhirVersion.R4, "4.1 (R4B, a draft)")]
+    [InlineData("5.0.0-snapshot1", FhirVersion.R4, "5.0 (R5, a draft)")]
+    [InlineData("5.0.0-draft-final", FhirVersion.Stu3, "5.0 (R5, a draft)")]
+    [InlineData("4.6.0", FhirVersion.R4, "4.6 (R5, a draft)")]
+    [InlineData("4.2.0", FhirVersion.R4, "4.2 (R5, a draft)")]
+    [InlineData("3.5.0", FhirVersion.Stu3, "3.5 (R4, a draft)")]
+    [InlineData("3.5a.0", FhirVersion.Stu3, "3.5a (R4, a draft)")]
+    [InlineData("3.3.0", FhirVersion.R5, "3.3 (R4, a draft)")]
+    [InlineData("3.2.0", FhirVersion.Stu3, "3.2 (R4, a draft)")]
+    [InlineData("4.0.1-Zyxwv", FhirVersion.R5, "4.0 (R4, a draft)")]
+    [InlineData("1.0.2", FhirVersion.R4, "1.0 (DSTU2)")]
+    [InlineData("1.0.0", FhirVersion.R4, "1.0 (DSTU2, a draft)")]
+    [InlineData("0.5.0", FhirVersion.R4, "0.5 (DSTU2, a draft)")]
+    [InlineData("0.4.0", FhirVersion.R4, "0.4 (DSTU2, a draft)")]
+    [InlineData("1.8.0", FhirVersion.R4, "1.8 (STU3, a draft)")]
+    [InlineData("1.6.0", FhirVersion.R4, "1.6 (STU3, a draft)")]
+    [InlineData("1.4.0", FhirVersion.R4, "1.4 (STU3, a draft)")]
+    [InlineData("1.2.0", FhirVersion.R4, "1.2 (STU3, a draft)")]
+    [InlineData("1.1.0", FhirVersion.R4, "1.1 (STU3, a draft)")]
+    [InlineData("6.0.0-ballot1", FhirVersion.R5, "6.0 (R6, a draft)")]
+    [InlineData("6.0.0-snapshot1", FhirVersion.R5, "6.0 (R6, a draft)")]
+    [InlineData("6.0.0", FhirVersion.R5, "6.0 (R6, a draft)")]
+    [InlineData("0.0.82", FhirVersion.R4, "0.0 (DSTU1)")]
+    [InlineData("0.11", FhirVersion.R4, "0.11 (DSTU1, a draft)")]
+    [InlineData("0.06", FhirVersion.R4, "0.06 (DSTU1, a draft)")]
+    [InlineData("0.05", FhirVersion.R4, "0.05 (DSTU1, a draft)")]
+    [InlineData("0.01", FhirVersion.R4, "0.01 (a version before DSTU1, a draft)")]
+    [InlineData("0.00", FhirVersion.R4, "0.00 (a version before DSTU1, a draft)")]
+    public void Statement_for_another_version_warns(string fhirVersion, FhirVersion version, string statement)
     {
+        var request = version switch { FhirVersion.Stu3 => "STU3", FhirVersion.R4 => "R4", _ => "R5" };
         var message = One(Versioned(fhirVersion).Check(Read("Patient?name=x", version)), MessageCodes.ServerVersion, Severity.Warning);
-        Assert.Contains(number, message.Text, StringComparison.Ordinal);
-        Assert.Contains(name, message.Text, StringComparison.Ordinal);
-        Assert.Contains(version switch { FhirVersion.Stu3 => "STU3", FhirVersion.R4 => "R4", _ => "R5" }, message.Text, StringComparison.Ordinal);
-        Assert.DoesNotContain("Zyxwv", message.Text, StringComparison.Ordinal);
+        Assert.Equal(
+            $"The server's capability statement is for FHIR {statement}, but the request is {request}. What it lists may not match {request}.",
+            message.Text);
         Assert.Equal(0, message.Start);
     }
 
@@ -791,9 +817,13 @@ public class ServerProfileTests
     [InlineData("5.0.0-ballot", FhirVersion.R5)]
     [InlineData("4.6.0", FhirVersion.R5)]
     [InlineData("3.3.0", FhirVersion.R4)]
-    [InlineData("6.0.0-ballot1", FhirVersion.R4)]
-    [InlineData("1.0.2", FhirVersion.R4)]
+    [InlineData("3.5a.0", FhirVersion.R4)]
+    [InlineData("1.8.0", FhirVersion.Stu3)]
     [InlineData("9.9.9", FhirVersion.R4)]
+    [InlineData("7.0.0", FhirVersion.R4)]
+    [InlineData("3.5b.0", FhirVersion.R4)]
+    [InlineData("0.07", FhirVersion.R4)]
+    [InlineData("current", FhirVersion.R4)]
     [InlineData("4", FhirVersion.R5)]
     [InlineData("", FhirVersion.R5)]
     [InlineData("R4", FhirVersion.R5)]
@@ -801,6 +831,7 @@ public class ServerProfileTests
     [InlineData(" 4.0.1", FhirVersion.R5)]
     [InlineData("4.0.1.7", FhirVersion.R5)]
     [InlineData("04.0.1", FhirVersion.R5)]
+    [InlineData("4.00.1", FhirVersion.R5)]
     public void Statement_of_the_same_or_an_unknown_version_gives_nothing(string fhirVersion, FhirVersion version) =>
         Assert.Empty(Versioned(fhirVersion).Check(Read("Patient?name=x", version)));
 
@@ -1025,6 +1056,34 @@ public class ServerProfileTests
         var translation = new SearchTranslator(FhirVersion.R4, new TranslatorOptions { Clock = FixedClock.Default }).Translate("patients using query X with a=1");
         var profile = FromRest("""{ "mode": "server", "resource": [ { "type": "Patient", "searchParam": [ { "name": "_query" } ] } ] }""");
         One(profile.Check(translation.Request!), MessageCodes.ServerNotStated, Severity.Note);
+    }
+
+    // Fix round 1 of the additions.
+    [Fact]
+    public void Two_statements_of_the_same_release_give_one_version_warning()
+    {
+        var messages = Versioned("4.0.1").With(Versioned("4.0.0")).Check(Read("Patient?name=x", FhirVersion.R5));
+        One(messages, MessageCodes.ServerVersion, Severity.Warning);
+    }
+
+    // R153: a name that the version does not define belongs to the named query, also with a chain or a modifier.
+    [Theory]
+    [InlineData("Patient?_query=X&a.b=1")]
+    [InlineData("Patient?_query=X&a:exact=1")]
+    [InlineData("Patient?_query=X&a.b:Patient.c=1&a=2")]
+    [InlineData("Patient?_query=X&a:Zyxwv=1")]
+    public void Named_query_parameters_with_a_chain_or_modifier_are_not_stated(string query)
+    {
+        var profile = FromRest("""{ "mode": "server", "resource": [ { "type": "Patient", "searchParam": [ { "name": "_query" } ] } ] }""");
+        var message = One(profile.Check(ReadAny(query)), MessageCodes.ServerNotStated, Severity.Note);
+        Assert.Contains("named query", message.Text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Defined_parameter_with_a_chain_keeps_its_checks_with_a_named_query()
+    {
+        var messages = Statement.Check(ReadAny("Patient?_query=X&general-practitioner.name=1"));
+        Assert.Contains(messages, m => m.Code == MessageCodes.ServerParameter && m.Text.Contains("general-practitioner", StringComparison.Ordinal));
     }
 }
 

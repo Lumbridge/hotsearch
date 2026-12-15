@@ -15,8 +15,10 @@ public sealed class ServerProfile
 
     /// <summary>
     /// A profile from the JSON of a server's CapabilityStatement, as its <c>metadata</c> endpoint returns it. The
-    /// statement's <c>rest</c> entry in server mode says which resource types, search parameters and includes the
-    /// server supports. What the statement leaves out is not stated, and gives a note when the request uses it.
+    /// statement's <c>rest</c> entry in server mode says which resource types, search parameters, includes and
+    /// compartments (<c>rest.compartment</c>) the server supports. What the statement leaves out is not stated, and
+    /// gives a note when the request uses it. When its <c>fhirVersion</c> is a version in HL7's list of versions of
+    /// another release than the request's, the check warns first; a version that is not in that list is ignored.
     /// </summary>
     /// <param name="json">The capability statement.</param>
     /// <exception cref="ArgumentNullException"><paramref name="json"/> is null.</exception>
