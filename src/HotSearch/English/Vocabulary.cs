@@ -34,12 +34,13 @@ internal sealed class Vocabulary
 
     // Fixed codes that are everyday words with another meaning before a noun (R84): "other patients" are not
     // gender=other, and "home patients" are not address-use=home. Before a noun they are an error that suggests the
-    // full form, such as "patients with gender other". A code with no letter, such as 0 or 4.0.1, or of one character,
-    // is never an adjective either.
+    // full form, such as "patients with gender other". "extension structure definitions" are definitions of
+    // extensions, not ext-context=extension; "empty subscriptions" and "ok message headers" say something else too. A
+    // code with no letter, such as 0 or 4.0.1, or of one character, is never an adjective either.
     private static readonly string[] NotAdjectiveWords =
     [
         "all", "any", "new", "other", "unknown", "current", "old", "home", "work", "temp", "billing", "example", "special",
-        "status", "type", "system", "instance", "exclude",
+        "status", "type", "system", "instance", "exclude", "extension", "element", "empty", "ok",
     ];
 
     private static readonly FrozenSet<string> NotAdjectives = NotAdjectiveWords.ToFrozenSet(StringComparer.OrdinalIgnoreCase);

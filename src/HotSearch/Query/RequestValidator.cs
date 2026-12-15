@@ -21,7 +21,14 @@ public static class RequestValidator
 
     /// <summary>Checks a request, and says which criterion, and which part of it, each message is about.</summary>
     /// <returns>The same messages as <see cref="Validate"/>, in the same order, each with its source.</returns>
-    internal static IReadOnlyList<(Message Message, MessageSource Source)> ValidateWithSources(SearchRequest request, FhirDefinitions definitions)
+    /// <param name="request">The request.</param>
+    /// <param name="definitions">The definitions of the request's version.</param>
+    /// <param name="strict">
+    /// True for the translator: a difference between the types searched that FHIR allows, but that would make the text
+    /// mean something else on some of them, is an error (R111).
+    /// </param>
+    internal static IReadOnlyList<(Message Message, MessageSource Source)> ValidateWithSources(
+        SearchRequest request, FhirDefinitions definitions, bool strict = false)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(definitions);
@@ -30,10 +37,10 @@ public static class RequestValidator
             throw new ArgumentException($"The request is {request.Version} but the definitions are {definitions.Version}.", nameof(definitions));
         }
 
-        return new Checker(request, definitions).Run().AsReadOnly();
+        return new Checker(request, definitions, strict).Run().AsReadOnly();
     }
 
-    private sealed class Checker(SearchRequest request, FhirDefinitions definitions)
+    private sealed class Checker(SearchRequest request, FhirDefinitions definitions, bool strict)
     {
         private readonly List<(Message Message, MessageSource Source)> _messages = [];
         private readonly VersionRules _rules = definitions.Rules;
@@ -130,14 +137,13 @@ public static class RequestValidator
                         Error(MessageCodes.BadId, "An id is 1 to 64 letters, digits, hyphens and full stops.");
                     }
 
+                    // A null type is [base]/[Compartment]/[id]/*, which is in every version (R110).
                     if (compartment.ResourceType is null)
                     {
-                        if (definitions.Version < FhirVersion.R5)
-                        {
-                            Error(MessageCodes.NotInVersion, $"A search of all types in a compartment ({compartment.Compartment}/id/*) is in R5, not {_version}.");
-                        }
+                        break;
                     }
-                    else if (!IsType(compartment.ResourceType))
+
+                    if (!IsType(compartment.ResourceType))
                     {
                         UnknownResource(compartment.ResourceType);
                         return false;
@@ -237,7 +243,23 @@ public static class RequestValidator
                 }
             }
 
-            if (SearchPaths.Find(current, criterion.Code, definitions) is not { } parameter)
+            var parameter = SearchPaths.Find(current, criterion.Code, definitions);
+            var several = criterion.Steps.Count == 0 && current.Count > 1;
+            if (several && SearchPaths.Shared(current, criterion.Code, definitions) is var shared)
+            {
+                if (shared.Difference is { } difference)
+                {
+                    // R111: FHIR allows it, and each type reads the value its own way; the translator does not.
+                    Problem(strict, MessageCodes.NotSharedByTypes, $"{difference} Each type reads the value its own way.");
+                    return;
+                }
+
+                // A type that lacks the parameter is an error of CheckShared; the types are compared only when all have it.
+                several = shared.Parameter is not null;
+                parameter = shared.Parameter ?? parameter;
+            }
+
+            if (parameter is null)
             {
                 UnknownParameter(criterion.Code, current);
                 return;
@@ -252,6 +274,10 @@ public static class RequestValidator
             foreach (var value in criterion.Values)
             {
                 CheckValue(value, parameter, criterion.Modifier);
+                if (several)
+                {
+                    CheckEachType(value, criterion.Code, criterion.Modifier, current);
+                }
             }
 
             if (criterion.Modifier == Modifier.Not && criterion.Values.Count > 1)
@@ -276,7 +302,7 @@ public static class RequestValidator
                 return;
             }
 
-            var lacking = _types.Where(t => definitions.Find(t, code) is null).ToList();
+            var lacking = _types.Where(t => definitions.Find(t, code) is null).Order(StringComparer.Ordinal).ToList();
             if (lacking.Count > 0 && lacking.Count < _types.Count)
             {
                 Error(MessageCodes.NotSharedByTypes, $"{code} is not a parameter of {string.Join(", ", lacking)}. Every type of the search must have it.");
@@ -394,6 +420,50 @@ public static class RequestValidator
                     }
 
                     break;
+            }
+        }
+
+        // R111: a code or a reference type that some of the types searched cannot match. A code gives a warning that
+        // names them; a reference type gives a warning, or an error for the translator, which must not write it.
+        private void CheckEachType(SearchValue value, string code, Modifier? modifier, IReadOnlyList<string> types)
+        {
+            var sorted = types.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).Select(t => (Type: t, Parameter: definitions.Find(t, code)!)).ToList();
+            switch (value)
+            {
+                case TokenValue { Code: { } token } when modifier is null or Modifier.Not:
+                    var without = sorted.Where(s => s.Parameter.Codes.Count > 0 && !s.Parameter.Codes.Contains(token, StringComparer.Ordinal)).Select(s => s.Type).ToList();
+                    if (without.Count > 0 && without.Count < sorted.Count)
+                    {
+                        Warning(
+                            MessageCodes.CannotMatchOnType,
+                            $"\"{token}\" is not a code of {code} on {string.Join(", ", without)}, so {(without.Count == 1 ? "that type" : "those types")} cannot match it.");
+                    }
+
+                    break;
+                case ReferenceValue { Type: { } type } when IsType(type):
+                    var cannot = sorted.Where(s => s.Parameter.Targets.Count > 0 && !s.Parameter.Targets.Contains(type)).Select(s => s.Type).ToList();
+                    if (cannot.Count > 0 && cannot.Count < sorted.Count)
+                    {
+                        Problem(
+                            strict,
+                            MessageCodes.NotATarget,
+                            $"{code} on {string.Join(", ", cannot)} cannot refer to {type}, so {(cannot.Count == 1 ? "that type" : "those types")} cannot match it.");
+                    }
+
+                    break;
+            }
+        }
+
+        // An error for the translator, which must write only what every type reads the same way; else a warning.
+        private void Problem(bool error, string code, string text)
+        {
+            if (error)
+            {
+                Error(code, text);
+            }
+            else
+            {
+                Warning(code, text);
             }
         }
 

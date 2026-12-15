@@ -119,9 +119,9 @@ internal sealed partial class EnglishParser
     {
         if (FindParameter(draft, "name") is not { } parameter)
         {
-            if (Lacking(draft, "name") is { } lacking)
+            if (NotSharedReason(draft, "name") is { } reason)
             {
-                NotShared(draft, "name", lacking, position, position + 1);
+                NotShared(reason, position, position + 1);
                 yield break;
             }
 
@@ -239,7 +239,11 @@ internal sealed partial class EnglishParser
             return names;
         }
 
-        foreach (var (name, next) in _vocabulary.Parameters.Match(draft.Types[0], _tokens, position))
+        // The names of every type, so that the order of the types does not matter. A search of all types has only the
+        // common parameters, which every type names the same way.
+        var matches = draft.AllTypes ? _vocabulary.Parameters.Match(draft.Types[0], _tokens, position)
+            : draft.Types.SelectMany(t => _vocabulary.Parameters.Match(t, _tokens, position)).Distinct();
+        foreach (var (name, next) in matches)
         {
             if (FindParameter(draft, name.Code) is { } parameter)
             {
@@ -254,11 +258,14 @@ internal sealed partial class EnglishParser
         return names;
     }
 
-    // The parameter of the first type, when every type of the draft has it.
+    // The parameter as every type of the draft reads it, in any order of the types (R111); or null.
     private ParameterDefinition? FindParameter(Draft draft, string code) =>
-        draft.Types.All(t => _vocabulary.Definitions.Find(t, code) is not null) && draft.Types.Count > 0
-            ? _vocabulary.Definitions.Find(draft.Types[0], code)
-            : null;
+        draft.Types.Count switch
+        {
+            0 => null,
+            1 => _vocabulary.Definitions.Find(draft.Types[0], code),
+            _ => Query.SearchPaths.Shared(draft.Types, code, _vocabulary.Definitions).Parameter,
+        };
 
     private void UnknownName(Draft draft, int clauseStart, int position)
     {
@@ -283,16 +290,18 @@ internal sealed partial class EnglishParser
             {
                 foreach (var (name, next) in _vocabulary.Parameters.Match(type, _tokens, position))
                 {
-                    if (Lacking(draft, name.Code) is { } lacking)
+                    if (NotSharedReason(draft, name.Code) is { } reason)
                     {
-                        NotShared(draft, name.Code, lacking, position, next);
+                        NotShared(reason, position, next);
                         return;
                     }
                 }
             }
         }
 
-        var phrases = draft.Types.Count == 0 ? [] : _vocabulary.Parameters.Phrases(draft.Types[0]);
+        var phrases = draft.Types.Count == 0 ? []
+            : draft.AllTypes ? _vocabulary.Parameters.Phrases(draft.Types[0])
+            : [.. draft.Types.SelectMany(_vocabulary.Parameters.Phrases).Distinct().Order(StringComparer.Ordinal)];
         Fail(position, Specific, Error(
             MessageCodes.UnknownParameter,
             draft.AllTypes ? $"\"{token.Text}\" is not a parameter that every type has." : $"\"{token.Text}\" is not a parameter of {Subject(draft)}.",

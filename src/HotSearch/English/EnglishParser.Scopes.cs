@@ -255,19 +255,27 @@ internal sealed partial class EnglishParser
     /// <summary>The types of the draft for a message: "a search of all types", or the types joined with "and".</summary>
     private static string Subject(Draft draft) =>
         draft.AllTypes ? "A search of all types"
-        : draft.Types.Count > 1 ? $"A search of {string.Join(" and ", draft.Types)}"
+        : draft.Types.Count > 1 ? $"A search of {string.Join(" and ", draft.Types.Order(StringComparer.Ordinal))}"
         : string.Join(" and ", draft.Types);
 
-    // A type of the draft that lacks a parameter that another has, for not-shared-by-types (R88); or null.
-    private string? Lacking(Draft draft, string code) =>
-        draft.Types.Any(t => _vocabulary.Definitions.Find(t, code) is not null)
-            ? draft.Types.FirstOrDefault(t => _vocabulary.Definitions.Find(t, code) is null)
-            : null;
+    // Why a parameter that some types of the draft have is not shared by all of them (R88, R111): a type that lacks
+    // it, or how the types read it differently; or null. The text is the same in any order of the types.
+    private string? NotSharedReason(Draft draft, string code)
+    {
+        if (draft.Types.Count < 2)
+        {
+            return null;
+        }
 
-    private void NotShared(Draft draft, string code, string lacking, int from, int to) =>
+        var (_, lacking, difference) = SearchPaths.Shared(draft.Types, code, _vocabulary.Definitions);
+        return lacking is not null ? $"{code} is not a parameter of {lacking}."
+            : difference;
+    }
+
+    private void NotShared(string reason, int from, int to) =>
         Fail(to, Specific, Error(
             MessageCodes.NotSharedByTypes,
-            $"{code} is not a parameter of {lacking}. A search of several types can use only the parameters that every type has.",
+            $"{reason} A search of several types can use only the parameters that every type has and reads the same way.",
             from,
             to));
 }

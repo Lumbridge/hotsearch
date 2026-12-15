@@ -242,10 +242,11 @@ public class QueryReaderTests
     }
 
     [Fact]
-    public void Compartment_with_all_types_is_valid_in_R5_only()
+    public void Compartment_with_all_types_is_valid_in_every_version()
     {
         Assert.Equal(new CompartmentScope("Patient", "23", null), ReadOk("Patient/23/*", FhirVersion.R5).Scope);
-        Assert.Equal(Severity.Error, Single("Patient/23/*", MessageCodes.NotInVersion, FhirVersion.R4).Severity);
+        Assert.Equal(new CompartmentScope("Patient", "23", null), ReadOk("Patient/23/*", FhirVersion.R4).Scope);
+        Assert.Equal(new CompartmentScope("Patient", "23", null), ReadOk("Patient/23/*", FhirVersion.Stu3).Scope);
     }
 
     [Fact]

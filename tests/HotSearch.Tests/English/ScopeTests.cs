@@ -105,11 +105,13 @@ public class ScopeTests
     [Fact]
     public void Everything_in_a_record_is_every_type_of_the_compartment()
     {
-        Assert.Equal("Patient/23/*", Query("everything in the record of patient 23", For(FhirVersion.R5)));
-        Assert.Equal("Patient/23/*?_lastUpdated=ge2020", Query("everything in the record of patient 23 updated since 2020", For(FhirVersion.R5)));
-
-        // R4 has no search of all types in a compartment; the validator says so.
-        FailedWith("everything in the record of patient 23", "not-in-version");
+        // R110: [base]/[Compartment]/[id]/* is in every version.
+        foreach (var version in Enum.GetValues<FhirVersion>())
+        {
+            Assert.Equal("Patient/23/*", Query("everything in the record of patient 23", For(version)));
+            Assert.Equal("Patient/23/*?_lastUpdated=ge2020", Query("everything in the record of patient 23 updated since 2020", For(version)));
+            Assert.Equal("Patient/23/*?_tag=x", Query("everything in the record of patient 23 tagged x", For(version)));
+        }
     }
 
     [Fact]
@@ -313,5 +315,89 @@ public class ScopeTests
         var result = Success("final observations with code 1234-5");
         var criterion = result.Request!.Criteria[0];
         Assert.Equal(new ParameterCriterion([], "status", null, [new TokenValue(null, "final")]), criterion);
+    }
+
+    // R111: a parameter is shared only when every type searched reads it the same way, whatever the order of the types.
+    [Theory]
+    [InlineData("devices and immunizations with manufacturer acme", "manufacturer", "Immunization")]
+    [InlineData("immunizations and devices with manufacturer acme", "manufacturer", "Immunization")]
+    [InlineData("slots and graph definitions with start 2020", "start", "GraphDefinition")]
+    [InlineData("graph definitions and slots with start Patient", "start", "GraphDefinition")]
+    [InlineData("slots and graph definitions with start after 2020", "start", "GraphDefinition")]
+    [InlineData("imaging studies and operation definitions with instance true", "instance", "OperationDefinition")]
+    [InlineData("message headers and research studies with focus x", "focus", "MessageHeader")]
+    [InlineData("devices and immunizations with manufacturer acme or zenith", "manufacturer", "Immunization")]
+    [InlineData("devices and immunizations with manufacturer not acme", "manufacturer", "Immunization")]
+    [InlineData("devices and immunizations with any manufacturer", "manufacturer", "Immunization")]
+    [InlineData("devices and immunizations without manufacturer", "manufacturer", "Immunization")]
+    [InlineData("related persons and document references with relationship x", "relationship", "DocumentReference")]
+    public void A_parameter_of_another_kind_on_one_type_is_not_shared(string text, string code, string named)
+    {
+        var message = FailedWith(text, "not-shared-by-types");
+        Assert.Contains(code, message.Text, StringComparison.Ordinal);
+        Assert.Contains(named, message.Text, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("devices and immunizations with manufacturer acme", "immunizations and devices with manufacturer acme")]
+    [InlineData("slots and graph definitions with start 2020", "graph definitions and slots with start 2020")]
+    [InlineData("observations and patients with code 1234-5", "patients and observations with code 1234-5")]
+    [InlineData("observations and procedures with status foo", "procedures and observations with status foo")]
+    public void The_order_of_the_types_does_not_change_the_message(string one, string other)
+    {
+        var first = Translate(one).Messages.Single();
+        var second = Translate(other).Messages.Single();
+        Assert.Equal((first.Code, first.Text), (second.Code, second.Text));
+        Assert.Equal(first.Suggestions, second.Suggestions);
+    }
+
+    [Theory]
+    [InlineData("observations and procedures with status final", "?_type=Observation,Procedure&status=final", "Procedure")]
+    [InlineData("procedures and observations with status final", "?_type=Procedure,Observation&status=final", "Procedure")]
+    [InlineData("procedures and observations with status not final", "?_type=Procedure,Observation&status:not=final", "Procedure")]
+    [InlineData("procedures and observations with status final or completed", "?_type=Procedure,Observation&status=final,completed", null)]
+    public void A_code_that_one_type_cannot_have_is_a_warning_that_names_it(string text, string query, string? type)
+    {
+        var result = Success(text);
+        Assert.Equal(query, result.Query!.Readable);
+        var warnings = result.Messages.Where(m => m.Code == "cannot-match-on-type").ToList();
+        if (type is null)
+        {
+            // Each code is a code of one type.
+            Assert.Equal(2, warnings.Count);
+            return;
+        }
+
+        var message = Assert.Single(warnings);
+        Assert.Equal(Severity.Warning, message.Severity);
+        Assert.Contains(type, message.Text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_code_of_no_type_is_an_error() =>
+        FailedWith("observations and procedures with status foo", "unknown-code");
+
+    [Theory]
+    [InlineData("observations and conditions with subject Device/5")]
+    [InlineData("conditions and observations with subject Device/5")]
+    public void A_reference_type_must_be_a_target_on_every_type(string text)
+    {
+        var message = FailedWith(text, "not-a-target");
+        Assert.Contains("Condition", message.Text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_reference_type_that_every_type_can_refer_to_is_read() =>
+        Assert.Equal("?_type=Observation,Condition&subject=Patient/5", Query("observations and conditions with subject Patient/5"));
+
+    [Theory]
+    [InlineData(FhirVersion.Stu3), InlineData(FhirVersion.R4), InlineData(FhirVersion.R5)]
+    public void Extension_and_element_are_not_adjectives(FhirVersion version)
+    {
+        var translator = For(version);
+        foreach (var text in new[] { "extension structure definitions", "element structure definitions" })
+        {
+            Assert.NotEqual(Outcome.Success, Translate(text, translator).Outcome);
+        }
     }
 }

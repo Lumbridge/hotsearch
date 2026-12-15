@@ -180,7 +180,6 @@ public class RequestValidatorTests
     [InlineData("Patient?_maxresults=10")]
     [InlineData("Patient?_graph=g")]
     [InlineData("Patient?_score=true")]
-    [InlineData("Patient/23/*")]
     public void Not_in_version_for_options_and_scopes_is_an_error(string query) =>
         Assert.Equal(Severity.Error, One(ReadMessages(query), "not-in-version").Severity);
 
@@ -491,5 +490,47 @@ public class RequestValidatorTests
         var (message, source) = Assert.Single(RequestValidator.ValidateWithSources(request, R4));
         Assert.Equal("never-matches", message.Code);
         Assert.Equal(new MessageSource(1, MessagePart.Whole), source);
+    }
+
+    // R110: a search of all types in a compartment is in every version.
+    [Theory]
+    [InlineData(FhirVersion.Stu3), InlineData(FhirVersion.R4), InlineData(FhirVersion.R5)]
+    public void All_types_in_a_compartment_is_in_every_version(FhirVersion version)
+    {
+        foreach (var query in new[] { "Patient/23/*", "Patient/23/*?_lastUpdated=gt2020" })
+        {
+            var (request, messages) = QueryReader.Read(query, FhirDefinitions.For(version));
+            Assert.Equal(new CompartmentScope("Patient", "23", null), request!.Scope);
+            Assert.Empty(messages);
+        }
+    }
+
+    // R111: in a query, a difference between the types that FHIR allows is a warning, whatever their order.
+    [Theory]
+    [InlineData("?_type=Device,Immunization&manufacturer=acme", "?_type=Immunization,Device&manufacturer=acme", "not-shared-by-types")]
+    [InlineData("?_type=Slot,GraphDefinition&start=2020", "?_type=GraphDefinition,Slot&start=2020", "not-shared-by-types")]
+    [InlineData("?_type=Observation,Procedure&status=final", "?_type=Procedure,Observation&status=final", "cannot-match-on-type")]
+    [InlineData("?_type=Observation,Condition&subject=Device/5", "?_type=Condition,Observation&subject=Device/5", "not-a-target")]
+    public void A_difference_between_the_types_is_a_warning(string one, string other, string code)
+    {
+        var first = ReadMessages(one);
+        var second = ReadMessages(other);
+        Assert.DoesNotContain(first, m => m.Severity == Severity.Error);
+        Assert.Equal(Severity.Warning, One(first, code).Severity);
+        Assert.Equal(first.Select(m => (m.Code, m.Text)), second.Select(m => (m.Code, m.Text)));
+    }
+
+    [Fact]
+    public void A_parameter_of_another_kind_is_passed_on_as_it_is()
+    {
+        var (request, _) = QueryReader.Read("?_type=Slot,GraphDefinition&start=2020", R4);
+        Assert.Equal(new RawCriterion("start", "2020"), Assert.Single(request!.Criteria));
+    }
+
+    [Fact]
+    public void A_built_request_with_a_parameter_of_another_kind_gets_a_warning()
+    {
+        var request = Request(new AllTypesScope(["Device", "Immunization"]), [P("manufacturer", new TextValue("acme"))]);
+        Assert.Equal(Severity.Warning, One(Validate(request), "not-shared-by-types").Severity);
     }
 }

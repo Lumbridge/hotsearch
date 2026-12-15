@@ -179,9 +179,9 @@ internal sealed partial class EnglishParser
             return parameter;
         }
 
-        if (Lacking(draft, "birthdate") is { } lacking)
+        if (NotSharedReason(draft, "birthdate") is { } reason)
         {
-            NotShared(draft, "birthdate", lacking, position, position + 1);
+            NotShared(reason, position, position + 1);
             return null;
         }
 
@@ -336,11 +336,25 @@ internal sealed partial class EnglishParser
         position < _tokens.Count && !_tokens[position].Quoted && _tokens[position].Text.Length == 4
         && _tokens[position].Text.All(char.IsAsciiDigit);
 
-    // The default date parameters of the draft's types.
-    private List<ParameterDefinition> DefaultDates(Draft draft) =>
-        draft.Types.Count == 0
-            ? []
-            : [.. DefaultDate.For(_vocabulary.Definitions, draft.Types[0]).Where(p => FindParameter(draft, p.Code) is not null)];
+    // The default date parameters of the draft's types: for several types, those that are a default of every one, so
+    // that the order of the types does not matter (R111).
+    private List<ParameterDefinition> DefaultDates(Draft draft)
+    {
+        if (draft.Types.Count == 0)
+        {
+            return [];
+        }
+
+        var codes = DefaultDate.For(_vocabulary.Definitions, draft.Types[0]).Select(p => p.Code).ToList();
+        foreach (var type in draft.Types.Skip(1).Distinct(StringComparer.Ordinal))
+        {
+            var others = DefaultDate.For(_vocabulary.Definitions, type).Select(p => p.Code).ToHashSet(StringComparer.Ordinal);
+            codes.RemoveAll(c => !others.Contains(c));
+        }
+
+        var ordered = draft.Types.Count > 1 ? codes.Order(StringComparer.Ordinal) : codes.AsEnumerable();
+        return [.. ordered.Select(c => FindParameter(draft, c)).OfType<ParameterDefinition>()];
+    }
 
     // The draft with a repeat of the last comparison. An upper limit by today takes away the note that a period
     // such as "in the last 7 days" also matches later dates. One unit covers the repeat and the numbers before it

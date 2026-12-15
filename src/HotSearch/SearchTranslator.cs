@@ -93,7 +93,7 @@ public sealed class SearchTranslator
         var rejectedErrors = int.MaxValue;
         foreach (var (request, parserMessages, criteria) in parses)
         {
-            var problems = RequestValidator.ValidateWithSources(request, definitions).Select(m => Locate(m.Message, m.Source, criteria)).ToList();
+            var problems = RequestValidator.ValidateWithSources(request, definitions, strict: true).Select(m => Locate(m.Message, m.Source, criteria)).ToList();
             var errors = problems.Count(m => m.Severity == Severity.Error);
             if (errors > 0)
             {

@@ -45,6 +45,87 @@ internal static class SearchPaths
         return null;
     }
 
+    /// <summary>
+    /// A parameter as every one of the types reads it (R111): the same parameter type, both true-or-false or neither,
+    /// and the same parts. The result is the same in any order of the types. Its codes are the codes of all the types,
+    /// or none when one type takes any code; its element types are those of all, so that a check that needs every
+    /// element type to agree sees them all; its targets are those of any type. A type may still lack a code or a
+    /// target: <see cref="RequestValidator"/> says so.
+    /// </summary>
+    /// <returns>
+    /// The parameter, or null with the reason: a type that lacks it, or how the types that have it differ. Both are
+    /// null when no type has it.
+    /// </returns>
+    public static (ParameterDefinition? Parameter, string? Lacking, string? Difference) Shared(
+        IReadOnlyList<string> types, string code, FhirDefinitions definitions)
+    {
+        var sorted = types.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();
+        var found = sorted.Select(t => (Type: t, Parameter: definitions.Find(t, code))).ToList();
+        var having = found.Where(f => f.Parameter is not null).Select(f => (f.Type, Parameter: f.Parameter!)).ToList();
+        if (having.Count == 0)
+        {
+            return (null, null, null);
+        }
+
+        var difference = Difference(code, having);
+        var lacking = found.FirstOrDefault(f => f.Parameter is null).Type;
+        if (lacking is not null || difference is not null)
+        {
+            return (null, lacking, difference);
+        }
+
+        var parameters = having.Select(h => h.Parameter).ToList();
+        if (parameters.Count == 1)
+        {
+            return (parameters[0], null, null);
+        }
+
+        var first = parameters[0];
+        return (first with
+        {
+                        Repeats = parameters.Any(p => p.Repeats),
+            AnyTarget = parameters.All(p => p.AnyTarget),
+            ElementTypes = [.. parameters.SelectMany(p => p.ElementTypes).Distinct(StringComparer.Ordinal)],
+            Codes = parameters.All(p => p.Codes.Count > 0) ? [.. parameters.SelectMany(p => p.Codes).Distinct(StringComparer.Ordinal)] : [],
+            Targets = [.. parameters.SelectMany(p => p.Targets).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)],
+        }, null, null);
+    }
+
+    // How the types that have a parameter read it differently, or null. The types are in ordinal order.
+    private static string? Difference(string code, List<(string Type, ParameterDefinition Parameter)> having)
+    {
+        var kinds = having.GroupBy(h => Kind(h.Parameter), StringComparer.Ordinal).ToList();
+        if (kinds.Count > 1)
+        {
+            var parts = kinds.Select(k => $"{Article(k.Key)} {k.Key} on {string.Join(", ", k.Select(h => h.Type))}");
+            return $"{code} is {string.Join(" but ", parts)}, so one value cannot be read the same way for every type.";
+        }
+
+        var components = having.GroupBy(h => string.Join("$", h.Parameter.Components.Select(c => c.Code)), StringComparer.Ordinal).ToList();
+        return components.Count > 1
+            ? $"{code} has other parts on {string.Join(", ", components[1].Select(h => h.Type))} than on {string.Join(", ", components[0].Select(h => h.Type))}."
+            : null;
+    }
+
+    // The kind of a parameter for R111: its parameter type, or true or false.
+    private static string Kind(ParameterDefinition parameter) =>
+        parameter.ElementTypes.Count > 0 && parameter.ElementTypes.All(t => t == "boolean")
+            ? "true or false value"
+            : parameter.Type switch
+            {
+                ParameterType.Number => "number",
+                ParameterType.Date => "date",
+                ParameterType.String => "string",
+                ParameterType.Token => "token",
+                ParameterType.Reference => "reference",
+                ParameterType.Composite => "composite",
+                ParameterType.Quantity => "quantity",
+                ParameterType.Uri => "uri",
+                _ => "special parameter",
+            };
+
+    private static string Article(string word) => word[0] is 'a' or 'e' or 'i' or 'o' or 'u' && !word.StartsWith("uri", StringComparison.Ordinal) ? "an" : "a";
+
     /// <summary>The types that a reference parameter on any of the types can refer to, in ordinal order.</summary>
     public static IReadOnlyList<string> Targets(IReadOnlyList<string> types, string code, FhirDefinitions definitions) =>
     [

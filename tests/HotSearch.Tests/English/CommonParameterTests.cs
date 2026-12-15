@@ -300,7 +300,6 @@ public class CommonParameterTests
     [InlineData("patients raw \"a#b=1\"", "Patient?a%23b=1")]
     [InlineData("patients raw \"a=x#y\"", "Patient?a=x%23y")]
     [InlineData("patients raw \"a=b=c\"", "Patient?a=b=c")]
-    [InlineData("patients raw \"a=\"", "Patient?a=")]
     [InlineData("patients raw \"a=%20\"", "Patient?a=%2520")]
     [InlineData("patients named Smith raw \"x=1\" raw \"y=2\"", "Patient?name=Smith&x=1&y=2")]
     [InlineData("everything raw \"x=1\"", "?x=1")]
@@ -328,6 +327,11 @@ public class CommonParameterTests
     [InlineData("patients raw \"\"", "bad-raw")]
     [InlineData("patients raw a=1", "bad-raw")]
     [InlineData("patients raw", "missing-value")]
+    [InlineData("patients raw \"a=\"", "bad-raw")]
+    [InlineData("patients raw \"a=1 \"", "bad-raw")]
+    [InlineData("patients raw \"a= 1\"", "bad-raw")]
+    [InlineData("patients using query name with a=", "bad-raw")]
+    [InlineData("patients using query name with \"a=1 \"", "bad-raw")]
     public void Bad_raw(string text, string code) => FailedWith(text, code);
 
     [Fact]
@@ -401,4 +405,41 @@ public class CommonParameterTests
             Assert.NotNull(result);
         }
     }
+
+    // R112: raw cannot set what the model holds itself.
+    [Theory]
+    [InlineData("observations and conditions raw \"_type=Patient\"", FhirVersion.R4)]
+    [InlineData("everything raw \"_type=Patient\"", FhirVersion.R4)]
+    [InlineData("everything in the record of patient 23 raw \"_type=Observation\"", FhirVersion.R5)]
+    [InlineData("patients raw \"_query=x\"", FhirVersion.R4)]
+    [InlineData("patients raw \"_filter=name eq x\"", FhirVersion.R4)]
+    [InlineData("patients raw \"_count=5\"", FhirVersion.R4)]
+    [InlineData("patients raw \"_sort=name\"", FhirVersion.R4)]
+    [InlineData("patients raw \"_sort:desc=name\"", FhirVersion.R4)]
+    [InlineData("patients raw \"_include=Patient:organization\"", FhirVersion.R4)]
+    [InlineData("patients raw \"_include:iterate=Patient:organization\"", FhirVersion.R4)]
+    [InlineData("patients raw \"_revinclude=Observation:subject\"", FhirVersion.R4)]
+    [InlineData("patients raw \"_summary=count\"", FhirVersion.R4)]
+    [InlineData("patients raw \"_elements=name\"", FhirVersion.R4)]
+    [InlineData("patients raw \"_total=accurate\"", FhirVersion.R4)]
+    [InlineData("patients raw \"_contained=true\"", FhirVersion.R4)]
+    [InlineData("patients raw \"_format=json\"", FhirVersion.R4)]
+    [InlineData("patients raw \"_maxresults=5\"", FhirVersion.R5)]
+    [InlineData("patients using query q with _count=5", FhirVersion.R4)]
+    [InlineData("patients using query q with _type=Observation", FhirVersion.R4)]
+    [InlineData("patients using query q with a=1 and _query=y", FhirVersion.R4)]
+    public void Raw_cannot_set_what_the_model_holds(string text, FhirVersion version) => FailedWith(text, "bad-raw", For(version));
+
+    [Fact]
+    public void Raw_query_suggests_the_english()
+    {
+        const string Text = "patients raw \"_query=current-high-risk\"";
+        var message = FailedWith(Text, "bad-raw");
+        Assert.Equal("Patient?_query=current-high-risk", Query(Replace(Text, message)));
+    }
+
+    [Theory]
+    [InlineData("locations within 10 km of +52.48,+1.89", "Location?near=52.48|1.89|10|km")]
+    [InlineData("locations near +52.48,-1.89", "Location?near=52.48|-1.89")]
+    public void A_plus_sign_is_left_out(string english, string query) => Assert.Equal(query, Query(english));
 }

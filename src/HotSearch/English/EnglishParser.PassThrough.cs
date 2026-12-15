@@ -123,10 +123,27 @@ internal sealed partial class EnglishParser
         }
 
         var name = text[..equals].Trim();
+        var value = text[(equals + 1)..];
         var problem = name.Length == 0 ? "The parameter has no name before the =."
             : text.Contains('&', StringComparison.Ordinal) ? "A parameter cannot have a & in it: give each parameter on its own."
+            : value.Length == 0 ? $"{name} has no value after the =. A server ignores a parameter with no value."
+            : value.Trim().Length != value.Length ? $"The value of {name} starts or ends with a space, which a server would read as part of it. Leave the space out."
+            : QueryReader.IsHeldName(name) ? Held(name, value)
             : null;
-        return (name, text[(equals + 1)..], problem);
+        return (name, value, problem);
+    }
+
+    // R112: a name that the query holds itself, which a parameter passed as it is would change.
+    private static string Held(string name, string value)
+    {
+        var baseName = name.Split(':')[0];
+        var english = baseName switch
+        {
+            "_type" => " Name the types at the start instead, such as \"observations and conditions\".",
+            "_query" => $" Write \"using query {value}\" instead.",
+            _ => string.Empty,
+        };
+        return $"{baseName} is part of the search that Hotsearch writes itself, so it cannot be passed as it is.{english}";
     }
 
     // raw "name=value": one parameter, as it is (R92).
@@ -149,6 +166,17 @@ internal sealed partial class EnglishParser
         if (Pair(at) is not { } pair)
         {
             BadRaw("A raw parameter is name=value, with an =.", position, at, null);
+            return [];
+        }
+
+        // raw "_query=x" is "using query x".
+        if (pair.Problem is not null && pair.Name == "_query" && pair.Value.Length > 0 && pair.Value.Trim().Length == pair.Value.Length
+            && !token.Text.Contains('&', StringComparison.Ordinal))
+        {
+            var name = pair.Value.Any(c => char.IsWhiteSpace(c) || c == '"')
+                ? "\"" + pair.Value.Replace("\"", "\\\"", StringComparison.Ordinal) + "\""
+                : pair.Value;
+            BadRaw(pair.Problem, position, at, [$"using query {name}"]);
             return [];
         }
 
@@ -324,6 +352,8 @@ internal sealed partial class EnglishParser
             return null;
         }
 
+        // A FHIR decimal has no plus sign, so "+52.48" is written 52.48.
+        (latitude, longitude) = (NoPlus(latitude), NoPlus(longitude));
         if (!InRange(latitude, 90))
         {
             Fail(next, Specific, Error(MessageCodes.BadValue, $"\"{latitude}\" is not a latitude, from -90 to 90. {Example}", position, next));
@@ -337,6 +367,8 @@ internal sealed partial class EnglishParser
         }
 
         return (latitude, longitude, next);
+
+        static string NoPlus(string text) => text.Length > 1 && text[0] == '+' && char.IsAsciiDigit(text[1]) ? text[1..] : text;
 
         static bool InRange(string text, double limit) =>
             ValueReader.IsNumber(text) && double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var value)

@@ -39,7 +39,7 @@ internal sealed class Sources : IDisposable
     public Sources()
     {
         _http = new HttpClient { BaseAddress = new Uri("https://hl7.org/fhir/"), Timeout = TimeSpan.FromMinutes(10) };
-        _http.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("hotsearch-datagen", "1.0"));
+        _http.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("datagen", "1.0"));
     }
 
     public async Task<SourceData> LoadAsync(string version)

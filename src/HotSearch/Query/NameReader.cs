@@ -101,7 +101,21 @@ internal static class NameReader
             return Bad("The parameter name is not complete.");
         }
 
-        if (SearchPaths.Find(types, last, definitions) is not { } definition)
+        // On several types, the parameter as all of them read it (R111). When they read it differently, its value
+        // cannot be read for all of them, so it is passed on as it is.
+        var definition = SearchPaths.Find(types, last, definitions);
+        if (steps.Count == 0 && types.Count > 1 && SearchPaths.Shared(types, last, definitions) is var shared)
+        {
+            if (shared.Difference is { } difference)
+            {
+                return (null, new NameProblem(
+                    Severity.Warning, MessageCodes.NotSharedByTypes, $"{difference} The parameter is passed on as it is.", []));
+            }
+
+            definition = shared.Parameter ?? definition;
+        }
+
+        if (definition is null)
         {
             return UnknownParameter(last, types, definitions);
         }

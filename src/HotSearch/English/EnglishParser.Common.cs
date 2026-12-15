@@ -82,9 +82,9 @@ internal sealed partial class EnglishParser
             return parameter;
         }
 
-        if (Lacking(draft, code) is { } lacking)
+        if (NotSharedReason(draft, code) is { } reason)
         {
-            NotShared(draft, code, lacking, from, to);
+            NotShared(reason, from, to);
         }
         else
         {

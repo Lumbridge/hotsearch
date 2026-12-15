@@ -32,9 +32,20 @@ public static class QueryReader
 
     private sealed record Segment(string Name, string Value, int Start, int Length);
 
+    /// <summary>
+    /// True for a parameter name that the model holds itself rather than as a criterion: <c>_type</c>, <c>_query</c>,
+    /// <c>_filter</c>, the includes and every result option, with or without a modifier (R112).
+    /// </summary>
+    internal static bool IsHeldName(string name)
+    {
+        var colon = name.IndexOf(':', StringComparison.Ordinal);
+        var baseName = colon < 0 ? name : name[..colon];
+        return baseName is "_type" or "_query" or "_filter" || Reader.OptionNames.Contains(baseName);
+    }
+
     private sealed class Reader(string text, FhirDefinitions definitions)
     {
-        private static readonly HashSet<string> OptionNames = new(StringComparer.Ordinal)
+        internal static readonly HashSet<string> OptionNames = new(StringComparer.Ordinal)
         {
             "_sort", "_count", "_include", "_revinclude", "_summary", "_elements", "_total", "_contained",
             "_containedType", "_maxresults", "_graph", "_score", "_format", "_pretty",

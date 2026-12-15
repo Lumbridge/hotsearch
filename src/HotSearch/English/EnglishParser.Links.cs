@@ -25,6 +25,12 @@ internal sealed partial class EnglishParser
         {
             if (ParameterNamedAfter(draft, type) is not { } parameter)
             {
+                if (CodeNamedAfter(draft, type) is { } code && NotSharedReason(draft, code) is { } reason)
+                {
+                    NotShared(reason, nounStart, idStart);
+                    continue;
+                }
+
                 Fail(nounStart, Specific, Error(
                     MessageCodes.UnknownParameter,
                     $"{Subject(draft)} has no {type} parameter.",
@@ -64,19 +70,19 @@ internal sealed partial class EnglishParser
     }
 
     // The reference parameter whose code is the type name, ignoring hyphens and case, such as patient for Patient.
-    private ParameterDefinition? ParameterNamedAfter(Draft draft, string type)
-    {
-        if (draft.Types.Count == 0)
-        {
-            return null;
-        }
+    private ParameterDefinition? ParameterNamedAfter(Draft draft, string type) =>
+        CodeNamedAfter(draft, type) is { } code ? FindParameter(draft, code) : null;
 
-        var code = _vocabulary.Definitions.ParametersFor(draft.Types[0])
+    // The code of a reference parameter named after the type on any type of the draft, the same in any order of the
+    // types; or null.
+    private string? CodeNamedAfter(Draft draft, string type) =>
+        draft.Types
+            .SelectMany(t => _vocabulary.Definitions.ParametersFor(t))
             .Where(p => p.Type == ParameterType.Reference && p.Targets.Contains(type))
             .Select(p => p.Code)
-            .FirstOrDefault(c => string.Equals(c.Replace("-", string.Empty, StringComparison.Ordinal), type, StringComparison.OrdinalIgnoreCase));
-        return code is null ? null : FindParameter(draft, code);
-    }
+            .Where(c => string.Equals(c.Replace("-", string.Empty, StringComparison.Ordinal), type, StringComparison.OrdinalIgnoreCase))
+            .Order(StringComparer.Ordinal)
+            .FirstOrDefault();
 
     // An id, or Type/id where the type is the one named.
     private ReferenceValue? ReadId(string type, Token token, int position)

@@ -301,4 +301,10 @@ public static class MessageCodes
     /// UCUM code, such as miles as <c>[mi_i]</c>.
     /// </summary>
     public const string NearDistance = "near-distance";
+
+    /// <summary>
+    /// Warning: a code that some of the types searched cannot have, as <c>status=final</c> on Observation and Procedure,
+    /// whose status has no final. The query is given; the text names the types that cannot match.
+    /// </summary>
+    public const string CannotMatchOnType = "cannot-match-on-type";
 }
