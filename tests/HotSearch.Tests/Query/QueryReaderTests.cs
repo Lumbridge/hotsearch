@@ -203,10 +203,12 @@ public class QueryReaderTests
     }
 
     [Fact]
-    public void Filter_reads_as_raw_with_no_message()
+    public void Filter_reads_as_a_filter_with_no_message()
     {
         var (request, messages) = Read("Patient?_filter=name co \"pet\"");
-        Assert.Equal(new RawCriterion("_filter", "name co \"pet\""), Assert.Single(request!.Criteria));
+        Assert.Equal(
+            new FilterCriterion(new FilterTest([new FilterPathStep("name", null)], FilterOperator.Co, "pet", true)),
+            Assert.Single(request!.Criteria));
         Assert.Empty(messages);
     }
 

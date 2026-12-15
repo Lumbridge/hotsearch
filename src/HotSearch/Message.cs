@@ -257,4 +257,14 @@ public static class MessageCodes
     /// <c>gender=male&amp;gender=female</c> or <c>birthdate=lt1980&amp;birthdate=gt1990</c>.
     /// </summary>
     public const string NeverMatches = "never-matches";
+
+    /// <summary>
+    /// Error: a <c>_filter</c> that cannot be read, which is then passed through as it is. The text says what was
+    /// expected and at which character of the filter. Also a filter made in code with a path that cannot be written, or
+    /// a filter-only name, such as <c>related</c>, with no filter in brackets and chained name after it.
+    /// </summary>
+    public const string BadFilter = "bad-filter";
+
+    /// <summary>Error: a <c>_filter</c> operator that the type of the parameter does not allow, such as <c>co</c> on a token.</summary>
+    public const string BadFilterOperator = "bad-filter-operator";
 }

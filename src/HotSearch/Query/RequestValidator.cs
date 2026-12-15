@@ -60,6 +60,14 @@ public static class RequestValidator
                     _source = new MessageSource(i, MessagePart.Name);
                     CheckCriterion(criterion);
                 }
+                else if (request.Criteria[i] is FilterCriterion filter)
+                {
+                    _source = new MessageSource(i, MessagePart.Whole);
+                    foreach (var problem in FilterChecks.Check(filter.Expression, _types, definitions))
+                    {
+                        _messages.Add((new Message(problem.Severity, problem.Code, problem.Text, 0, 0, problem.Suggestions), _source));
+                    }
+                }
             }
 
             _source = MessageSource.Whole;

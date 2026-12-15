@@ -190,7 +190,7 @@ public static class QueryReader
                     var equals = raw.IndexOf('=', StringComparison.Ordinal);
                     var problems = default(DecodeProblems);
                     var name = Decode(equals < 0 ? raw : raw[..equals], false, ref problems);
-                    var value = equals < 0 ? string.Empty : Decode(raw[(equals + 1)..], true, ref problems);
+                    var value = equals < 0 ? string.Empty : Decode(raw[(equals + 1)..], true, ref problems, name == "_filter");
                     AddDecodeProblems(problems, "The parameter", position, stop - position);
 
                     segments.Add(new Segment(name, value, position, stop - position));
@@ -226,7 +226,7 @@ public static class QueryReader
 
             if (segment.Name == "_filter")
             {
-                Raw(segment);
+                ReadFilter(segment);
                 return;
             }
 
@@ -294,6 +294,19 @@ public static class QueryReader
             {
                 _criteria.Add(new ParameterCriterion(name.Steps, name.Code, name.Modifier, [.. values]));
             }
+        }
+
+        private void ReadFilter(Segment segment)
+        {
+            var (expression, problem) = FilterReader.Read(segment.Value);
+            if (expression is null)
+            {
+                Add(Severity.Error, MessageCodes.BadFilter, problem!.Text, segment);
+                Raw(segment);
+                return;
+            }
+
+            _criteria.Add(new FilterCriterion(expression));
         }
 
         private void ReadInclude(Segment segment, bool reverse, string? modifier)
@@ -504,10 +517,11 @@ public static class QueryReader
 
     /// <summary>
     /// Percent-decodes text. A <c>+</c> is a space, except in a value before <c>hh:mm</c> at the end of a date, where it
-    /// starts a time zone. A <c>%</c> that is not followed by two hex digits stays as it is. Encoded bytes that are not
-    /// UTF-8 keep their <c>%XX</c> text as given; the bytes around them that are UTF-8 are decoded.
+    /// starts a time zone; in a filter, the date can also end before white space, a <c>+</c>, a <c>%</c>, <c>)</c> or
+    /// <c>]</c>. A <c>%</c> that is not followed by two hex digits stays as it is. Encoded bytes that are not UTF-8 keep
+    /// their <c>%XX</c> text as given; the bytes around them that are UTF-8 are decoded.
     /// </summary>
-    private static string Decode(string text, bool value, ref DecodeProblems problems)
+    private static string Decode(string text, bool value, ref DecodeProblems problems, bool filter = false)
     {
         if (text.IndexOfAny(['%', '+']) < 0)
         {
@@ -532,7 +546,7 @@ public static class QueryReader
                 problems.LonePercent = true;
             }
 
-            builder.Append(c == '+' && !(value && StartsTimeZone(text, i)) ? ' ' : c);
+            builder.Append(c == '+' && !(value && StartsTimeZone(text, i, filter)) ? ' ' : c);
         }
 
         Flush(builder, text, bytes, ref problems);
@@ -580,11 +594,13 @@ public static class QueryReader
 
     private static bool IsHex(char c) => char.IsAsciiHexDigit(c);
 
-    // A + after a digit and before hh:mm at the end of the value or of one part of it.
-    private static bool StartsTimeZone(string text, int i) =>
+    // A + after a digit and before hh:mm at the end of the value or of one part of it. In a filter, a part ends at
+    // white space, which can be a + or %20, or at a closing bracket.
+    private static bool StartsTimeZone(string text, int i, bool filter) =>
         i > 0 && char.IsAsciiDigit(text[i - 1])
         && i + 6 <= text.Length
         && char.IsAsciiDigit(text[i + 1]) && char.IsAsciiDigit(text[i + 2]) && text[i + 3] == ':'
         && char.IsAsciiDigit(text[i + 4]) && char.IsAsciiDigit(text[i + 5])
-        && (i + 6 == text.Length || text[i + 6] is ',' or '|' or '$');
+        && (i + 6 == text.Length
+            || (filter ? char.IsWhiteSpace(text[i + 6]) || text[i + 6] is '+' or '%' or ')' or ']' : text[i + 6] is ',' or '|' or '$'));
 }

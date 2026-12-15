@@ -73,6 +73,9 @@ public static class QueryWriter
             case ParameterCriterion parameter:
                 WriteParameter(parameter, version, parameters);
                 break;
+            case FilterCriterion filter:
+                parameters.Add(("_filter", FilterWriter.Write(filter.Expression)));
+                break;
             default:
                 throw new ArgumentOutOfRangeException(nameof(criterion), criterion, "The writer cannot write this criterion.");
         }
