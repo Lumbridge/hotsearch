@@ -28,6 +28,12 @@ internal sealed class Vocabulary
 
         // Scopes and common parameters (Task 11).
         "updated", "tagged", "conforming", "mentioning", "using", "within", "near", "raw",
+
+        // Includes and result options.
+        "including", "include", "then", "via", "sorted", "sort", "ordered", "order", "by", "newest", "oldest", "latest",
+        "earliest", "most", "least", "recently", "first", "page", "pages", "only", "returning", "return", "showing",
+        "summary", "summaries", "narrative", "as", "indented", "pretty", "how", "count", "number", "no", "exact",
+        "accurate", "estimated", "contained", "repeatedly",
     ];
 
     private static readonly FrozenSet<string> ClauseStarts = ClauseStartWords.ToFrozenSet(StringComparer.OrdinalIgnoreCase);

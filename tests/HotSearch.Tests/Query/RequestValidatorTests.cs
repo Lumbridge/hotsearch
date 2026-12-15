@@ -290,7 +290,8 @@ public class RequestValidatorTests
     public void Sort_keys()
     {
         Assert.Single(ReadMessages("Patient?_sort=nmae"), m => m.Code == "unknown-parameter");
-        Assert.Single(ReadMessages("Patient?_sort=_score"), m => m.Code == "not-in-version");
+        Assert.Empty(ReadMessages("Patient?_sort=_score"));
+        Assert.Empty(ReadMessages("Patient?_sort=-_score", FhirVersion.Stu3));
         Assert.Equal(Severity.Error, One(ReadMessages("Patient?_sort=name:text"), "modifier-not-allowed").Severity);
         Assert.Equal(Severity.Error, One(ReadMessages("Patient?_sort=name:exact", FhirVersion.R5), "modifier-not-allowed").Severity);
         Assert.Empty(ReadMessages("?_type=Patient,Observation&_sort=-_lastUpdated"));

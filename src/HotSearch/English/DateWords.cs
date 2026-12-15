@@ -449,8 +449,8 @@ internal static partial class DateWords
 internal static class DefaultDate
 {
     /// <summary>
-    /// The type's only date parameter, not counting <c>_lastUpdated</c>; else the one named <c>date</c>; else every
-    /// date parameter, in ordinal order of code. Empty when the type has none.
+    /// The type's only date parameter, not counting <c>_lastUpdated</c>; else the one named <c>date</c>, unless it is
+    /// one of a few that mean something narrower; else every date parameter, in ordinal order of code. Empty when the type has none.
     /// </summary>
     public static IReadOnlyList<ParameterDefinition> For(FhirDefinitions d, string resourceType)
     {
@@ -462,6 +462,11 @@ internal static class DefaultDate
             return dates;
         }
 
-        return dates.FirstOrDefault(p => p.Code == "date") is { } date ? [date] : dates;
+        return dates.FirstOrDefault(p => p.Code == "date") is { } date && !NotTheDefault.Contains((resourceType, date.Code)) ? [date] : dates;
     }
+
+    // Parameters named date that are not the date one means when no date is named (R116). On MedicationRequest (STU3
+    // and R4), date is dosageInstruction.timing.event, the dates to take the medicine; authoredon is when the request
+    // was written, so a date with no name could mean either.
+    private static readonly HashSet<(string Type, string Code)> NotTheDefault = [("MedicationRequest", "date")];
 }

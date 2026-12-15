@@ -611,9 +611,9 @@ public static class RequestValidator
 
         private void CheckSortKey(SortKey key)
         {
-            if (key.Code == "_score" && _rules.HasParameter("_score"))
+            if (key.Code == "_score")
             {
-                // Sort by relevance (R5).
+                // Sort by relevance: every version's search page says "To sort by relevance, use _score".
             }
             else if (SearchPaths.Find(_types, key.Code, definitions) is not { } parameter)
             {

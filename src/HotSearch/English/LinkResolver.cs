@@ -153,7 +153,7 @@ public static partial class LinkResolver
 
     // The types that the expression names with resolve() is T, or null when a part of it has no such filter (so that the
     // targets decide). Parts of a union that are not filtered link to all targets, so they make this null as well.
-    private static HashSet<string>? ReferredTypes(ParameterDefinition parameter)
+    internal static HashSet<string>? ReferredTypes(ParameterDefinition parameter)
     {
         var expression = parameter.Expression;
         if (expression is null || !expression.Contains("resolve()", StringComparison.Ordinal))

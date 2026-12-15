@@ -67,7 +67,7 @@ internal sealed partial class EnglishParser
 
         // The clause families. A later task adds its parser here. Comparisons come first, so that at a tie their
         // message about a comparison word wins over "not a parameter".
-        _clauses = [ComparisonClause, SimpleClause, MissingClause, LinkClause, ScopeClause, CommonClause, PassThroughClause];
+        _clauses = [ComparisonClause, SimpleClause, MissingClause, LinkClause, ScopeClause, CommonClause, PassThroughClause, IncludeClause, OptionClause];
     }
 
     /// <summary>Reads one clause at a position, with every reading.</summary>
@@ -97,7 +97,7 @@ internal sealed partial class EnglishParser
             var (draft, position, first) = pending.Pop();
             if (position == _tokens.Count)
             {
-                if (Complete(draft) is { } complete)
+                if (Complete(draft) is { } complete && CompleteOptions(complete))
                 {
                     yield return complete;
                 }
@@ -123,7 +123,9 @@ internal sealed partial class EnglishParser
             }
 
             Clauses(closed, position, false, results);
-            if (!first && Connector(position) is { } next)
+
+            // Straight after the subject only a comma joins: "patients, summary only".
+            if ((!first || _tokens[position].Is(",")) && Connector(position) is { } next)
             {
                 if (next == _tokens.Count)
                 {
@@ -155,7 +157,7 @@ internal sealed partial class EnglishParser
     {
         var token = _tokens[position];
         Fail(position, General, Error(MessageCodes.UnknownWord, $"\"{token.Text}\" cannot be read here.", position, position + 1));
-        if (!afterConnector && draft.OpenValue == position - 1 && IsPlainWord(position))
+        if (!afterConnector && draft.OpenValue == position - 1 && IsPlainWord(position) && !Vocabulary.IsClauseStart(token.Text))
         {
             Fail(position, Specific, Error(
                 MessageCodes.UnknownWord,
@@ -236,6 +238,9 @@ internal sealed partial class EnglishParser
             {
                 UnknownSubject(start);
             }
+
+            // Options before the type: "first 10 patients", "how many patients".
+            subjects.AddRange(LeadingSubjects(start));
         }
 
         return subjects;

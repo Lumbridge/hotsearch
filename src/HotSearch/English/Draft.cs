@@ -142,6 +142,21 @@ internal sealed record Draft(
     /// </summary>
     public bool AllTypes { get; init; }
 
+    /// <summary>What the last include brought in, which <c>then including</c> straight after it starts from; or null.</summary>
+    public IncludeState? LastInclude { get; init; }
+
+    /// <summary>
+    /// An error to give at the end unless a later clause settles it, such as <c>returning the container</c> with no
+    /// <c>only contained resources</c>; or null.
+    /// </summary>
+    public Message? OpenOptionError { get; init; }
+
+    /// <summary>
+    /// The error to give when this reading, which ends a list before <c>and</c> or a comma and a word that is also a
+    /// list item, is the only one (R127): the word then starts a condition, which the text may not mean. Or null.
+    /// </summary>
+    public Message? ListCondition { get; init; }
+
     /// <summary>A draft for a search on one type.</summary>
     public static Draft ForType(string type) =>
         new(new TypeScope(type), [type], SubjectNoun, SubjectNoun + 1, null, null, new ResultOptions(), null, -1);

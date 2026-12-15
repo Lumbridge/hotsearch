@@ -60,8 +60,28 @@ public sealed class SearchTranslator
         var parser = new EnglishParser(_vocabulary, text, tokens, _clock.GetLocalNow());
         try
         {
-            var parses = parser.Parse().Select(d => (d.ToRequest(_definitions.Version), d.MessagesInOrder(), d.CriteriaInOrder()));
-            return Choose(parses, _definitions, parser.Failure);
+            // A reading that ends a list before a word that starts a condition is not a success alone (R127).
+            var plain = new HashSet<SearchRequest>();
+            var listConditions = new Dictionary<SearchRequest, Message>();
+            var parses = parser.Parse().Select(d =>
+            {
+                var request = d.ToRequest(_definitions.Version);
+                if (d.ListCondition is null)
+                {
+                    plain.Add(request);
+                }
+                else
+                {
+                    listConditions.TryAdd(request, d.ListCondition);
+                }
+
+                return (request, d.MessagesInOrder(), d.CriteriaInOrder());
+            });
+            var translation = Choose(parses, _definitions, parser.Failure);
+            return translation is { Outcome: Outcome.Success, Request: { } chosen } && !plain.Contains(chosen)
+                && listConditions.TryGetValue(chosen, out var listCondition)
+                ? Failed(listCondition)
+                : translation;
         }
         catch (TooComplexException)
         {

@@ -1,0 +1,494 @@
+namespace HotSearch.Tests.English;
+
+// Result options: sorting, page size, summary, elements, totals, contained resources and format. The clock is
+// 2026-12-15T09:00Z, in UTC.
+public class ResultOptionTests
+{
+    private static readonly SearchTranslator R4 = new(FhirVersion.R4, new TranslatorOptions { Clock = FixedClock.Default });
+
+    private static Translation Translate(string text, SearchTranslator? translator = null) => (translator ?? R4).Translate(text);
+
+    private static Translation Success(string text, SearchTranslator? translator = null)
+    {
+        var result = Translate(text, translator);
+        Assert.True(result.Outcome == Outcome.Success, $"{text}: {result.Outcome} {Describe(result)}");
+        return result;
+    }
+
+    private static string Query(string text, SearchTranslator? translator = null) => Success(text, translator).Query!.Readable;
+
+    private static Message FailedWith(string text, string code, SearchTranslator? translator = null)
+    {
+        var result = Translate(text, translator);
+        Assert.True(result.Outcome == Outcome.Failed, $"{text}: {result.Outcome} {Describe(result)}");
+        var message = Assert.Single(result.Messages);
+        Assert.Equal(code, message.Code);
+        Assert.Equal(Severity.Error, message.Severity);
+        return message;
+    }
+
+    private static List<string> Readings(string text)
+    {
+        var result = Translate(text);
+        Assert.True(result.Outcome == Outcome.Ambiguous, $"{text}: {result.Outcome} {Describe(result)}");
+        return [.. result.Readings.Select(r => r.Query.Readable).Order(StringComparer.Ordinal)];
+    }
+
+    private static string Describe(Translation result) =>
+        result.Query?.Readable + " " + string.Join("; ", result.Readings.Select(r => r.Query.Readable)) + " "
+        + string.Join("; ", result.Messages.Select(m => m.Code + " " + m.Text));
+
+    private static string At(string text, Message message) => text.Substring(message.Start, message.Length);
+
+    private static string Replace(string text, Message message, int suggestion = 0) =>
+        string.Concat(text.AsSpan(0, message.Start), message.Suggestions[suggestion], text.AsSpan(message.Start + message.Length));
+
+    private static SearchTranslator For(FhirVersion version) => new(version, new TranslatorOptions { Clock = FixedClock.Default });
+
+    // The brief.
+    [Theory]
+    [InlineData("observations newest first", "Observation?_sort=-date")]
+    [InlineData("observations sorted by status then date descending then category", "Observation?_sort=status,-date,category")]
+    [InlineData("observations by relevance", "Observation?_sort=_score")]
+    [InlineData("patients 10 per page", "Patient?_count=10")]
+    [InlineData("first 10 patients", "Patient?_count=10")]
+    [InlineData("how many patients", "Patient?_summary=count")]
+    [InlineData("patients, summary only", "Patient?_summary=true")]
+    [InlineData("patients, narrative only", "Patient?_summary=text")]
+    [InlineData("patients without narrative", "Patient?_summary=data")]
+    [InlineData("patients, only identifier, active and link", "Patient?_elements=identifier,active,link")]
+    [InlineData("patients with an exact total", "Patient?_total=accurate")]
+    [InlineData("patients with an estimated total", "Patient?_total=estimate")]
+    [InlineData("patients with no total", "Patient?_total=none")]
+    [InlineData("medications including contained resources", "Medication?_contained=both")]
+    [InlineData("medications, only contained resources", "Medication?_contained=true")]
+    [InlineData(
+        "medications, only contained resources, returning the contained resource",
+        "Medication?_contained=true&_containedType=contained")]
+    [InlineData("patients as XML", "Patient?_format=xml")]
+    [InlineData("patients as JSON, indented", "Patient?_format=json&_pretty=true")]
+    [InlineData("patients, only birth date", "Patient?_elements=birthDate")]
+    public void Translates(string english, string query) => Assert.Equal(query, Query(english));
+
+    [Fact]
+    public void Newest_first_with_several_dates_is_ambiguous() =>
+        Assert.Equal(
+            ["Condition?_sort=-abatement-date", "Condition?_sort=-onset-date", "Condition?_sort=-recorded-date"],
+            Readings("conditions newest first"));
+
+    // R116: on MedicationRequest, date is when to take the medicine, so it is not the default date.
+    [Theory]
+    [InlineData(FhirVersion.R4)]
+    [InlineData(FhirVersion.Stu3)]
+    public void Medication_requests_newest_first_is_ambiguous(FhirVersion version)
+    {
+        var result = For(version).Translate("medication requests newest first");
+        Assert.Equal(Outcome.Ambiguous, result.Outcome);
+        Assert.Equal(
+            ["MedicationRequest?_sort=-authoredon", "MedicationRequest?_sort=-date"],
+            result.Readings.Select(r => r.Query.Readable).Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public void First_has_a_note_that_it_is_a_page_size()
+    {
+        const string Text = "first 10 patients";
+        var note = Assert.Single(Success(Text).Messages);
+        Assert.Equal(("page-size-not-limit", Severity.Note), (note.Code, note.Severity));
+        Assert.Equal("first 10", At(Text, note));
+        Assert.Empty(Success("patients 10 per page").Messages);
+    }
+
+    [Fact]
+    public void An_unknown_element_is_an_error()
+    {
+        const string Text = "patients, only shoe size";
+        Assert.Equal("shoe size", At(Text, FailedWith(Text, "unknown-element")));
+    }
+
+    [Fact]
+    public void At_most_in_total_is_not_in_R4()
+    {
+        const string Text = "at most 500 patients in total";
+        FailedWith(Text, "not-in-version");
+        Assert.Equal("Patient?_maxresults=500", Query(Text, For(FhirVersion.R5)));
+        Assert.Equal("Patient?_maxresults=500", Query("patients, at most 500 in total", For(FhirVersion.R5)));
+        FailedWith("patients, at most 500 in total", "not-in-version");
+    }
+
+    // R75: an option with one value given twice.
+    [Theory]
+    [InlineData("first 10 patients, 20 per page")]
+    [InlineData("patients 10 per page, 10 per page")]
+    [InlineData("how many patients, summary only")]
+    [InlineData("patients, summary only, without narrative")]
+    [InlineData("patients with an exact total and no total")]
+    [InlineData("patients as XML, as JSON")]
+    [InlineData("observations newest first, sorted by status")]
+    [InlineData("patients, only name, only gender")]
+    [InlineData("medications including contained resources, only contained resources")]
+    public void An_option_given_twice_is_an_error(string text) => FailedWith(text, "repeated-option");
+
+    [Theory]
+    [InlineData("patients named Smith, 10 per page", "Patient?name=Smith&_count=10")]
+    [InlineData("patients 10 per page named Smith", "Patient?name=Smith&_count=10")]
+    [InlineData("patients with gender male or female, sorted by birth date", "Patient?gender=male,female&_sort=birthdate")]
+    [InlineData("patients whose gender is not male, 5 per page", "Patient?gender:not=male&_count=5")]
+    [InlineData("observations with value over 5 mg, newest first", "Observation?value-quantity=gt5||mg&_sort=-date")]
+    [InlineData("observations after 2020 newest first", "Observation?date=gt2020&_sort=-date")]
+    [InlineData("show me the first 10 patients named Smith", "Patient?name=Smith&_count=10")]
+    [InlineData("find the first 5 observations, oldest first", "Observation?_sort=date&_count=5")]
+    [InlineData("how many observations with code 1234-5", "Observation?code=1234-5&_summary=count")]
+    [InlineData("patients as JSON, indented, 20 per page", "Patient?_count=20&_format=json&_pretty=true")]
+    public void Options_mix_with_clauses(string english, string query) => Assert.Equal(query, Query(english));
+
+    // R80: sorting.
+    [Theory]
+    [InlineData("observations oldest first", "Observation?_sort=date")]
+    [InlineData("observations latest first", "Observation?_sort=-date")]
+    [InlineData("observations, most recent first", "Observation?_sort=-date")]
+    [InlineData("observations earliest first", "Observation?_sort=date")]
+    [InlineData("observations sorted by date newest first", "Observation?_sort=-date")]
+    [InlineData("observations sorted by date, oldest first", "Observation?_sort=date")]
+    [InlineData("observations sorted by date", "Observation?_sort=date")]
+    [InlineData("observations sorted by date ascending", "Observation?_sort=date")]
+    [InlineData("observations ordered by code", "Observation?_sort=code")]
+    [InlineData("patients sorted by birth date descending", "Patient?_sort=-birthdate")]
+    [InlineData("patients sorted by family name then given name", "Patient?_sort=family,given")]
+    [InlineData("patients sort by DOB", "Patient?_sort=birthdate")]
+    [InlineData("patients last updated first", "Patient?_sort=-_lastUpdated")]
+    [InlineData("patients most recently updated first", "Patient?_sort=-_lastUpdated")]
+    [InlineData("patients sorted by last updated", "Patient?_sort=_lastUpdated")]
+    [InlineData("organizations sorted by name", "Organization?_sort=name")]
+    [InlineData("patients sorted by relevance", "Patient?_sort=_score")]
+    [InlineData("patients sorted by id", "Patient?_sort=_id")]
+    public void Sorts(string english, string query) => Assert.Equal(query, Query(english));
+
+    [Fact]
+    public void Newest_first_names_the_date_when_the_type_has_others()
+    {
+        const string Text = "observations newest first";
+        var note = Assert.Single(Success(Text).Messages);
+        Assert.Equal(("sort-date", Severity.Note), (note.Code, note.Severity));
+        Assert.Equal("newest first", At(Text, note));
+        Assert.Contains("value-date", note.Text, StringComparison.Ordinal);
+        Assert.Empty(Success("medication dispenses sorted by whenhandedover").Messages);
+    }
+
+    [Fact]
+    public void Newest_first_with_one_date_has_no_note() =>
+        Assert.Empty(Success("value sets newest first").Messages);
+
+    [Fact]
+    public void Patients_newest_first_is_ambiguous() =>
+        Assert.Equal(["Patient?_sort=-birthdate", "Patient?_sort=-death-date"], Readings("patients newest first"));
+
+    [Fact]
+    public void Newest_first_never_uses_last_updated_without_updated()
+    {
+        const string Text = "organizations newest first";
+        var error = FailedWith(Text, "unknown-parameter");
+        Assert.Equal("newest first", At(Text, error));
+        Assert.Equal("last updated first", error.Suggestions[0]);
+        Assert.Equal("Organization?_sort=-_lastUpdated", Query(Replace(Text, error)));
+    }
+
+    [Theory]
+    [InlineData("locations sorted by near", "near")]
+    [InlineData("observations sorted by code value quantity", "code value quantity")]
+    [InlineData("patients sorted by _has", "_has")]
+    public void A_key_that_cannot_be_sorted_is_an_error(string text, string at) =>
+        Assert.Equal(at, At(text, FailedWith(text, "cannot-sort")));
+
+    [Fact]
+    public void Sort_by_an_unknown_name_suggests_names()
+    {
+        const string Text = "patients sorted by brithdate";
+        var error = FailedWith(Text, "unknown-parameter");
+        Assert.Equal("brithdate", At(Text, error));
+        Assert.Contains("birthdate", error.Suggestions);
+    }
+
+    [Fact]
+    public void Newest_first_on_a_key_that_is_not_a_date_is_an_error() =>
+        FailedWith("observations sorted by status newest first", "bad-value");
+
+    [Fact]
+    public void Sort_by_relevance_is_in_every_version()
+    {
+        Assert.Equal("Observation?_sort=_score", Query("observations by relevance", For(FhirVersion.Stu3)));
+        Assert.Equal("Observation?_sort=_score", Query("observations by relevance", For(FhirVersion.R5)));
+    }
+
+    // R81: page size.
+    [Theory]
+    [InlineData("patients, first 10", "Patient?_count=10")]
+    [InlineData("the first 10 patients", "Patient?_count=10")]
+    [InlineData("patients, 25 results per page", "Patient?_count=25")]
+    [InlineData("patients, page size 25", "Patient?_count=25")]
+    [InlineData("patients in pages of 25", "Patient?_count=25")]
+    public void Page_sizes(string english, string query) => Assert.Equal(query, Query(english));
+
+    [Theory]
+    [InlineData("patients 0 per page")]
+    [InlineData("patients -5 per page")]
+    [InlineData("patients 2.5 per page")]
+    [InlineData("first 0 patients")]
+    [InlineData("first 1.5 patients")]
+    public void A_page_size_must_be_a_whole_number_over_zero(string text) => FailedWith(text, "bad-option-value");
+
+    [Fact]
+    public void Last_is_an_error_that_suggests_first_newest_first()
+    {
+        const string Text = "last 10 observations";
+        var error = FailedWith(Text, "bad-option-value");
+        Assert.Equal("first 10 observations newest first", error.Suggestions[0]);
+        Assert.Equal("Observation?_sort=-date&_count=10", Query(Replace(Text, error)));
+    }
+
+    // R82: only.
+    [Theory]
+    [InlineData("patients, only name", "Patient?_elements=name")]
+    [InlineData("patients, returning only name and birth date", "Patient?_elements=name,birthDate")]
+    [InlineData("patients showing only identifier and name", "Patient?_elements=identifier,name")]
+    [InlineData("patients, only birthDate", "Patient?_elements=birthDate")]
+    [InlineData("patients, only birthdate", "Patient?_elements=birthDate")]
+    [InlineData("patients, only general practitioner", "Patient?_elements=generalPractitioner")]
+    [InlineData("patients, only managing-organization", "Patient?_elements=managingOrganization")]
+    [InlineData("patients, only the name and the gender", "Patient?_elements=name,gender")]
+    [InlineData("patients, only name, gender and address, 10 per page", "Patient?_count=10&_elements=name,gender,address")]
+    [InlineData("patients, returning only active", "Patient?_elements=active")]
+    public void Only_gives_elements(string english, string query) => Assert.Equal(query, Query(english));
+
+    [Fact]
+    public void Only_and_a_word_that_is_not_an_element_is_an_error()
+    {
+        const string Text = "patients, only name Smith";
+        Assert.Equal(Outcome.Failed, Translate(Text).Outcome);
+    }
+
+    [Fact]
+    public void Only_and_a_boolean_parameter_is_ambiguous() =>
+        Assert.Equal(["Patient?_elements=active", "Patient?active=true"], Readings("patients, only active"));
+
+    [Fact]
+    public void Only_and_a_code_suggests_a_parameter()
+    {
+        const string Text = "patients, only female";
+        var error = FailedWith(Text, "unknown-element");
+        Assert.Equal("only female", At(Text, error));
+        Assert.Equal("with gender female", error.Suggestions[0]);
+        Assert.Equal("Patient?gender=female", Query(Replace(Text, error)));
+    }
+
+    [Fact]
+    public void An_unknown_element_suggests_elements()
+    {
+        const string Text = "patients, only brithDate";
+        Assert.Contains("birthDate", FailedWith(Text, "unknown-element").Suggestions);
+    }
+
+    // R115: in an "only" list, "and", a comma or "then" and a word that is also an element never start a condition.
+    [Fact]
+    public void Only_and_an_element_with_a_value_is_an_error_that_suggests_with()
+    {
+        const string Text = "patients, only name and gender male";
+        var error = FailedWith(Text, "condition-in-list");
+        Assert.Equal("only name, with gender male", error.Suggestions[0]);
+        Assert.Equal("Patient?gender=male&_elements=name", Query(Replace(Text, error)));
+    }
+
+    [Theory]
+    [InlineData("observations, only code and status final")]
+    [InlineData("patients, only name and identifier 123")]
+    [InlineData("patients, only name, gender male")]
+    [InlineData("patients, only name, then gender male")]
+    [InlineData("patients, only name then gender male")]
+    [InlineData("patients sorted by birthdate and gender male")]
+    [InlineData("observations sorted by date and status final")]
+    [InlineData("observations sorted by date, status final")]
+    [InlineData("observations sorted by date then status final")]
+    public void A_list_item_with_a_value_is_an_error(string text) => FailedWith(text, "condition-in-list");
+
+    [Fact]
+    public void A_sort_key_with_a_value_suggests_with()
+    {
+        const string Text = "observations sorted by date and status final";
+        var error = FailedWith(Text, "condition-in-list");
+        Assert.Equal("sorted by date, with status final", error.Suggestions[0]);
+        Assert.Equal("Observation?status=final&_sort=date", Query(Replace(Text, error)));
+    }
+
+    // R127: a word after "and" or a comma that can be a list item and start a condition keeps both readings.
+    [Theory]
+    [InlineData("observations sorted by status and date after 2024", "Observation?date=gt2024&_sort=status", "Observation?date=gt2024&_sort=status,date")]
+    [InlineData("observations sorted by status, date after 2024", "Observation?date=gt2024&_sort=status", "Observation?date=gt2024&_sort=status,date")]
+    [InlineData("encounters sorted by status and date after 2024", "Encounter?date=gt2024&_sort=status", "Encounter?date=gt2024&_sort=status,date")]
+    public void A_list_item_that_can_start_a_condition_keeps_both_readings(string text, string condition, string item) =>
+        Assert.Equal([condition, item], Readings(text));
+
+    [Fact]
+    public void Only_and_an_element_that_can_start_a_condition_keeps_both_readings() =>
+        Assert.Contains("Patient?birthdate=gt1980&_elements=name", Readings("patients, only name and birth date after 1980"));
+
+    [Theory]
+    [InlineData("patients, only name and gender", "Patient?_elements=name,gender")]
+    [InlineData("observations, only status", "Observation?_elements=status")]
+    [InlineData("observations sorted by date and status", "Observation?_sort=date,status")]
+    public void A_list_item_with_no_value_stays_in_the_list(string english, string query) => Assert.Equal(query, Query(english));
+
+    // R83: look-alikes.
+    [Theory]
+    [InlineData("patients without narrative", "Patient?_summary=data")]
+    [InlineData("patients without a gender", "Patient?gender:missing=true")]
+    [InlineData("patients with no total", "Patient?_total=none")]
+    [InlineData("patients without a total", "Patient?_total=none")]
+    [InlineData("patients as turtle", "Patient?_format=ttl")]
+    public void Look_alikes(string english, string query) => Assert.Equal(query, Query(english));
+
+    [Fact]
+    public void As_is_only_a_format_before_a_format_name() =>
+        Assert.Equal(Outcome.Failed, Translate("patients as shoes").Outcome);
+
+    [Theory]
+    [InlineData("medications returning the contained resource")]
+    [InlineData("medications returning the container")]
+    public void Contained_type_alone_is_an_error(string text) => FailedWith(text, "bad-option-value");
+
+    [Theory]
+    [InlineData("medications including contained resources, returning the container", "Medication?_contained=both&_containedType=container")]
+    [InlineData("medications with contained resources", "Medication?_contained=both")]
+    public void Contained(string english, string query) => Assert.Equal(query, Query(english));
+
+    [Fact]
+    public void How_many_with_include_and_sort()
+    {
+        Assert.Equal("Patient?_revinclude=Encounter:patient&_summary=count", Query("how many patients including their encounters"));
+        Assert.Equal("Patient?_summary=count", Query("count of patients"));
+        Assert.Equal("Patient?_summary=count", Query("the number of patients"));
+    }
+
+    // Names that are also option words.
+    [Theory]
+    [InlineData("patients named First", "Patient?name=First")]
+    [InlineData("patients named Only", "Patient?name=Only")]
+    [InlineData("patients named Page", "Patient?name=Page")]
+    [InlineData("patients named Newest", "Patient?name=Newest")]
+    [InlineData("patients named Summary", "Patient?name=Summary")]
+    [InlineData("patients named \"first\"", "Patient?name=first")]
+    [InlineData("patients named First, newest first", "Patient?name=First&_sort=-birthdate")]
+    public void Names_that_are_option_words(string english, string query)
+    {
+        var result = Translate(english);
+        Assert.Contains(query, result.Readings.Select(r => r.Query.Readable));
+    }
+
+    [Theory]
+    [InlineData("patients named Smith newest")]
+    [InlineData("patients named Smith sorted")]
+    [InlineData("patients named Smith only")]
+    public void Option_words_do_not_get_the_quote_suggestion(string text)
+    {
+        var result = Translate(text);
+        Assert.Equal(Outcome.Failed, result.Outcome);
+        Assert.DoesNotContain(result.Messages, m => m.Suggestions.Any(s => s.StartsWith("\"Smith", StringComparison.Ordinal)));
+    }
+
+    [Theory]
+    [InlineData("patients sorted by")]
+    [InlineData("patients newest")]
+    [InlineData("patients 10 per")]
+    [InlineData("first patients")]
+    [InlineData("first ten patients")]
+    [InlineData("how many")]
+    [InlineData("how many patients, sorted by name then")]
+    [InlineData("patients, only")]
+    [InlineData("patients as")]
+    [InlineData("patients with an exact")]
+    [InlineData("at most 500")]
+    public void Incomplete_options_fail(string text) => Assert.Equal(Outcome.Failed, Translate(text).Outcome);
+
+    // Found by trying phrases.
+    [Theory]
+    [InlineData("count of the patients", "Patient?_summary=count")]
+    [InlineData("show me how many patients", "Patient?_summary=count")]
+    [InlineData("patients sorted by the birth date", "Patient?_sort=birthdate")]
+    [InlineData("patients sorted by gender, family", "Patient?_sort=gender,family")]
+    [InlineData("patients sorted by birth date, newest first", "Patient?_sort=-birthdate")]
+    [InlineData("observations sorted by date newest first then status", "Observation?_sort=-date,status")]
+    [InlineData("observations sorted by value quantity highest first", "Observation?_sort=-value-quantity")]
+    [InlineData("patients sorted by relevance descending", "Patient?_sort=-_score")]
+    [InlineData("patients, first name Smith", "Patient?given=Smith")]
+    [InlineData("patients, last name Smith", "Patient?family=Smith")]
+    [InlineData("patients, only name, gender, name", "Patient?_elements=name,gender")]
+    [InlineData("patients, only identifiers", "Patient?_elements=identifier")]
+    [InlineData("patients, text only", "Patient?_summary=text")]
+    [InlineData("patients with exact total", "Patient?_total=accurate")]
+    [InlineData("patients, no total", "Patient?_total=none")]
+    [InlineData("patients as indented JSON", "Patient?_format=json&_pretty=true")]
+    [InlineData("patients, pretty printed", "Patient?_pretty=true")]
+    public void More_phrases(string english, string query) => Assert.Equal(query, Query(english));
+
+    [Theory]
+    [InlineData("medications, only contained", "Medication?_contained=true", "Medication?_elements=contained")]
+    [InlineData("patients, only text", "Patient?_elements=text", "Patient?_summary=text")]
+    [InlineData("patients, only deceased", "Patient?_elements=deceased", "Patient?deceased=true")]
+    public void Only_and_a_word_that_is_also_an_option_or_a_flag_is_ambiguous(string text, string first, string second) =>
+        Assert.Equal([first, second], Readings(text));
+
+    [Fact]
+    public void A_date_word_alone_suggests_first()
+    {
+        const string Text = "patients named Smith newest";
+        var error = FailedWith(Text, "unknown-word");
+        Assert.Equal("newest", At(Text, error));
+        Assert.Equal("newest first", error.Suggestions[0]);
+    }
+
+    [Fact]
+    public void Then_at_the_end_of_a_sort_asks_for_the_next_key()
+    {
+        const string Text = "patients sorted by birthdate then";
+        Assert.Contains("sort key", FailedWith(Text, "incomplete").Text, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("observations sorted by value", "value")]
+    [InlineData("observations sorted by date then date", "date")]
+    public void Keys_that_cannot_be_used(string text, string at)
+    {
+        var result = Translate(text);
+        Assert.Equal(Outcome.Failed, result.Outcome);
+        Assert.Equal(at, At(text, Assert.Single(result.Messages)));
+    }
+
+    [Fact]
+    public void A_page_size_that_is_too_big_is_an_error() =>
+        FailedWith("patients, 1000000000000 per page", "bad-option-value");
+
+    [Fact]
+    public void Limits_in_R5()
+    {
+        var r5 = For(FhirVersion.R5);
+        Assert.Equal("Patient?_count=10&_maxresults=500", Query("at most 500 patients in total, 10 per page", r5));
+        Assert.Equal("Observation?value-quantity=gt5&_maxresults=500", Query("observations with value over 5, at most 500 in total", r5));
+        Assert.Equal(Outcome.Failed, Translate("patients, at most 500 in total, at most 20 in total", r5).Outcome);
+    }
+
+    [Theory]
+    [InlineData("patients named Smith or First", "First")]
+    [InlineData("patients named Smith or Page", "Page")]
+    [InlineData("patients named Smith, Jones or Only", "Only")]
+    public void An_option_word_in_a_list_suggests_quotes(string text, string word)
+    {
+        var error = FailedWith(text, "missing-value");
+        Assert.Equal(word, At(text, error));
+        Assert.Equal($"\"{word}\"", error.Suggestions[0]);
+        Assert.Equal(Outcome.Success, Translate(Replace(text, error)).Outcome);
+    }
+
+    [Theory]
+    [InlineData("patients, named Smith", "Patient?name=Smith")]
+    [InlineData("patients, 10 per page", "Patient?_count=10")]
+    public void A_comma_can_follow_the_subject(string english, string query) => Assert.Equal(query, Query(english));
+}

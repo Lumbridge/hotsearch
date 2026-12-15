@@ -95,6 +95,13 @@ public class ComparisonTests
             ["Condition?abatement-date=gt2020", "Condition?onset-date=gt2020", "Condition?recorded-date=gt2020"],
             Readings("conditions after 2020"));
 
+    // R116: on MedicationRequest, date is when to take the medicine and authoredon when it was written.
+    [Fact]
+    public void A_date_with_no_name_on_medication_requests_is_ambiguous() =>
+        Assert.Equal(
+            ["MedicationRequest?authoredon=gt2024", "MedicationRequest?date=gt2024"],
+            Readings("medication requests after 2024"));
+
     [Theory]
     [InlineData("Observation", new[] { "date" })]
     [InlineData("Procedure", new[] { "date" })]
@@ -102,6 +109,7 @@ public class ComparisonTests
     [InlineData("Immunization", new[] { "date" })]
     [InlineData("Patient", new[] { "birthdate", "death-date" })]
     [InlineData("Condition", new[] { "abatement-date", "onset-date", "recorded-date" })]
+    [InlineData("MedicationRequest", new[] { "authoredon", "date" })]
     [InlineData("Organization", new string[0])]
     [InlineData("Nothing", new string[0])]
     public void Default_date_is_the_only_date_else_date_else_every_date(string type, string[] codes) =>
@@ -751,7 +759,7 @@ public class ComparisonTests
     [Theory]
     [InlineData("observations with value over 5 recorded after 2020", "recorded")]
     [InlineData("observations with value over 140 systolic", "systolic")]
-    [InlineData("observations with value over 5 only", "only")]
+    [InlineData("observations with value over 5 pills", "pills")]
     [InlineData("observations with value 5 tablets", "tablets")]
     [InlineData("observations with value-quantity over 5 tablets", "tablets")]
     [InlineData("observations with value between 4 and 6 tablets", "tablets")]

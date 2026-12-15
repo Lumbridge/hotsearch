@@ -99,6 +99,17 @@ internal sealed partial class EnglishParser
 
             // A word that starts a clause, such as "born", is not a value: "Smith or born after 1980" (R50).
             var keyword = modifiers.Count > 0 || (!token.Quoted && Vocabulary.IsClauseStart(token.Text) && !StartsUnnamed(itemStart));
+            if (keyword && modifiers.Count == 0 && IsPlainWord(itemStart))
+            {
+                // "named Smith or First": the word may be a value that needs quotes.
+                Fail(itemStart + 1, Specific, Error(
+                    MessageCodes.MissingValue,
+                    $"\"{token.Text}\" starts a clause, so it is not read as a value. To search for it, put it in quotes.",
+                    itemStart,
+                    itemStart + 1,
+                    [Quote(itemStart, itemStart + 1)]));
+            }
+
             if (!keyword || (list.Reader.Parameter.Type == ParameterType.Token && FixedCodeMatches(list.Reader.Parameter, itemStart).Count > 0))
             {
                 foreach (var value in ReadItem(draft, reader, itemStart))

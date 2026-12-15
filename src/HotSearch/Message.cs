@@ -316,4 +316,31 @@ public static class MessageCodes
     /// whose status has no final. The query is given; the text names the types that cannot match.
     /// </summary>
     public const string CannotMatchOnType = "cannot-match-on-type";
+
+    /// <summary>
+    /// Note: other parameters also link the two types, as in <c>observations including their patients</c>, which uses
+    /// patient and leaves out performer and focus. The suggestions name each with <c>via</c>.
+    /// </summary>
+    public const string OtherLinks = "other-links";
+
+    /// <summary>Note: <c>first 10</c> is the page size (<c>_count</c>), not a limit: more pages can follow.</summary>
+    public const string PageSizeNotLimit = "page-size-not-limit";
+
+    /// <summary>Note: <c>newest first</c> sorted by one of several dates of the type. The text names the date used and the others.</summary>
+    public const string SortDate = "sort-date";
+
+    /// <summary>Error: a sort key that cannot be sorted, such as a composite or special parameter.</summary>
+    public const string CannotSort = "cannot-sort";
+
+    /// <summary>
+    /// Error: <c>then including</c> after an include that can bring in almost any type. The text asks for
+    /// <c>if it is a ...</c> on the include before it.
+    /// </summary>
+    public const string IncludeNeedsType = "include-needs-type";
+
+    /// <summary>
+    /// Error: in a list after <c>only</c>, <c>sorted by</c> or <c>including</c>, a word after <c>and</c>, a comma or
+    /// <c>then</c> that is also a list item, with a value after it. The suggestion starts a condition with <c>with</c>.
+    /// </summary>
+    public const string ConditionInList = "condition-in-list";
 }
