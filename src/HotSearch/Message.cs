@@ -217,6 +217,12 @@ public static class MessageCodes
     public const string ServerUnsupported = "server-unsupported";
 
     /// <summary>
+    /// Warning: the server's capability statement is for another FHIR version than the request. It comes before the
+    /// other messages of that statement.
+    /// </summary>
+    public const string ServerVersion = "server-version";
+
+    /// <summary>
     /// Note: <c>not</c> on a token, such as <c>gender:not=male</c>, also finds resources with no value. The suggestion
     /// adds <c>with any</c> and the name.
     /// </summary>

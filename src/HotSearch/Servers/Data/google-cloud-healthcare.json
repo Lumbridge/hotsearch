@@ -3,7 +3,8 @@
   "sources": {
     "conformance": { "url": "https://cloud.google.com/healthcare-api/docs/fhir", "read": "2026-12-15" },
     "search": { "url": "https://cloud.google.com/healthcare-api/docs/how-tos/fhir-search", "read": "2026-12-15" },
-    "advancedSearch": { "url": "https://cloud.google.com/healthcare-api/docs/how-tos/fhir-advanced-search", "read": "2026-12-15" }
+    "advancedSearch": { "url": "https://cloud.google.com/healthcare-api/docs/how-tos/fhir-advanced-search", "read": "2026-12-15" },
+    "searchMethod": { "url": "https://docs.cloud.google.com/healthcare-api/docs/reference/rest/v1/projects.locations.datasets.fhirStores.fhir/search-type", "read": "2026-12-15" }
   },
   "versions": {
     "STU3": {
@@ -20,6 +21,7 @@
         { "kind": "xml", "source": "conformance", "section": "STU3" },
         { "kind": "maxCount", "source": "search", "section": "Pagination and sorting", "value": 1000 },
         { "kind": "contentNeedsType", "source": "advancedSearch", "section": "Text search" },
+        { "kind": "compartments", "source": "searchMethod", "section": "Method: fhir.search-type" },
         { "kind": "parameterModifiers", "source": "advancedSearch", "section": "Text search", "values": ["_text:contains", "_text:exact", "_content:contains", "_content:exact", "_content:missing"] }
       ]
     },
@@ -41,6 +43,7 @@
         { "kind": "xml", "source": "conformance", "section": "R4" },
         { "kind": "maxCount", "source": "search", "section": "Pagination and sorting", "value": 1000 },
         { "kind": "contentNeedsType", "source": "advancedSearch", "section": "Text search" },
+        { "kind": "compartments", "source": "searchMethod", "section": "Method: fhir.search-type" },
         { "kind": "parameterModifiers", "source": "advancedSearch", "section": "Text search", "values": ["_text:contains", "_text:exact", "_content:contains", "_content:exact", "_content:missing"] }
       ]
     },
@@ -62,6 +65,7 @@
         { "kind": "xml", "source": "conformance", "section": "R5" },
         { "kind": "maxCount", "source": "search", "section": "Pagination and sorting", "value": 1000 },
         { "kind": "contentNeedsType", "source": "advancedSearch", "section": "Text search" },
+        { "kind": "compartments", "source": "searchMethod", "section": "Method: fhir.search-type" },
         { "kind": "parameterModifiers", "source": "advancedSearch", "section": "Text search", "values": ["_text:contains", "_text:exact", "_content:contains", "_content:exact", "_content:missing"] }
       ]
     }

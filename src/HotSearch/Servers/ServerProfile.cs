@@ -100,9 +100,14 @@ internal abstract class ServerRules
         new(position, new Message(severity, code, text, 0, 0, []));
 }
 
-/// <summary>Orders the parts of a request: the scope, each criterion, each include, the result options, then the way it is sent.</summary>
+/// <summary>
+/// Orders the messages: first those about the server's statement as a whole, then the parts of a request: the scope,
+/// each criterion, each include, the result options, then the way it is sent.
+/// </summary>
 internal readonly struct Positions(SearchRequest request)
 {
+    public static int Statement => -1;
+
     public static int Scope => 0;
 
     public static int Criterion(int index) => 1 + index;

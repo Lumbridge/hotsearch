@@ -17,6 +17,10 @@ namespace HotSearch.Servers;
 /// <param name="Values">The values that could be read.</param>
 /// <param name="RawValue">The value as written, for a criterion that the reader could not read; else null.</param>
 /// <param name="Option">For a result option that the reader could not read, such as <c>_count</c>, its name; else null.</param>
+/// <param name="FirstName">
+/// The first parameter name as written, before any modifier or chain, such as <c>_query</c> in <c>_query.x</c>; null
+/// when the name is empty.
+/// </param>
 internal sealed record CriterionParts(
     string? Name,
     ValueList<PathStep> Steps,
@@ -27,7 +31,8 @@ internal sealed record CriterionParts(
     bool ReverseChained,
     ValueList<SearchValue> Values,
     string? RawValue,
-    string? Option)
+    string? Option,
+    string? FirstName)
 {
     // The names that the query reader reads as result options and includes, not as search parameters.
     private static readonly HashSet<string> OptionNames = new(StringComparer.Ordinal)
@@ -53,11 +58,12 @@ internal sealed record CriterionParts(
             p.Steps.Any(s => s is HasStep),
             p.Values,
             null,
-            null),
+            null,
+            p.Steps.Count == 0 ? p.Code : p.Steps[0] is ChainStep chain ? chain.Code : "_has"),
         RawCriterion raw => FromRaw(raw.Name, raw.Value, scopeTypes, definitions),
 
         // The parameter _filter, with no modifier and no chain. Nothing inside the filter is taken apart or kept.
-        FilterCriterion => new("_filter", [], "_filter", null, false, false, false, [], null, null),
+        FilterCriterion => new("_filter", [], "_filter", null, false, false, false, [], null, null, "_filter"),
         _ => throw new ArgumentException($"The server check does not know the kind of criterion {criterion.GetType().Name}.", nameof(criterion)),
     };
 
@@ -66,9 +72,10 @@ internal sealed record CriterionParts(
     {
         var end = name.IndexOfAny([':', '.']);
         var baseName = end < 0 ? name : name[..end];
+        var firstName = baseName.Length > 0 ? baseName : null;
         if (OptionNames.Contains(baseName))
         {
-            return new(null, [], null, null, false, false, false, [], value, baseName);
+            return new(null, [], null, null, false, false, false, [], value, baseName, firstName);
         }
 
         if (NameReader.Read(name, scopeTypes, definitions).Name is { } read)
@@ -83,20 +90,21 @@ internal sealed record CriterionParts(
                 read.Steps.Any(s => s is HasStep),
                 [],
                 value,
-                null);
+                null,
+                firstName);
         }
 
         // A name that cannot be read: only its first parameter, on the types searched, is known.
         if (baseName == "_has")
         {
-            return new(null, [], null, null, false, false, true, [], value, null);
+            return new(null, [], null, null, false, false, true, [], value, null, firstName);
         }
 
         var chained = name.Contains('.', StringComparison.Ordinal);
         if (chained)
         {
             ValueList<PathStep> steps = baseName.Length > 0 ? [new ChainStep(baseName, null)] : [];
-            return new(null, steps, null, null, false, true, false, [], value, null);
+            return new(null, steps, null, null, false, true, false, [], value, null, firstName);
         }
 
         var modifier = end < 0 ? null : SyntaxNames.ParseModifier(name[(end + 1)..]);
@@ -110,6 +118,7 @@ internal sealed record CriterionParts(
             false,
             [],
             value,
-            null);
+            null,
+            firstName);
     }
 }

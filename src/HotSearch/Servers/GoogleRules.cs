@@ -33,6 +33,7 @@ internal sealed class GoogleRules : ServerRules
     private bool _postForm;
     private bool _revincludeWildcard;
     private bool _xml;
+    private bool _compartments;
 
     private GoogleRules(FhirVersion version, string server)
     {
@@ -140,6 +141,9 @@ internal sealed class GoogleRules : ServerRules
             case "xml":
                 _xml = true;
                 break;
+            case "compartments":
+                _compartments = true;
+                break;
             default:
                 throw new InvalidOperationException($"The Google Cloud Healthcare API profile has an unknown kind of limit: {kind}.");
         }
@@ -162,6 +166,14 @@ internal sealed class GoogleRules : ServerRules
 
         public void Run(bool asPost)
         {
+            _position = Positions.Scope;
+            if (rules._compartments && request.Scope is CompartmentScope)
+            {
+                // The reference page of the search methods, source "searchMethod" in the data file:
+                // https://docs.cloud.google.com/healthcare-api/docs/reference/rest/v1/projects.locations.datasets.fhirStores.fhir/search-type
+                Warn("does not support compartment searches. Search the resource type instead, by its reference to the record, such as patient.");
+            }
+
             for (var i = 0; i < request.Criteria.Count; i++)
             {
                 _position = Positions.Criterion(i);
@@ -197,12 +209,14 @@ internal sealed class GoogleRules : ServerRules
                 return;
             }
 
-            var name = criterion.Name;
-            if (name is not null && rules._specialParameters.Contains(name))
+            // By the first name as written, so that _query.x, which the reader cannot read, still counts as _query.
+            if (criterion.FirstName is { } first && rules._specialParameters.Contains(first))
             {
-                Warn($"does not support {name}.");
+                Warn($"does not support {first}.");
                 return;
             }
+
+            var name = criterion.Name;
 
             if (name == "_content")
             {
@@ -217,7 +231,9 @@ internal sealed class GoogleRules : ServerRules
 
         private void CheckContent(CriterionParts criterion)
         {
-            if (rules._contentNeedsType && request.Scope is AllTypesScope { Types.Count: 0 } or CompartmentScope { ResourceType: null })
+            // A compartment search with no type is not here: Google does not support compartment searches at all, and
+            // says so once for the scope.
+            if (rules._contentNeedsType && request.Scope is AllTypesScope { Types.Count: 0 })
             {
                 Warn("needs a resource type for _content, in the path or in _type. Without one it ignores _content, or rejects the search.");
             }

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using HotSearch.Definitions;
 using HotSearch.Query;
 
@@ -9,7 +10,7 @@ namespace HotSearch.Servers;
 /// statement cannot state modifiers, prefixes, chains or reverse chains, and often leaves out result parameters, so
 /// their use gives a note, once for each kind.
 /// </summary>
-internal sealed class CapabilityRules : ServerRules
+internal sealed partial class CapabilityRules : ServerRules
 {
     private const string ResultParametersNote = "The capability statement does not say whether the server supports the result parameters of the request, such as _sort.";
 
@@ -20,9 +21,11 @@ internal sealed class CapabilityRules : ServerRules
     // Null when the statement does not list them.
     private readonly Dictionary<string, ResourceEntry>? _resources;
     private readonly HashSet<string>? _systemParameters;
+    private readonly StatementVersion? _version;
 
-    private CapabilityRules(Dictionary<string, ResourceEntry>? resources, HashSet<string>? systemParameters)
+    private CapabilityRules(Dictionary<string, ResourceEntry>? resources, HashSet<string>? systemParameters, StatementVersion? version)
     {
+        _version = version;
         _resources = resources;
         _systemParameters = systemParameters;
     }
@@ -72,7 +75,7 @@ internal sealed class CapabilityRules : ServerRules
                 }
             }
 
-            return new CapabilityRules(resources, Names(rest, "searchParam"));
+            return new CapabilityRules(resources, Names(rest, "searchParam"), StatementVersion.Parse(String(root, "fhirVersion")));
         }
     }
 
@@ -96,6 +99,53 @@ internal sealed class CapabilityRules : ServerRules
                 StringComparer.Ordinal)
             : null;
 
+    [GeneratedRegex(@"\A(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})(\.(0|[1-9][0-9]{0,3}))?(-[0-9A-Za-z.-]+)?\z", RegexOptions.CultureInvariant)]
+    private static partial Regex VersionPattern();
+
+    /// <summary>
+    /// The FHIR version of a statement, by its major and minor numbers as the official list of versions
+    /// (https://hl7.org/fhir/directory.html) gives them. A pre-release label, such as <c>-ballot</c>, or a number that
+    /// the list gives to a ballot or preview, makes it a draft of that release.
+    /// </summary>
+    private sealed record StatementVersion(int Major, int Minor, string Release, bool Draft)
+    {
+        private static readonly (int Major, int Minor, string Release, bool Draft)[] Known =
+        [
+            (3, 0, "STU3", false),
+            (3, 3, "R4", true),
+            (3, 5, "R4", true),
+            (4, 0, "R4", false),
+            (4, 1, "R4B", true),
+            (4, 2, "R5", true),
+            (4, 3, "R4B", false),
+            (4, 4, "R5", true),
+            (4, 5, "R5", true),
+            (4, 6, "R5", true),
+            (5, 0, "R5", false),
+        ];
+
+        // Null for no version, or one that is not of the form major.minor[.patch][-label] or not in the list.
+        public static StatementVersion? Parse(string? text)
+        {
+            if (text is null || VersionPattern().Match(text) is not { Success: true } match)
+            {
+                return null;
+            }
+
+            var major = int.Parse(match.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
+            var minor = int.Parse(match.Groups[2].Value, System.Globalization.CultureInfo.InvariantCulture);
+            foreach (var known in Known)
+            {
+                if (known.Major == major && known.Minor == minor)
+                {
+                    return new StatementVersion(major, minor, known.Release, known.Draft || match.Groups[5].Success);
+                }
+            }
+
+            return null;
+        }
+    }
+
     /// <summary>One resource of the statement. Each list is null when the statement does not have it.</summary>
     private sealed record ResourceEntry(HashSet<string>? Parameters, HashSet<string>? Includes, HashSet<string>? RevIncludes);
 
@@ -108,6 +158,17 @@ internal sealed class CapabilityRules : ServerRules
 
         public void Run()
         {
+            // R129: a statement of another release, once, before the other messages. A draft of the request's own
+            // release gives nothing. The text has only the numbers read, never the statement's own text.
+            var release = SearchPaths.VersionName(request.Version);
+            if (rules._version is { } version && version.Release != release)
+            {
+                _position = Positions.Statement;
+                var draft = version.Draft ? ", a draft" : string.Empty;
+                Add(Severity.Warning, MessageCodes.ServerVersion,
+                    $"The server's capability statement is for FHIR {version.Major}.{version.Minor} ({version.Release}{draft}), but the request is {release}. What it lists may not match {release}.");
+            }
+
             _position = Positions.Scope;
             foreach (var type in _types)
             {

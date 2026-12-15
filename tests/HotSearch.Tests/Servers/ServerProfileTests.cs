@@ -625,7 +625,7 @@ public class ServerProfileTests
         Assert.NotEmpty(sources);
         Assert.All(sources, s =>
         {
-            Assert.StartsWith("https://cloud.google.com/healthcare-api/docs/", s.Value.GetProperty("url").GetString(), StringComparison.Ordinal);
+            Assert.Matches("^https://(docs\\.)?cloud\\.google\\.com/healthcare-api/docs/", s.Value.GetProperty("url").GetString());
             Assert.Equal("2026-12-15", s.Value.GetProperty("read").GetString());
         });
 
@@ -713,4 +713,192 @@ public class ServerProfileTests
         var request = new SearchRequest(FhirVersion.R4, new TypeScope("Patient"), [new RawCriterion(name, "Zyxwv")], [], new ResultOptions());
         One(ServerProfile.GoogleCloudHealthcare(FhirVersion.R4).Check(request), MessageCodes.ServerUnsupported, Severity.Warning);
     }
+
+    // part-servers2, R128: Google's search methods do not support compartment searches.
+    [Theory]
+    [InlineData("Patient/23/Observation?code=x")]
+    [InlineData("Patient/23/Observation")]
+    [InlineData("Patient/23/Observation?code=x&_list=1&_format=xml")]
+    public void Google_compartment_search(string query)
+    {
+        foreach (var version in Enum.GetValues<FhirVersion>())
+        {
+            var messages = Google(query, version);
+            var message = messages[0];
+            Assert.Equal(MessageCodes.ServerUnsupported, message.Code);
+            Assert.Contains("compartment", message.Text, StringComparison.Ordinal);
+            Assert.DoesNotContain("23", message.Text, StringComparison.Ordinal);
+            Assert.Single(messages, m => m.Text.Contains("compartment", StringComparison.Ordinal));
+        }
+    }
+
+    [Theory]
+    [InlineData("Patient/23/*")]
+    [InlineData("Patient/23/*?_content=cancer")]
+    public void Google_compartment_search_of_all_types_gives_one_warning(string query) =>
+        One(Google(query, FhirVersion.R5), MessageCodes.ServerUnsupported, Severity.Warning);
+
+    [Theory]
+    [InlineData("everything in the record of patient 23", FhirVersion.R5)]
+    [InlineData("observations in the record of patient 23", FhirVersion.R4)]
+    [InlineData("observations in the record of patient 23", FhirVersion.Stu3)]
+    public void Google_compartment_search_from_english(string text, FhirVersion version)
+    {
+        var translation = new SearchTranslator(version, new TranslatorOptions { Clock = FixedClock.Default }).Translate(text);
+        Assert.Equal(Outcome.Success, translation.Outcome);
+        Assert.IsType<CompartmentScope>(translation.Request!.Scope);
+        var message = One(ServerProfile.GoogleCloudHealthcare(version).Check(translation.Request), MessageCodes.ServerUnsupported, Severity.Warning);
+        Assert.DoesNotContain("23", message.Text, StringComparison.Ordinal);
+    }
+
+    // R129: the version of a statement.
+    private static ServerProfile Versioned(string fhirVersion) => ServerProfile.FromCapabilityStatement(
+        $$"""
+        { "resourceType": "CapabilityStatement", "fhirVersion": "{{fhirVersion}}",
+          "rest": [ { "mode": "server", "resource": [ { "type": "Patient", "searchParam": [ { "name": "name" } ] } ] } ] }
+        """);
+
+    [Theory]
+    [InlineData("4.0.1", FhirVersion.R5, "4.0", "R4")]
+    [InlineData("4.0.0", FhirVersion.Stu3, "4.0", "R4")]
+    [InlineData("3.0.2", FhirVersion.R4, "3.0", "STU3")]
+    [InlineData("5.0.0", FhirVersion.R4, "5.0", "R5")]
+    [InlineData("4.3.0", FhirVersion.R4, "4.3", "R4B")]
+    [InlineData("4.3.0", FhirVersion.R5, "4.3", "R4B")]
+    [InlineData("4.1.0", FhirVersion.R4, "4.1", "R4B")]
+    [InlineData("5.0.0-snapshot1", FhirVersion.R4, "5.0", "R5")]
+    [InlineData("4.6.0", FhirVersion.R4, "4.6", "R5")]
+    [InlineData("3.5.0", FhirVersion.Stu3, "3.5", "R4")]
+    [InlineData("4.0.1-Zyxwv", FhirVersion.R5, "4.0", "R4")]
+    public void Statement_for_another_version_warns(string fhirVersion, FhirVersion version, string number, string name)
+    {
+        var message = One(Versioned(fhirVersion).Check(Read("Patient?name=x", version)), MessageCodes.ServerVersion, Severity.Warning);
+        Assert.Contains(number, message.Text, StringComparison.Ordinal);
+        Assert.Contains(name, message.Text, StringComparison.Ordinal);
+        Assert.Contains(version switch { FhirVersion.Stu3 => "STU3", FhirVersion.R4 => "R4", _ => "R5" }, message.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain("Zyxwv", message.Text, StringComparison.Ordinal);
+        Assert.Equal(0, message.Start);
+    }
+
+    [Theory]
+    [InlineData("4.0.1", FhirVersion.R4)]
+    [InlineData("4.0", FhirVersion.R4)]
+    [InlineData("3.0.1", FhirVersion.Stu3)]
+    [InlineData("5.0.0", FhirVersion.R5)]
+    [InlineData("5.0.0-ballot", FhirVersion.R5)]
+    [InlineData("4.6.0", FhirVersion.R5)]
+    [InlineData("3.3.0", FhirVersion.R4)]
+    [InlineData("6.0.0-ballot1", FhirVersion.R4)]
+    [InlineData("1.0.2", FhirVersion.R4)]
+    [InlineData("9.9.9", FhirVersion.R4)]
+    [InlineData("4", FhirVersion.R5)]
+    [InlineData("", FhirVersion.R5)]
+    [InlineData("R4", FhirVersion.R5)]
+    [InlineData("four Zyxwv", FhirVersion.R5)]
+    [InlineData(" 4.0.1", FhirVersion.R5)]
+    [InlineData("4.0.1.7", FhirVersion.R5)]
+    [InlineData("04.0.1", FhirVersion.R5)]
+    public void Statement_of_the_same_or_an_unknown_version_gives_nothing(string fhirVersion, FhirVersion version) =>
+        Assert.Empty(Versioned(fhirVersion).Check(Read("Patient?name=x", version)));
+
+    [Theory]
+    [InlineData("""{ "resourceType": "CapabilityStatement", "rest": [ { "mode": "server" } ] }""")]
+    [InlineData("""{ "resourceType": "CapabilityStatement", "fhirVersion": 4.0, "rest": [ { "mode": "server" } ] }""")]
+    [InlineData("""{ "resourceType": "CapabilityStatement", "fhirVersion": null, "rest": [ { "mode": "server" } ] }""")]
+    public void Statement_with_no_version_text_gives_no_version_warning(string json) =>
+        Assert.DoesNotContain(ServerProfile.FromCapabilityStatement(json).Check(Read("Patient?name=x", FhirVersion.R5)), m => m.Code == MessageCodes.ServerVersion);
+
+    [Fact]
+    public void Version_warning_comes_first_once()
+    {
+        var messages = Versioned("4.0.1").Check(Read("Observation?code=x&value-quantity=gt5", FhirVersion.R5));
+        Assert.Equal(MessageCodes.ServerVersion, messages[0].Code);
+        Assert.Single(messages, m => m.Code == MessageCodes.ServerVersion);
+        Assert.True(messages.Count > 1);
+    }
+
+    [Fact]
+    public void With_gives_each_statement_its_version_warning()
+    {
+        var both = Versioned("3.0.2").With(ServerProfile.GoogleCloudHealthcare(FhirVersion.R4)).With(Versioned("4.3.0"));
+        var messages = both.Check(Read("Patient?gender=male&_format=xml"));
+        Assert.Equal(MessageCodes.ServerVersion, messages[0].Code);
+        Assert.Equal(MessageCodes.ServerVersion, messages[1].Code);
+        Assert.Contains("STU3", messages[0].Text, StringComparison.Ordinal);
+        Assert.Contains("R4B", messages[1].Text, StringComparison.Ordinal);
+        Assert.Equal(2, messages.Count(m => m.Code == MessageCodes.ServerVersion));
+    }
+
+    [Fact]
+    public void Version_code_constant() => Assert.Equal("server-version", MessageCodes.ServerVersion);
+
+    // The regression of round 2: a raw chain on a special parameter.
+    [Theory]
+    [InlineData("Patient?_query.x=y", "_query")]
+    [InlineData("Patient?_filter.x=y", "_filter")]
+    [InlineData("Patient?_list.x=y", "_list")]
+    public void Google_raw_chain_on_a_special_parameter(string query, string named)
+    {
+        foreach (var version in Enum.GetValues<FhirVersion>())
+        {
+            var request = ReadAny(query, version);
+            Assert.IsType<RawCriterion>(Assert.Single(request.Criteria));
+            var message = One(ServerProfile.GoogleCloudHealthcare(version).Check(request), MessageCodes.ServerUnsupported, Severity.Warning);
+            Assert.Contains(named, message.Text, StringComparison.Ordinal);
+        }
+    }
+
+    [Theory]
+    [InlineData("_query.x")]
+    [InlineData("_filter:x")]
+    [InlineData("_list.x.y")]
+    [InlineData("_in.x")]
+    public void Google_raw_special_names_with_more_after_them(string name)
+    {
+        var request = new SearchRequest(FhirVersion.R5, new TypeScope("Patient"), [new RawCriterion(name, "Zyxwv")], [], new ResultOptions());
+        One(ServerProfile.GoogleCloudHealthcare(FhirVersion.R5).Check(request), MessageCodes.ServerUnsupported, Severity.Warning);
+    }
+
+    // Scopes that English now reaches (Task 11).
+    [Theory]
+    [InlineData("patients and practitioners named Smith", MessageCodes.ServerUnsupported)]
+    [InlineData("observations and conditions for patient 23", MessageCodes.ServerUnsupported)]
+    [InlineData("patients in list 42", MessageCodes.ServerUnsupported)]
+    [InlineData("locations within 10 km of 52.48,-1.89", MessageCodes.ServerUnsupported)]
+    [InlineData("patients using query X with a=1", MessageCodes.ServerUnsupported)]
+    [InlineData("everything mentioning cancer", MessageCodes.ServerUnsupported)]
+    public void Google_english_scopes(string text, string code)
+    {
+        var translation = new SearchTranslator(FhirVersion.R4, new TranslatorOptions { Clock = FixedClock.Default }).Translate(text);
+        Assert.Equal(Outcome.Success, translation.Outcome);
+        One(ServerProfile.GoogleCloudHealthcare(FhirVersion.R4).Check(translation.Request!), code, Severity.Warning);
+    }
+
+    [Theory]
+    [InlineData("patients from source X")]
+    [InlineData("everything tagged X")]
+    [InlineData("everything with id 5")]
+    [InlineData("patients and practitioners updated since 2020")]
+    public void Google_english_scopes_with_common_parameters(string text)
+    {
+        var translation = new SearchTranslator(FhirVersion.R4, new TranslatorOptions { Clock = FixedClock.Default }).Translate(text);
+        Assert.Equal(Outcome.Success, translation.Outcome);
+        Assert.Empty(ServerProfile.GoogleCloudHealthcare(FhirVersion.R4).Check(translation.Request!));
+    }
+
+    [Fact]
+    public void Statement_checks_each_type_of_an_english_type_list()
+    {
+        var profile = FromRest("""
+            { "mode": "server", "searchParam": [ { "name": "_tag" } ], "resource": [
+              { "type": "Patient", "searchParam": [ { "name": "name" } ] },
+              { "type": "Practitioner", "searchParam": [ { "name": "family" } ] } ] }
+            """);
+        var translator = new SearchTranslator(FhirVersion.R4, new TranslatorOptions { Clock = FixedClock.Default });
+        var message = One(profile.Check(translator.Translate("patients and practitioners named Smith").Request!), MessageCodes.ServerParameter, Severity.Warning);
+        Assert.Contains("Practitioner", message.Text, StringComparison.Ordinal);
+        Assert.Empty(profile.Check(translator.Translate("patients and practitioners tagged X").Request!));
+        Assert.Empty(profile.Check(translator.Translate("everything tagged X").Request!));
+    }
 }
+
