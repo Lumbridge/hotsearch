@@ -1,0 +1,43 @@
+@* A text box with a copy of the text behind it. The copy underlines the words that messages are about. *@
+<div class="editor">
+    <div class="echo" aria-hidden="true">@foreach (var mark in Marks)
+    {
+        if (mark.Severity is { } severity)
+        {
+            <span class="@severity.ToString().ToLowerInvariant()">@mark.Text</span>
+        }
+        else
+        {
+            @mark.Text
+        }
+    }&#8203;</div>
+    <textarea id="@Id" rows="1" spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off"
+              placeholder="@Placeholder" aria-describedby="@DescribedBy"
+              value="@Text" @oninput="e => OnText.InvokeAsync((string?)e.Value ?? string.Empty)"></textarea>
+</div>
+
+@code {
+    /// <summary>The id of the text box, for its label.</summary>
+    [Parameter, EditorRequired]
+    public string Id { get; set; } = "";
+
+    /// <summary>The text.</summary>
+    [Parameter, EditorRequired]
+    public string Text { get; set; } = "";
+
+    /// <summary>The same text in parts.</summary>
+    [Parameter, EditorRequired]
+    public IReadOnlyList<Mark> Marks { get; set; } = [];
+
+    /// <summary>What the box shows while it is empty.</summary>
+    [Parameter]
+    public string? Placeholder { get; set; }
+
+    /// <summary>The id of the element that has the messages.</summary>
+    [Parameter]
+    public string? DescribedBy { get; set; }
+
+    /// <summary>Called with the whole text at each change.</summary>
+    [Parameter]
+    public EventCallback<string> OnText { get; set; }
+}

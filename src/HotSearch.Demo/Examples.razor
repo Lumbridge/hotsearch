@@ -1,0 +1,98 @@
+@foreach (var section in Guide.Sections)
+{
+    <section class="guide">
+        <div class="row">
+            <div class="english">
+                <h2>@section.Title</h2>
+                <p>@section.Text</p>
+            </div>
+        </div>
+        @foreach (var example in section.Examples)
+        {
+            var result = _results.GetValueOrDefault(example);
+            <div class="row example">
+                @if (example.Direction == Direction.ToQuery)
+                {
+                    <div class="english">
+                        <button type="button" class="phrase" @onclick="() => OnPick.InvokeAsync(example)">@example.Text</button>
+                        @if (example.Version != FhirVersion.R4)
+                        {
+                            <p class="aside">In @example.Version.ToString().ToUpperInvariant()</p>
+                        }
+                    </div>
+                    <div class="query">
+                        @if (result?.Kind == ResultKind.Ambiguous)
+                        {
+                            <p>@result.Readings.Count meanings</p>
+                            <ul class="meanings">
+                                @foreach (var reading in result.Readings)
+                                {
+                                    <li><QueryText Query="@reading.Query" /></li>
+                                }
+                            </ul>
+                        }
+                        else if (result?.Query is { } query)
+                        {
+                            <p><QueryText Query="@query" /></p>
+                        }
+                        @if (section.ShowsMessages && result is not null)
+                        {
+                            <Messages Items="[First(result)]" />
+                        }
+                    </div>
+                }
+                else
+                {
+                    <div class="query">
+                        <button type="button" class="phrase" @onclick="() => OnPick.InvokeAsync(example)"><QueryText Query="@example.Text" /></button>
+                    </div>
+                    <div class="english"><p>@result?.English</p></div>
+                }
+            </div>
+        }
+    </section>
+}
+
+@code {
+    private readonly Dictionary<GuideExample, Result> _results = [];
+    private bool _changed = true;
+
+    /// <summary>Called when a person picks an example.</summary>
+    [Parameter, EditorRequired]
+    public EventCallback<GuideExample> OnPick { get; set; }
+
+    /// <inheritdoc />
+    protected override bool ShouldRender() => _changed;
+
+    /// <inheritdoc />
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        _changed = false;
+        if (!firstRender)
+        {
+            return;
+        }
+
+        // The real library works out every example. One section at a time, so that the translator can be used meanwhile.
+        var bench = new Workbench();
+        foreach (var section in Guide.Sections)
+        {
+            foreach (var example in section.Examples)
+            {
+                bench.Load(example);
+                _results[example] = bench.Result;
+                await Task.Delay(1);
+            }
+
+            _changed = true;
+            StateHasChanged();
+        }
+    }
+
+    // The most serious message without its suggestions: those work in the translator.
+    private static ShownMessage First(Result result)
+    {
+        var message = result.ServerMessages.Count > 0 ? result.ServerMessages[0] : result.Messages[0].Message;
+        return new ShownMessage(message, "", []);
+    }
+}

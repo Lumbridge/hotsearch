@@ -1,0 +1,259 @@
+@implements IDisposable
+@inject IJSRuntime Js
+
+@{
+    var result = _bench.Result;
+    var toQuery = _bench.Direction == Direction.ToQuery;
+    // Until the text is translated the old positions are wrong, so nothing is underlined.
+    IReadOnlyList<Mark> marks = _text == _bench.Text ? result.Marks : [new Mark(_text, null)];
+}
+
+<section class="translator" tabindex="-1" aria-label="Translator" @ref="_section">
+    <div class="row">
+        <div class="english">
+            <fieldset class="choice">
+                <legend>Direction</legend>
+                <label><input type="radio" name="direction" checked="@toQuery" @onchange="() => Face(Direction.ToQuery)" /><span>English to query</span></label>
+                <label><input type="radio" name="direction" checked="@(!toQuery)" @onchange="() => Face(Direction.ToEnglish)" /><span>Query to English</span></label>
+            </fieldset>
+        </div>
+    </div>
+
+    @* The side that a person writes comes first, then the answer, then the rest: that is the order on a phone. *@
+    @if (toQuery)
+    {
+        <div class="row">
+            <div class="english write">
+                <label class="caption" for="text">What do you want to find?</label>
+                <Editor Id="text" Text="@_text" Marks="marks" OnText="Typed" DescribedBy="messages" Placeholder="patients named Smith" />
+            </div>
+            <div class="query">
+                <h2 class="caption">FHIR search</h2>
+                @switch (result.Kind)
+                {
+                    case ResultKind.Done when result.Query is not null:
+                        <p class="answer"><QueryText Query="@result.Query" /></p>
+                        <div class="actions">
+                            <button type="button" @onclick="() => Copy(result.Query)">@_copyLabel</button>
+                            <button type="button" @onclick="Turn">Read it in English</button>
+                        </div>
+                        break;
+                    case ResultKind.Ambiguous:
+                        <p class="answer none">This can mean @result.Readings.Count things. Pick the one you mean below.</p>
+                        break;
+                    case ResultKind.Failed:
+                        <p class="answer none">No query. The error says why.</p>
+                        break;
+                    default:
+                        <p class="answer none">Write something, or pick an example below.</p>
+                        break;
+                }
+            </div>
+        </div>
+        <div class="row">
+            <div class="english">
+                @Settings
+                <div id="messages">
+                    <Messages Items="result.Messages" OnFix="Use" />
+                </div>
+                @if (result.English is { } english)
+                {
+                    <p class="other-words">In other words: @english</p>
+                }
+            </div>
+            <div class="query">
+                <fieldset class="choice">
+                    <legend>Form of the query</legend>
+                    @foreach (var (form, name) in Forms)
+                    {
+                        <label><input type="radio" name="form" checked="@(_bench.Form == form)" @onchange="() => Choose(form)" /><span>@name</span></label>
+                    }
+                </fieldset>
+                @ServerCheck(result)
+            </div>
+        </div>
+    }
+    else
+    {
+        <div class="row">
+            <div class="query write">
+                <label class="caption" for="text">FHIR search</label>
+                <Editor Id="text" Text="@_text" Marks="marks" OnText="Typed" DescribedBy="messages" Placeholder="Patient?name=Smith" />
+            </div>
+            <div class="english">
+                <h2 class="caption">What it asks for</h2>
+                @if (result.English is { } english)
+                {
+                    <p class="answer">@english</p>
+                    <div class="actions">
+                        <button type="button" @onclick="() => Copy(english)">@_copyLabel</button>
+                        <button type="button" @onclick="Turn">Turn it back into a query</button>
+                    </div>
+                }
+                else
+                {
+                    <p class="answer none">@(result.Kind switch
+                    {
+                        ResultKind.Empty => "Paste a query, or pick an example below.",
+                        ResultKind.Failed => "No English. The error says why.",
+                        _ => "No English says exactly this.",
+                    })</p>
+                }
+            </div>
+        </div>
+        <div class="row">
+            <div class="query">
+                <div id="messages">
+                    <Messages Items="result.Messages" OnFix="Use" />
+                </div>
+                @ServerCheck(result)
+            </div>
+            <div class="english">
+                @Settings
+            </div>
+        </div>
+    }
+
+    @foreach (var reading in result.Readings)
+    {
+        <div class="row reading">
+            <div class="english">
+                @if (reading.English.Length > 0)
+                {
+                    <button type="button" class="phrase" @onclick="() => Use(reading.English)">@reading.English</button>
+                }
+                <Messages Items="reading.Messages" OnFix="Use" />
+            </div>
+            <div class="query"><QueryText Query="@reading.Query" /></div>
+        </div>
+    }
+
+    <p class="unseen" role="status">@Summary(result)</p>
+</section>
+
+@code {
+    private static readonly (QueryForm Form, string Name)[] Forms =
+        [(QueryForm.Readable, "Readable"), (QueryForm.Encoded, "Encoded"), (QueryForm.Post, "POST")];
+
+    private static readonly TimeSpan Pause = TimeSpan.FromMilliseconds(150);
+
+    private readonly Workbench _bench = new();
+    private ElementReference _section;
+    private CancellationTokenSource? _typing;
+    private CancellationTokenSource? _copying;
+    private string _text = "";
+    private string _copyLabel = "Copy";
+
+    /// <summary>Puts an example in the translator and shows it.</summary>
+    public async Task LoadAsync(GuideExample example)
+    {
+        Change(() => _bench.Load(example));
+        StateHasChanged();
+        await Js.InvokeVoidAsync("hotsearch.show", _section);
+    }
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        _typing?.Dispose();
+        _copying?.Dispose();
+    }
+
+    /// <inheritdoc />
+    protected override void OnInitialized() => Change(() => _bench.Load(Guide.First));
+
+    private RenderFragment Settings => @<p class="settings">
+        <label for="version">FHIR version</label>
+        <select id="version" value="@_bench.Version" @onchange="e => Change(() => _bench.Version = Enum.Parse<FhirVersion>((string)e.Value!))">
+            <option value="@FhirVersion.R4">R4</option>
+            <option value="@FhirVersion.Stu3">STU3 (less tested)</option>
+            <option value="@FhirVersion.R5">R5 (less tested)</option>
+        </select>
+    </p>;
+
+    private RenderFragment ServerCheck(Result result) => @<div class="server">
+        <label>
+            <input type="checkbox" checked="@_bench.CheckGoogle" @onchange="e => Change(() => _bench.CheckGoogle = (bool)e.Value!)" />
+            Check against Google Cloud Healthcare
+        </label>
+        @if (_bench.CheckGoogle && result.Kind == ResultKind.Ambiguous)
+        {
+            <p>Pick a meaning first. Then that query is checked.</p>
+        }
+        @if (result.ServerChecked)
+        {
+            @if (result.ServerMessages.Count == 0)
+            {
+                <p>Hotsearch knows of nothing in this query that Google does not support.</p>
+            }
+            else
+            {
+                <Messages Items="[.. result.ServerMessages.Select(m => new ShownMessage(m, string.Empty, []))]" />
+            }
+        }
+    </div>;
+
+    private static string Summary(Result result) => result.Kind switch
+    {
+        ResultKind.Done => "Translated.",
+        ResultKind.Ambiguous => $"This can mean {result.Readings.Count} things.",
+        ResultKind.Failed => "Error. " + result.Messages[0].Message.Text,
+        _ => "",
+    };
+
+    // A translation can take a moment, so it waits until a person stops typing.
+    private async Task Typed(string text)
+    {
+        _text = text;
+        _typing?.Cancel();
+        _typing?.Dispose();
+        _typing = new CancellationTokenSource();
+        try
+        {
+            await Task.Delay(Pause, _typing.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+
+        Change(() => _bench.Text = text);
+    }
+
+    private void Use(string text) => Change(() => _bench.Text = text);
+
+    private void Turn() => Change(_bench.Turn);
+
+    private void Choose(QueryForm form) => Change(() => _bench.Form = form);
+
+    private void Face(Direction direction) => Change(() => _bench.Face(direction));
+
+    // What is in the box counts, also when a person presses something before the pause is over.
+    private void Change(Action change)
+    {
+        _typing?.Cancel();
+        _bench.Text = _text;
+        change();
+        _text = _bench.Text;
+        _copyLabel = "Copy";
+    }
+
+    private async Task Copy(string text)
+    {
+        _copying?.Cancel();
+        _copying?.Dispose();
+        _copying = new CancellationTokenSource();
+        var token = _copying.Token;
+        _copyLabel = await Js.InvokeAsync<bool>("hotsearch.copy", text) ? "Copied" : "Could not copy";
+        StateHasChanged();
+        try
+        {
+            await Task.Delay(TimeSpan.FromSeconds(2), token);
+            _copyLabel = "Copy";
+        }
+        catch (OperationCanceledException)
+        {
+            // Another copy started, and it changes the label.
+        }
+    }
+}

@@ -1,0 +1,32 @@
+@* Messages about the text, each with the words it is about and the suggestions that work. *@
+@if (Items.Count > 0)
+{
+    <ul class="messages">
+        @foreach (var item in Items)
+        {
+            <li class="@item.Message.Severity.ToString().ToLowerInvariant()">
+                <p><strong>@item.Message.Severity</strong>@About(item)@item.Message.Text</p>
+                @foreach (var fix in item.Fixes.Take(4))
+                {
+                    <button type="button" @onclick="() => OnFix.InvokeAsync(fix.Text)">Use &ldquo;@fix.Label&rdquo;</button>
+                }
+            </li>
+        }
+    </ul>
+}
+
+@code {
+    /// <summary>The messages.</summary>
+    [Parameter, EditorRequired]
+    public IReadOnlyList<ShownMessage> Items { get; set; } = [];
+
+    /// <summary>Called with the new text when a suggestion is used.</summary>
+    [Parameter]
+    public EventCallback<string> OnFix { get; set; }
+
+    // Many messages already name the words, and then a quote would say them twice.
+    private static string About(ShownMessage item) =>
+        item.Quote.Length == 0 || item.Message.Text.Contains(item.Quote, StringComparison.OrdinalIgnoreCase)
+            ? ": "
+            : $" on \u201C{item.Quote}\u201D: ";
+}

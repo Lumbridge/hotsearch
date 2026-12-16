@@ -1,0 +1,591 @@
+/* English is written on white. The query comes through on the pink copy underneath, in carbon blue. */
+:root {
+    color-scheme: light;
+    --paper: #fdfdfe;
+    --paper-marked: #e9edf7;
+    --copy: #f7cdd3;
+    --copy-marked: #f1b7c1;
+    --ink: #1d2433;
+    --ink-soft: #4c566c;
+    --carbon: #24318f;
+    --error: #a3122a;
+    --warning: #8a4b00;
+    --note: #3a5688;
+
+    --form: Bahnschrift, "DIN Alternate", "Segoe UI Variable Text", Roboto, "Noto Sans", system-ui, sans-serif;
+    --type: "Cascadia Code", "Cascadia Mono", "SF Mono", Menlo, Consolas, "Roboto Mono", monospace;
+    --edge: clamp(1.25rem, 3vw, 3rem);
+}
+
+*, *::before, *::after {
+    box-sizing: border-box;
+}
+
+html {
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+}
+
+body {
+    margin: 0;
+    background: var(--paper);
+    color: var(--ink);
+    font: 1.0625rem/1.5 var(--form);
+}
+
+h1, h2, p, ul, fieldset {
+    margin: 0;
+    padding: 0;
+}
+
+/* The two sheets. Every row has the same two halves, and the line between them runs down the whole page. */
+.sheet {
+    position: relative;
+    background: linear-gradient(90deg, var(--paper) 50%, var(--copy) 50%);
+}
+
+.sheet::before {
+    content: "";
+    position: absolute;
+    inset: 0 auto 0 calc(50% - 3px);
+    width: 6px;
+    background: radial-gradient(circle at 3px 7px, var(--ink-soft) 1.25px, transparent 1.75px) 0 0 / 6px 14px;
+    opacity: .55;
+    pointer-events: none;
+}
+
+.row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+
+.english, .query {
+    grid-row: 1;
+    width: min(100%, 44rem);
+    padding: .5rem var(--edge);
+}
+
+.english {
+    grid-column: 1;
+    justify-self: end;
+}
+
+.query {
+    grid-column: 2;
+    color: var(--carbon);
+}
+
+.masthead > * {
+    padding-top: clamp(2rem, 5vw, 4rem);
+    padding-bottom: 2rem;
+}
+
+h1 {
+    font-size: clamp(2.75rem, 6vw, 4.25rem);
+    font-weight: 700;
+    font-stretch: 75%;
+    line-height: 1;
+    letter-spacing: -.01em;
+}
+
+.lead {
+    max-width: 32em;
+    margin-top: 1rem;
+    font-size: 1.25rem;
+    line-height: 1.4;
+}
+
+.masthead .query p {
+    max-width: 34em;
+}
+
+.masthead .query p + p {
+    margin-top: .75rem;
+}
+
+h2 {
+    font-size: 1.625rem;
+    font-weight: 600;
+    line-height: 1.2;
+    text-wrap: balance;
+}
+
+/* The translator */
+.translator {
+    padding-bottom: 2rem;
+    scroll-margin-top: 1rem;
+    outline: none;
+}
+
+.caption {
+    display: block;
+    margin-bottom: .5rem;
+    font-size: 1.0625rem;
+    font-weight: 600;
+    line-height: 1.5;
+}
+
+.choice {
+    display: flex;
+    flex-wrap: wrap;
+    min-width: 0;
+    border: 0;
+}
+
+.choice legend, .unseen {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+
+.choice label {
+    position: relative;
+    display: grid;
+    cursor: pointer;
+}
+
+.choice input {
+    position: absolute;
+    inset: 0;
+    margin: 0;
+    opacity: 0;
+    cursor: pointer;
+}
+
+.choice span {
+    padding: .4rem .9rem;
+    border: 1.5px solid currentColor;
+}
+
+.choice label + label span {
+    margin-left: -1.5px;
+}
+
+.choice :checked + span {
+    background: var(--ink);
+    border-color: var(--ink);
+    color: var(--paper);
+}
+
+.query .choice :checked + span {
+    background: var(--carbon);
+    border-color: var(--carbon);
+    color: #fff;
+}
+
+/* The box is as tall as the answer beside it. */
+.write {
+    display: flex;
+    flex-direction: column;
+}
+
+.editor {
+    flex: 1;
+    display: grid;
+    background: #fff;
+    border: 2px solid var(--ink);
+}
+
+.query .editor {
+    background: #fdeef0;
+    border-color: var(--carbon);
+}
+
+/* The copy makes the box as tall as the text, and the text box lies on top of it. */
+.echo, .editor textarea {
+    grid-area: 1 / 1;
+    min-width: 0;
+    min-height: 7.5rem;
+    margin: 0;
+    padding: .8rem 1rem 1rem;
+    border: 0;
+    font: 400 1.5rem/1.5 var(--form);
+    letter-spacing: normal;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.query .echo, .query textarea {
+    font: 400 1.1875rem/1.65 var(--type);
+    font-variant-ligatures: none;
+}
+
+.echo {
+    color: transparent;
+    user-select: none;
+}
+
+.editor textarea {
+    display: block;
+    width: 100%;
+    height: 100%;
+    resize: none;
+    overflow: hidden;
+    border-radius: 0;
+    background: transparent;
+    color: inherit;
+}
+
+.editor textarea::placeholder {
+    color: #6b7488;
+    opacity: 1;
+}
+
+.query textarea::placeholder {
+    color: #5f6798;
+}
+
+.echo span {
+    text-decoration-line: underline;
+    text-decoration-thickness: 2.5px;
+    text-underline-offset: .28em;
+    text-decoration-skip-ink: none;
+}
+
+.echo .error {
+    text-decoration-color: var(--error);
+    text-decoration-style: wavy;
+}
+
+.echo .warning {
+    text-decoration-color: #c06a00;
+    text-decoration-style: dashed;
+}
+
+.echo .note {
+    text-decoration-color: var(--note);
+    text-decoration-style: dotted;
+}
+
+.answer {
+    min-height: 7.5rem;
+    padding: .9rem 0 1rem;
+    font-size: 1.5rem;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+}
+
+.answer .query-text {
+    font-size: 1.3125rem;
+    line-height: 1.65;
+}
+
+.answer.none {
+    font-size: 1.1875rem;
+}
+
+.english .answer.none {
+    color: var(--ink-soft);
+}
+
+/* One ink, so the parts of a query differ in weight and not in colour. */
+.query-text {
+    font-family: var(--type);
+    font-size: 1rem;
+    font-variant-ligatures: none;
+    line-height: 1.6;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.query-text .path, .query-text .value {
+    font-weight: 700;
+}
+
+.query-text .name, .query-text .separator {
+    font-weight: 400;
+}
+
+.server {
+    margin-top: .75rem;
+}
+
+.actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .5rem;
+}
+
+button, select {
+    font: inherit;
+    color: inherit;
+}
+
+.actions button, .messages button, select {
+    min-height: 2.5rem;
+    padding: .35rem .8rem;
+    border: 1.5px solid currentColor;
+    border-radius: 0;
+    background: transparent;
+    text-align: left;
+    cursor: pointer;
+}
+
+.actions button:hover, .messages button:hover {
+    background: var(--ink);
+    border-color: var(--ink);
+    color: var(--paper);
+}
+
+.query .actions button:hover {
+    background: var(--carbon);
+    border-color: var(--carbon);
+    color: #fff;
+}
+
+.settings label {
+    margin-right: .4rem;
+}
+
+select {
+    background: var(--paper);
+}
+
+.server label {
+    display: inline-flex;
+    align-items: center;
+    gap: .6rem;
+    min-height: 2.5rem;
+    cursor: pointer;
+}
+
+.server input {
+    width: 1.2rem;
+    height: 1.2rem;
+    margin: 0;
+    accent-color: var(--carbon);
+}
+
+.messages {
+    list-style: none;
+}
+
+.messages li {
+    margin-top: 1rem;
+}
+
+.messages button {
+    margin: .5rem .5rem 0 0;
+    font-size: 1rem;
+    line-height: 1.35;
+}
+
+.messages .error strong {
+    color: var(--error);
+}
+
+.messages .warning strong {
+    color: var(--warning);
+}
+
+.messages .note strong {
+    color: var(--note);
+}
+
+.query .messages .error strong {
+    color: #8c0f24;
+}
+
+.query .messages .warning strong {
+    color: #6f3b00;
+}
+
+.query .messages .note strong {
+    color: var(--carbon);
+}
+
+.other-words {
+    margin-top: 1rem;
+}
+
+.reading {
+    margin-top: .25rem;
+}
+
+.reading .messages {
+    font-size: 1rem;
+}
+
+/* The examples. Anything with the thin line under it goes in the translator. */
+.guide {
+    padding-top: 3.5rem;
+}
+
+.guide h2 + p, .limits ul {
+    max-width: 34em;
+    margin-top: .5rem;
+}
+
+.guide > .row:first-child {
+    margin-bottom: .75rem;
+}
+
+.phrase {
+    display: inline;
+    padding: 0;
+    border: 0;
+    background: none;
+    font-size: 1.1875rem;
+    line-height: 1.6;
+    text-align: left;
+    text-decoration: underline 1px;
+    text-decoration-color: #8f9ac4;
+    text-underline-offset: .25em;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+}
+
+.query .phrase {
+    text-decoration-color: #7d86bd;
+}
+
+.phrase:hover {
+    text-decoration-color: currentColor;
+    text-decoration-thickness: 2px;
+}
+
+.example:has(.phrase:hover), .reading:has(.phrase:hover) {
+    background: linear-gradient(90deg, var(--paper-marked) 50%, var(--copy-marked) 50%);
+}
+
+.example .english > p:not(.aside) {
+    font-size: 1.1875rem;
+    line-height: 1.6;
+}
+
+.example .query {
+    padding-top: .65rem;
+}
+
+.aside {
+    color: var(--ink-soft);
+}
+
+.meanings {
+    list-style: none;
+}
+
+.example .messages li {
+    margin-top: .25rem;
+}
+
+.limits {
+    padding-top: 4rem;
+}
+
+.limits ul {
+    padding-left: 1.15rem;
+}
+
+.limits li {
+    margin-top: .4rem;
+}
+
+footer {
+    padding: 3rem 0 2.5rem;
+    color: var(--ink-soft);
+    font-size: .9375rem;
+}
+
+.loading {
+    min-height: 24rem;
+}
+
+.loading-bar {
+    height: 4px;
+    margin-top: .75rem;
+    background: linear-gradient(var(--carbon), var(--carbon)) 0 0 / var(--blazor-load-percentage, 0%) 100% no-repeat var(--paper-marked);
+}
+
+#blazor-error-ui {
+    position: fixed;
+    inset: auto 0 0;
+    display: none;
+    padding: 1rem var(--edge);
+    background: var(--error);
+    color: #fff;
+}
+
+#blazor-error-ui a {
+    color: inherit;
+}
+
+:is(button, select, textarea, a, .server input):focus-visible, .choice :focus-visible + span {
+    outline: 3px solid #2f6fed;
+    outline-offset: 2px;
+}
+
+.choice :focus-visible + span {
+    z-index: 1;
+}
+
+/* On a narrow screen the copy goes under the English. */
+@media (max-width: 54rem) {
+    .sheet {
+        background: none;
+    }
+
+    .sheet::before {
+        content: none;
+    }
+
+    .row {
+        display: block;
+    }
+
+    .english, .query {
+        width: 100%;
+    }
+
+    .query {
+        background: var(--copy);
+    }
+
+    .masthead > * {
+        padding-top: 1.5rem;
+        padding-bottom: 1.5rem;
+    }
+
+    .translator {
+        scroll-margin-top: 0;
+    }
+
+    .translator > .row > * {
+        padding-top: .75rem;
+        padding-bottom: 1rem;
+    }
+
+    .echo, .editor textarea, .answer {
+        min-height: 6rem;
+    }
+
+    .answer {
+        min-height: 0;
+    }
+
+    .echo, .editor textarea {
+        font-size: 1.3125rem;
+    }
+
+    .example > *, .reading > * {
+        padding-top: .75rem;
+        padding-bottom: .75rem;
+    }
+
+    .example:has(.phrase:hover), .reading:has(.phrase:hover) {
+        background: none;
+    }
+
+    .guide {
+        padding-top: 2.5rem;
+    }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .loading-bar {
+        transition: background-size .2s;
+    }
+}

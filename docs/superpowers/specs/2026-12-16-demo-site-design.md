@@ -34,12 +34,12 @@ translator **(call)**.
 ## Approaches
 
 1. **A static Blazor WebAssembly site. Chosen.** The library runs in the browser, so there is no server and no text is
-   sent. The cost is a download of about 2 MB before the translator works.
+   sent. The cost is a download of about 3 MB before the translator works.
 2. **A page with a server behind it.** A faster first load, but it needs hosting, and the text goes over the network.
 3. **A static page with recorded results.** Nothing to load, but nobody can type their own text.
 
 Measured before building: in a browser the slowest of 14 sentences took 61 ms the first time, and most repeats took
-under 10 ms. Compiling ahead of time made the download 4.7 MB instead of 2.0 MB with no gain that a person would
+under 10 ms. Compiling ahead of time more than doubled the download with no gain that a person would
 notice, so the site does not do that **(call)**.
 
 ## What a person sees
@@ -58,7 +58,12 @@ under the English.
 - **Limits:** it writes queries and does not send them, it does not turn words into codes, and dates use your clock.
 - The line that HL7 does not endorse the project.
 
-A text can be at most 500 characters on the page, so that a long text cannot freeze it **(call)**.
+A text can be at most 500 characters on the page **(call)**.
+
+Known limit: an ambiguous text that links three or more records, such as `patients` and then `with a condition with code
+C` four times, makes the page stop for seconds, and for most of a minute when there are more. The time goes to the
+English of each reading, in the library (Task 13 of the build plan, fix round 1). The limit on the length does not
+prevent it. Check it again when that fix is in.
 
 ## Constraints
 

@@ -1,1 +1,65 @@
-<!DOCTYPE html><html><body><div id="app"></div></body></html>
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <!-- The browser enforces what the page promises: it cannot send anything to another site. -->
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'self'; form-action 'none'" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content="Write what you want to find in plain English, and get the FHIR search for it." />
+    <title>Hotsearch: plain English to FHIR search</title>
+    <base href="./" />
+    <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+    <link rel="stylesheet" href="app.css" />
+    <script type="importmap"></script>
+</head>
+<body>
+    <div class="sheet">
+        <header class="row masthead">
+            <div class="english">
+                <h1>Hotsearch</h1>
+                <p class="lead">Write what you want to find in plain English, and get the FHIR search for it. Or paste a search, and read it in English.</p>
+            </div>
+            <div class="query">
+                <p>FHIR is a standard that health systems use to share records. Programs ask for records with a search like the one below, and the rules for writing one are easy to get wrong.</p>
+                <p>The translator runs in this page. What you type is not sent anywhere.</p>
+            </div>
+        </header>
+
+        <div id="app">
+            <div class="row">
+                <div class="english loading">
+                    <p>Loading the translator. It is about 3 MB, and your browser keeps it for next time.</p>
+                    <div class="loading-bar"></div>
+                    <noscript><p>The translator needs JavaScript, which is turned off in this browser.</p></noscript>
+                </div>
+            </div>
+        </div>
+
+        <section class="row limits" aria-labelledby="limits">
+            <div class="english">
+                <h2 id="limits">What it leaves to you</h2>
+                <ul>
+                    <li>Hotsearch writes a search. It does not send it, so there are no results here.</li>
+                    <li>It does not know medical terms. Give the code for a condition or a test, not its name.</li>
+                    <li>Dates such as &ldquo;in the last 7 days&rdquo; use the date on your device.</li>
+                    <li>A server can support less than FHIR allows. Try a search on yours before you rely on it.</li>
+                </ul>
+            </div>
+        </section>
+
+        <footer class="row">
+            <div class="english">
+                <p>FHIR is a registered trademark of HL7. HL7 does not endorse this project.</p>
+            </div>
+        </footer>
+    </div>
+
+    <div id="blazor-error-ui" role="alert">
+        The translator stopped because of a fault in this page.
+        <a href="." class="reload">Load the page again</a>
+    </div>
+
+    <script src="app.js"></script>
+    <script src="_framework/blazor.webassembly#[.{fingerprint}].js"></script>
+</body>
+</html>

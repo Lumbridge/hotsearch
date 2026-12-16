@@ -69,7 +69,7 @@ public static class Guide
             new("patients whose GP is named Jones", "Patient?general-practitioner.name=Jones"),
             new("observations in the last 7 days", "Observation?date=ge2026-12-08"),
         ]),
-        new("When there is no right query", "A near match would answer a different question, so these are errors that say why.", true,
+        new("When there is no right query", "A near match would answer a different question, so these are errors that say why. When a word looks like a slip, the translator offers the likely one.", true,
         [
             new("patients without an observation", "cannot-search-for-absence"),
             new("diabetic patients", "unknown-word"),

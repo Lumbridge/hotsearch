@@ -1,1 +1,10 @@
-<p>Hotsearch</p>
+<main>
+    <Translator @ref="_translator" />
+    <Examples OnPick="Pick" />
+</main>
+
+@code {
+    private Translator _translator = null!;
+
+    private Task Pick(GuideExample example) => _translator.LoadAsync(example);
+}

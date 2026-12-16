@@ -1,0 +1,17 @@
+@* A query with its names and values apart. A long one breaks between parameters. *@
+<code class="query-text">@foreach (var part in QueryParts.Split(Query))
+{
+    <span class="@Class(part)">@part.Text</span>
+    if (part.Kind == QueryPartKind.Separator)
+    {
+        <wbr />
+    }
+}</code>
+
+@code {
+    /// <summary>The query.</summary>
+    [Parameter, EditorRequired]
+    public string Query { get; set; } = "";
+
+    private static string Class(QueryPart part) => part.Kind.ToString().ToLowerInvariant();
+}
