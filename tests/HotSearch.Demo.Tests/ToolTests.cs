@@ -1,0 +1,90 @@
+using HotSearch.Demo.Tool;
+
+namespace HotSearch.Demo.Tests;
+
+public class ToolTests
+{
+    private static readonly SearchQuery Query = new("Patient?name=O'Brien", "Patient?name=O%27Brien", "Patient/_search", "name=O'Brien");
+
+    [Theory]
+    [InlineData("Patient?name=Smith", Direction.ToEnglish)]
+    [InlineData("  Patient?name=Smith Jones ", Direction.ToEnglish)]
+    [InlineData("https://example.org/fhir/Patient?name=Smith", Direction.ToEnglish)]
+    [InlineData("http://example.org/Patient", Direction.ToEnglish)]
+    [InlineData("GET [base]/Patient?name=Smith", Direction.ToEnglish)]
+    [InlineData("POST Patient/_search", Direction.ToEnglish)]
+    [InlineData("[base]/Patient", Direction.ToEnglish)]
+    [InlineData("/Patient?name=Smith", Direction.ToEnglish)]
+    [InlineData("name=Smith", Direction.ToEnglish)]
+    [InlineData("patients named Smith", Direction.ToQuery)]
+    [InlineData("Patient", Direction.ToQuery)]
+    [InlineData("patients with value = 5", Direction.ToQuery)]
+    [InlineData("patients named \"a=b\"", Direction.ToQuery)]
+    [InlineData("", Direction.ToQuery)]
+    public void The_guess_follows_the_rule(string text, Direction expected) => Assert.Equal(expected, Guess.Of(text));
+
+    [Theory]
+    [InlineData("https://example.org/fhir/", "https://example.org/fhir")]
+    [InlineData("  http://localhost:8080/fhir  ", "http://localhost:8080/fhir")]
+    [InlineData("https://example.org", "https://example.org")]
+    [InlineData("https://example.org//", "https://example.org")]
+    [InlineData("ftp://example.org", null)]
+    [InlineData("example.org/fhir", null)]
+    [InlineData("https://example.org/fhir?x=1", null)]
+    [InlineData("https://example.org/fhir#x", null)]
+    [InlineData("https://exa mple.org", null)]
+    [InlineData("", null)]
+    public void An_address_is_http_without_a_slash_at_the_end(string text, string? expected) =>
+        Assert.Equal(expected, ServerAddress.Normalize(text));
+
+    [Fact]
+    public void A_url_has_the_encoded_query() =>
+        Assert.Equal("https://x.org/fhir/Patient?name=O%27Brien", Commands.Url("https://x.org/fhir", Query, post: false));
+
+    [Fact]
+    public void A_post_url_has_the_post_path() =>
+        Assert.Equal("https://x.org/fhir/Patient/_search", Commands.Url("https://x.org/fhir", Query, post: true));
+
+    [Fact]
+    public void Curl_gets_json() =>
+        Assert.Equal(
+            "curl -H 'Accept: application/fhir+json' 'https://x.org/fhir/Patient?name=O%27Brien'",
+            Commands.Curl("https://x.org/fhir", Query, post: false));
+
+    [Fact]
+    public void Curl_posts_the_form_body_without_a_single_quote() =>
+        Assert.Equal(
+            "curl -X POST -H 'Accept: application/fhir+json' -H 'Content-Type: application/x-www-form-urlencoded' "
+            + "--data 'name=O%27Brien' 'https://x.org/fhir/Patient/_search'",
+            Commands.Curl("https://x.org/fhir", Query, post: true));
+
+    [Fact]
+    public void Recent_is_newest_first_without_repeats_and_at_most_20()
+    {
+        var recent = new Recent();
+        for (var i = 0; i < 25; i++)
+        {
+            recent.Add($"patients named P{i}", Direction.ToQuery);
+        }
+
+        recent.Add("  patients named P20 ", Direction.ToQuery);
+        recent.Add("   ", Direction.ToQuery);
+
+        Assert.Equal(Recent.Max, recent.Items.Count);
+        Assert.Equal("patients named P20", recent.Items[0].Text);
+        Assert.Equal("patients named P24", recent.Items[1].Text);
+        Assert.Single(recent.Items, r => r.Text == "patients named P20");
+
+        recent.Clear();
+        Assert.Empty(recent.Items);
+    }
+
+    [Fact]
+    public void Recent_keeps_the_direction()
+    {
+        var recent = new Recent();
+        recent.Add("Patient?name=Smith", Direction.ToEnglish);
+
+        Assert.Equal(new RecentText("Patient?name=Smith", Direction.ToEnglish), recent.Items[0]);
+    }
+}
