@@ -57,16 +57,10 @@ No API key is stored. Each run exchanges a GitHub token for a NuGet key that las
 ### winget
 
 winget packages are pull requests to [microsoft/winget-pkgs](https://github.com/microsoft/winget-pkgs), checked by
-its robots and reviewers. The first one is made by hand, after the first GitHub release:
-
-```powershell
-winget install wingetcreate
-$base = "https://github.com/Lumbridge/hotsearch/releases/download/v0.1.0"
-wingetcreate new "$base/hotsearch-0.1.0-win-x64.zip|x64" "$base/hotsearch-0.1.0-win-arm64.zip|arm64"
-```
-
-Give the identifier `Lumbridge.Hotsearch`, the publisher `Lumbridge`, the name `Hotsearch`, the licence `MIT`, the
-nested installer `hotsearch.exe` with the command alias `hotsearch`, and let it submit the pull request.
+its robots and reviewers. The first version, 0.1.0, was sent by hand as
+[microsoft/winget-pkgs#508754](https://github.com/microsoft/winget-pkgs/pull/508754), from the fork
+`Lumbridge/winget-pkgs`. Its manifests are in `manifests/l/Lumbridge/Hotsearch/0.1.0`. Microsoft's bot asks the
+owner of the GitHub account to sign its Contributor License Agreement once; until then the pull request cannot merge.
 
 Once that pull request is merged:
 
