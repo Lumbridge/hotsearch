@@ -99,6 +99,12 @@ h1 {
     max-width: 34em;
 }
 
+.masthead a {
+    color: inherit;
+    font-weight: 600;
+    text-underline-offset: .2em;
+}
+
 .masthead .query p + p {
     margin-top: .75rem;
 }

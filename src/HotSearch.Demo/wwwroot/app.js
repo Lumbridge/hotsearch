@@ -1,4 +1,4 @@
-// The two things that the page needs from the browser and .NET cannot do.
+// The things that the pages need from the browser and .NET cannot do.
 window.hotsearch = {
     /** Copies a text. Gives false when the browser does not allow it. */
     async copy(text) {
@@ -15,5 +15,68 @@ window.hotsearch = {
         const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
         element.focus({ preventScroll: true });
         element.scrollIntoView({ behavior: still ? "auto" : "smooth", block: "start" });
+    },
+
+    /** Moves the focus to the element with this id. */
+    focus(id) {
+        document.getElementById(id)?.focus();
+    },
+
+    /** A setting that the tool kept in this browser, or null. */
+    kept(key) {
+        try {
+            return localStorage.getItem(key);
+        } catch {
+            return null;
+        }
+    },
+
+    /** Keeps a setting, or forgets it when the value is null. Gives false when the browser refuses. */
+    keep(key, value) {
+        try {
+            if (value === null) {
+                localStorage.removeItem(key);
+            } else {
+                localStorage.setItem(key, value);
+            }
+            return true;
+        } catch {
+            return false;
+        }
+    },
+
+    /**
+     * The keys of the tool. Each presses a button of the page, so the page decides what happens:
+     * / goes to the box, Esc in the box clears it, Ctrl+Enter copies, Alt+1 to Alt+9 picks a meaning.
+     */
+    keys() {
+        if (this.listening) {
+            return;
+        }
+        this.listening = true;
+        document.addEventListener("keydown", e => {
+            const box = document.getElementById("text");
+            const target = e.target;
+            const typing = target instanceof HTMLElement
+                && (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName));
+            const press = selector => {
+                const button = document.querySelector(selector);
+                if (button) {
+                    e.preventDefault();
+                    button.click();
+                }
+            };
+
+            if (e.key === "/" && !typing && !e.ctrlKey && !e.metaKey && !e.altKey && box) {
+                e.preventDefault();
+                box.focus();
+            } else if (e.key === "Escape" && target === box) {
+                press("[data-key=clear]");
+            } else if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !e.altKey) {
+                press("[data-key=copy]");
+            } else if (e.altKey && !e.ctrlKey && !e.metaKey && /^Digit[1-9]$/.test(e.code)) {
+                press(`[data-reading="${e.code.slice(5)}"]`);
+            }
+        });
     },
 };

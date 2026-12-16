@@ -32,11 +32,22 @@ public sealed class ServerStatement
     public string? FhirVersion { get; }
 
     /// <summary>Reads a statement, the JSON of a server's <c>metadata</c>.</summary>
-    /// <exception cref="ArgumentException">The text is not a statement. The message says why, and does not contain the text.</exception>
+    /// <exception cref="ArgumentException">
+    /// The text is not a statement. The message is only why, for the page to show, and does not contain the text.
+    /// </exception>
     public static ServerStatement Read(string json)
     {
         // The library checks the text first, so that what follows can read it without checks.
-        var profile = ServerProfile.FromCapabilityStatement(json);
+        ServerProfile profile;
+        try
+        {
+            profile = ServerProfile.FromCapabilityStatement(json);
+        }
+        catch (ArgumentException e) when (e.ParamName is not null)
+        {
+            throw new ArgumentException(Reason(e));
+        }
+
         using var document = JsonDocument.Parse(json);
         var root = document.RootElement;
         var rest = root.GetProperty("rest").EnumerateArray()
@@ -79,6 +90,16 @@ public sealed class ServerStatement
         }
 
         return _resources?.GetValueOrDefault(resourceType) is { } names ? names.Contains(code) : null;
+    }
+
+    // The message of an exception with a parameter name ends with that name: "(Parameter 'json')", or in a trimmed
+    // browser build "Arg_ParamName_Name, json". The reason is the sentence before it.
+    private static string Reason(ArgumentException e)
+    {
+        var text = e.Message;
+        var at = text.LastIndexOf(e.ParamName!, StringComparison.Ordinal);
+        var end = at > 0 ? text.LastIndexOf('.', at - 1) : -1;
+        return end > 0 ? text[..(end + 1)] : text;
     }
 
     private static string? String(JsonElement e, string name) =>

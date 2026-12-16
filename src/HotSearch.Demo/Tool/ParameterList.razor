@@ -1,0 +1,93 @@
+@using HotSearch.Definitions
+@* The search parameters of a type: the type of the search, until a person chooses another. *@
+<section class="parameters" aria-labelledby="parameters-title">
+    <h2 id="parameters-title" class="caption">Search parameters</h2>
+    <p class="settings">
+        <label for="parameter-type">Of</label>
+        <select id="parameter-type" value="@(Type ?? "")" @onchange="e => _chosen = (string?)e.Value is { Length: > 0 } type ? type : null">
+            @if (Type is null)
+            {
+                <option value="">Choose a type</option>
+            }
+            @foreach (var type in Definitions.ResourceTypes)
+            {
+                <option value="@type">@type</option>
+            }
+        </select>
+        <label for="parameter-filter">Filter</label>
+        <input id="parameter-filter" type="search" spellcheck="false" value="@_filter" @oninput="e => _filter = (string?)e.Value ?? string.Empty" />
+    </p>
+    @if (Type is null)
+    {
+        <p class="aside">The parameters of the type that you search for show here.</p>
+    }
+    else
+    {
+        var all = Definitions.ParametersFor(Type);
+        var shown = all.Where(Matches).ToList();
+        <p class="aside">@Count(shown.Count, all.Count) of @Type in @Version.ToString().ToUpperInvariant().@(Statement is null ? "" : " Marked by what your server's statement lists.")</p>
+        <ul>
+            @foreach (var parameter in shown)
+            {
+                var listed = Statement?.Supports(Type, parameter.Code);
+                <li>
+                    <p><code>@parameter.Code</code> <span class="kind">@parameter.Type.ToString().ToLowerInvariant()</span>
+                        @if (listed == true)
+                        {
+                            <span class="listed">on your server</span>
+                        }
+                        else if (listed == false)
+                        {
+                            <span class="unlisted">not listed</span>
+                        }
+                    </p>
+                    <p class="description">@Clean(parameter.Description)</p>
+                </li>
+            }
+        </ul>
+    }
+</section>
+
+@code {
+    private string? _chosen;
+    private string? _searched;
+    private string _filter = "";
+
+    /// <summary>The FHIR version.</summary>
+    [Parameter, EditorRequired]
+    public FhirVersion Version { get; set; }
+
+    /// <summary>The type of the search, or null when there is none.</summary>
+    [Parameter]
+    public string? SearchType { get; set; }
+
+    /// <summary>The user's server, or null.</summary>
+    [Parameter]
+    public ServerStatement? Statement { get; set; }
+
+    private FhirDefinitions Definitions => FhirDefinitions.For(Version);
+
+    private string? Type => _chosen ?? _searched;
+
+    /// <inheritdoc />
+    protected override void OnParametersSet()
+    {
+        // A new type of search wins over a type that was chosen. A failed search leaves the list as it is.
+        if (SearchType is not null && SearchType != _searched)
+        {
+            _searched = SearchType;
+            _chosen = null;
+        }
+    }
+
+    private static string Count(int shown, int all) =>
+        shown == all ? $"{all} parameters" : $"{shown} of the {all} parameters";
+
+    private bool Matches(ParameterDefinition parameter) =>
+        _filter.Trim() is not { Length: > 0 } filter
+        || parameter.Code.Contains(filter, StringComparison.OrdinalIgnoreCase)
+        || parameter.Description.Contains(filter, StringComparison.OrdinalIgnoreCase);
+
+    private static string Clean(string description) =>
+        string.Join(' ', description.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+}

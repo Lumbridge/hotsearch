@@ -1,8 +1,9 @@
 # Hotsearch demo site
 
-One page where a person can use Hotsearch and try guided examples. The library itself runs in the browser (Blazor
-WebAssembly), so there is no server part, and what a person types is not sent anywhere. The page's content security
-policy makes the browser block requests to other sites.
+Two pages. The demo, `index.html`, is where a person who has not used Hotsearch tries it with guided examples. The
+everyday tool, `tool/index.html`, is for people who use it every day. Both run the same translator. The library itself
+runs in the browser (Blazor WebAssembly), so there is no server part, and what a person types is not sent anywhere. The
+content security policy of each page makes the browser block requests to other sites.
 
 Run it:
 
@@ -10,7 +11,23 @@ Run it:
 dotnet run --project src/HotSearch.Demo
 ```
 
-Then open the address that it prints. To choose the address, add `--urls http://localhost:5820`.
+Then open the address that it prints. To choose the address, add `--urls http://localhost:5820`. For the tool, open
+`tool/index.html` at that address: this development server answers `tool/` with the demo's page, while a static web
+server, such as GitHub Pages, answers it with the tool.
+
+## The everyday tool
+
+- One box. A query or a URL is explained, anything else is translated. "Read as" overrides the guess.
+- Copy the query, or, once your server's address is set, a URL or a curl command. A `'` in a curl command is written
+  `%27`, so the same command works in bash, zsh and PowerShell 7.
+- Your server: its address, and its capability statement (the JSON of `[base]/metadata`) from a file or pasted. Every
+  query is checked against it, and the search parameters are marked by what it lists. The Google Cloud Healthcare check
+  is a choice there too.
+- Keys: `/` goes to the box, `Esc` clears it, `Ctrl+Enter` copies the first result, `Alt+1` to `Alt+9` picks a
+  meaning.
+- Kept in the browser's local storage: the FHIR version, the form of the query, the Google choice, the server's address
+  and its capability statement. Never a text. Recent searches are in the page's memory only, and are gone when it is
+  closed or reloaded.
 
 Make the static files:
 
@@ -31,6 +48,8 @@ demo changes on `main`. It starts to do that when Pages is turned on: Settings, 
 |---|---|
 | `Guide.cs` | The guided examples. To add one, add a line with the text and what it gives. A test checks every line. |
 | `Workbench.cs` | What the translator on the page does, without the browser. |
+| `Tool/*.cs` | The tool without the browser: the guess, the URL and curl, the server's statement, the recent list. |
+| `Tool/*.razor`, `wwwroot/tool` | What the tool looks like. |
 | `Marks.cs`, `QueryParts.cs` | The words to underline, and the parts of a query. |
 | `*.razor`, `wwwroot` | What the page looks like. |
 

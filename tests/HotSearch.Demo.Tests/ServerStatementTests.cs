@@ -44,4 +44,13 @@ public class ServerStatementTests
     [InlineData("""{"resourceType":"CapabilityStatement"}""", "no rest entry")]
     public void A_text_that_is_not_a_statement_is_an_error(string json, string expected) =>
         Assert.Contains(expected, Assert.Throws<ArgumentException>(() => ServerStatement.Read(json)).Message, StringComparison.Ordinal);
+
+    [Fact]
+    public void The_error_is_only_the_reason()
+    {
+        var error = Assert.Throws<ArgumentException>(() => ServerStatement.Read("not json"));
+
+        Assert.Equal("The capability statement is not valid JSON.", error.Message);
+        Assert.Null(error.ParamName);
+    }
 }

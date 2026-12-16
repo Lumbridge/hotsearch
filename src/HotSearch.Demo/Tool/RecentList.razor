@@ -1,0 +1,32 @@
+@* The texts whose result was copied in this page, newest first. *@
+<section class="recent" aria-labelledby="recent-title">
+    <h2 id="recent-title" class="caption">Recent</h2>
+    @if (Items.Count == 0)
+    {
+        <p class="aside">A search shows here when you copy its result. The list is gone when you close or reload the page.</p>
+    }
+    else
+    {
+        <ol>
+            @foreach (var item in Items)
+            {
+                <li><button type="button" class="phrase @(item.Direction == Direction.ToEnglish ? "as-query" : null)" @onclick="() => OnPick.InvokeAsync(item)">@item.Text</button></li>
+            }
+        </ol>
+        <p class="aside">Gone when you close or reload the page. <button type="button" class="link" @onclick="() => OnClear.InvokeAsync()">Clear the list</button></p>
+    }
+</section>
+
+@code {
+    /// <summary>The texts, newest first.</summary>
+    [Parameter, EditorRequired]
+    public IReadOnlyList<RecentText> Items { get; set; } = [];
+
+    /// <summary>Called with the text that a person picks.</summary>
+    [Parameter]
+    public EventCallback<RecentText> OnPick { get; set; }
+
+    /// <summary>Called to empty the list.</summary>
+    [Parameter]
+    public EventCallback OnClear { get; set; }
+}
