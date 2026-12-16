@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.RegularExpressions;
 using HotSearch.Definitions;
 using HotSearch.Query;
 
@@ -118,6 +119,9 @@ internal sealed partial class EnglishParser
         ("how many", "how many"), ("count", "count"), ("count of", "count of"), ("count all", "count all"),
         ("the count of", "the count of"), ("number of", "number of"), ("the number of", "the number of"),
     ]);
+
+    // The elements that every resource has from Resource and DomainResource, none of which holds a date.
+    private static readonly string[] BaseElements = ["id", "meta", "implicitRules", "language", "text", "contained", "extension", "modifierExtension"];
 
     // Parameters that FHIR cannot sort by, besides composite and special ones.
     private static readonly string[] UnsortableCodes = ["_has", "_type", "_list", "_filter", "_query", "_text", "_content"];
@@ -633,7 +637,7 @@ internal sealed partial class EnglishParser
 
                     List<SortKey> moreKeys = [.. keys, key];
                     List<Message> moreNotes = note is null ? notes : [.. notes, note];
-                    var sorted = Sorted(draft, moreKeys) with { NamedDates = date is null ? null : ([date], end) };
+                    var sorted = Sorted(draft, moreKeys) with { NamedDates = date is null ? null : ([date], end, -1, null) };
                     readings.Add((moreNotes.Aggregate(sorted, (d, m) => d.Add(m)), end));
                     foreach (var (word, after) in ThenWords.Match(_tokens, end))
                     {
@@ -868,7 +872,7 @@ internal sealed partial class EnglishParser
                         {
                             Options = draft.Options with { Elements = new ValueList<string>(more) },
                             OpenValue = -1,
-                            NamedDates = dates.Count > 0 ? (dates, end) : null,
+                            NamedDates = dates.Count > 0 || !Searched(draft, element) ? (dates, end, position, element) : null,
                         }, end));
                         if (bare && more.Count == 1)
                         {
@@ -921,6 +925,17 @@ internal sealed partial class EnglishParser
             .Where(p => p.Type == ParameterType.Date && FindParameter(draft, p.Code) is { Type: ParameterType.Date }
                 && draft.Types.All(t => _vocabulary.Definitions.Find(t, p.Code) is { Expression: { } expression }
                     && expression.Split('|').All(part => SearchesElement(part.Trim(), t, element))))];
+
+    // True when the element is known to be no date, or a parameter of every type searched searches it, so that its type
+    // is known. The definitions give no type for an element that no parameter searches, such as Observation.issued, so
+    // it can hold a date (R175); the elements of Resource and DomainResource hold none.
+    private bool Searched(Draft draft, string element) =>
+        BaseElements.Contains(element, StringComparer.Ordinal) || draft.Types.All(t => _vocabulary.Definitions.ParametersFor(t).Any(p => p.Expression is { } expression
+            && expression.Split('|').Any(part => ElementPath().Match(part.Trim().TrimStart('(')) is { Success: true } path && path.Groups[1].Value == element)));
+
+    // The first element of an expression path, such as code in Observation.code.coding or meta in Resource.meta.tag.
+    [GeneratedRegex(@"^[A-Za-z]+\.([A-Za-z]+)")]
+    private static partial Regex ElementPath();
 
     // True for an expression part that is the element of the type, such as Observation.effective,
     // Condition.onset.as(dateTime) or (Patient.deceased as dateTime).

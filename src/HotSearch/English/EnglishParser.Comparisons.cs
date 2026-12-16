@@ -270,6 +270,14 @@ internal sealed partial class EnglishParser
 
         var dates = DefaultDates(draft);
 
+        // R175: straight after an element of "only" that no parameter searches, such as Observation.issued, the date
+        // can be about that element, which FHIR cannot search.
+        if (draft.NamedDates is { Dates.Count: 0, Element: { } element } unsearched && unsearched.End == position
+            && UnsearchedDate(draft, element, unsearched.ListStart, position, dates, day))
+        {
+            return results;
+        }
+
         // R169: straight after a sort key or an element that is a date, the date can be that one. The main date is
         // the other reading, when the type has one.
         if (draft.NamedDates is { } named && named.End == position)
@@ -302,6 +310,30 @@ internal sealed partial class EnglishParser
         }
 
         return results;
+    }
+
+    // The error of R175, with the main date named before the date as the suggestion when the type has a main date. False
+    // when no date of the type reads the words, which then get the error of a date with no name.
+    private bool UnsearchedDate(Draft draft, string element, int listStart, int position, List<ParameterDefinition> dates, bool day)
+    {
+        var mode = day ? new ReadMode(Quiet: true) : new ReadMode(NeedPhrase: true, DateWordsOnly: true, Quiet: true);
+        var ends = dates.SelectMany(d => ComparisonValues(draft, d, position, mode)).Select(v => v.Next).ToList();
+        if (ends.Count == 0)
+        {
+            return false;
+        }
+
+        var to = ends.Max();
+        var main = dates.Count == 1 ? dates[0] : null;
+        var suggestion = main is null ? null : $"{Original(listStart, position)}, with {main.Code} {Original(position, to)}";
+        Fail(to, Decisive, Error(
+            MessageCodes.ConditionInList,
+            $"{element} cannot be searched by date: FHIR has no search parameter for it, so the date after it cannot be about it."
+                + (main is null ? " Name the date to compare, with \"with\" before it." : $" To compare {main.Code} instead, write \", with {main.Code}\" before the date."),
+            listStart,
+            to,
+            suggestion is null ? null : [suggestion]));
+        return true;
     }
 
     // After a number or quantity, whether the comparison words at a position repeat it, give the type's date, or

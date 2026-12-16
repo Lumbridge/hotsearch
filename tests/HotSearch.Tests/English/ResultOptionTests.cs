@@ -640,4 +640,37 @@ public class ResultOptionTests
     [InlineData("observations, only effective after 2024", "Observation?date=gt2024&_elements=effective")]
     public void A_date_after_a_sort_key_has_one_reading_when_both_are_the_same(string text, string query) =>
         Assert.Equal(query, Query(text));
+
+    // R175: a date straight after an element of "only" that no parameter searches, such as Observation.issued, is an
+    // error; the suggestion names the main date.
+    [Theory]
+    [InlineData("observations, only issued after 2024", "observations, only issued, with date after 2024", "Observation?date=gt2024&_elements=issued")]
+    [InlineData(
+        "observations, only code and issued after 2024",
+        "observations, only code and issued, with date after 2024",
+        "Observation?date=gt2024&_elements=code,issued")]
+    [InlineData("observations, only issued in 2024", "observations, only issued, with date in 2024", "Observation?date=2024&_elements=issued")]
+    public void A_date_after_an_element_that_cannot_be_searched_is_an_error(string text, string fixedText, string query)
+    {
+        var error = FailedWith(text, "condition-in-list");
+        Assert.Contains("cannot be searched by date", error.Text, StringComparison.Ordinal);
+        Assert.Equal(fixedText, Replace(text, error));
+        Assert.Equal(query, Query(fixedText));
+    }
+
+    [Fact]
+    public void A_date_after_an_element_that_cannot_be_searched_on_a_type_with_no_main_date_has_no_suggestion() =>
+        Assert.Empty(FailedWith("conditions, only note after 2024", "condition-in-list").Suggestions);
+
+    // A code is no date, and a comma ends the list.
+    [Theory]
+    [InlineData("observations, only code after 2024", "Observation?date=gt2024&_elements=code")]
+    [InlineData("observations, only issued, after 2024", "Observation?date=gt2024&_elements=issued")]
+    public void A_date_after_an_element_that_is_no_date_uses_the_main_date(string text, string query) =>
+        Assert.Equal(query, Query(text));
+
+    // The elements of every resource, such as text, hold no date.
+    [Fact]
+    public void A_date_after_text_keeps_both_readings_of_only_text() =>
+        Assert.Equal(["Encounter?date=gt2024&_elements=text", "Encounter?date=gt2024&_summary=text"], Readings("encounters, only text after 2024"));
 }
