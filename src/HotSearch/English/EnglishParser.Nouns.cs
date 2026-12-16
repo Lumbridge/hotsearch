@@ -76,7 +76,7 @@ internal sealed partial class EnglishParser
         }
 
         // With "with" it can be about any open noun, as in "an encounter with status finished and with a location".
-        foreach (var (type, next) in article ? _vocabulary.Resources.Match(_tokens, start + 1) : _vocabulary.Resources.MatchPlural(_tokens, start))
+        foreach (var (type, next) in NounsAt(start))
         {
             if (parallel.Count == 0 || _open.Any(n => n.Types.Any(t => LinkResolver.AllLinks(_vocabulary.Definitions, t, type).Count > 0)))
             {
@@ -90,6 +90,21 @@ internal sealed partial class EnglishParser
         }
 
         return results;
+    }
+
+    // The nouns that a phrase with no "with" or "for" can name: "an observation", "observations", "a final observation"
+    // and "final observations", each with the token after it.
+    private List<(string Type, int Next)> NounsAt(int start)
+    {
+        var article = IsWord(start, "a") || IsWord(start, "an");
+        var at = article ? start + 1 : start;
+        return
+        [
+            .. article ? _vocabulary.Resources.Match(_tokens, at) : _vocabulary.Resources.MatchPlural(_tokens, at),
+            .. DescribedNouns(at, quiet: true)
+                .Where(d => article || _vocabulary.Resources.MatchPlural(_tokens, d.Noun.NounStart).Any(p => p.Next == d.Noun.Next))
+                .Select(d => (d.Noun.Type, d.Noun.Next)),
+        ];
     }
 
     // The drafts that "and an observation" can add to, each with its parent as the innermost noun.
@@ -156,7 +171,6 @@ internal sealed partial class EnglishParser
 
         var types = (article || any ? _vocabulary.Resources.Match(_tokens, at) : _vocabulary.Resources.MatchPlural(_tokens, at)).ToList();
         var names = (article || any) && start.Form != NounForm.ReferredTo ? Names(draft, at) : [];
-        var linked = new HashSet<int>();
         foreach (var (type, next) in types)
         {
             // "with any specimen" has a value for specimen (R41).
@@ -165,19 +179,41 @@ internal sealed partial class EnglishParser
                 continue;
             }
 
-            // "a care team" can be a parameter that does not refer to a CareTeam.
-            var named = article && names.Any(n => n.Next == next && n.Parameter.Type == ParameterType.Reference);
-            if (Typed(draft, start, at, type, next, named, results))
+            // "a care team" is the type, also when a parameter has that name and refers to other types (R56). This error
+            // comes first, so it is kept over the general one.
+            if (names.FirstOrDefault(n => n.Next == next && n.Parameter.Type == ParameterType.Reference).Parameter is { } parameter
+                && SharedLinks(draft.Noun, type).Count == 0)
             {
-                linked.Add(next);
+                OtherTypes(draft, type, parameter, bracketed, next);
+            }
+
+            Typed(draft, start, at, type, next, [], results);
+        }
+
+        // "with a final observation". A longer name than the adjectives is that name: "a general practitioner".
+        var taken = types.Select(t => t.Next).Concat(names.Select(n => n.Next)).DefaultIfEmpty(at).Max();
+        var described = DescribedNouns(at, quiet: types.Count > 0 || taken > at + 1);
+        foreach (var (noun, readings) in described)
+        {
+            if (!article && !any && !_vocabulary.Resources.MatchPlural(_tokens, noun.NounStart).Any(p => p.Next == noun.Next))
+            {
+                OneWithAdjective(start, noun);
+                continue;
+            }
+
+            foreach (var adjectives in readings)
+            {
+                Typed(draft, start, noun.NounStart, noun.Type, noun.Next, adjectives, results);
             }
         }
 
         if (article)
         {
+            DescribedParameter(draft, start, bracketed, at, results);
+
             foreach (var (parameter, _, next) in names)
             {
-                if (parameter.Type == ParameterType.Reference && !linked.Contains(next) && Reachable(draft.Noun, parameter) is { Count: > 0 } targets)
+                if (parameter.Type == ParameterType.Reference && !types.Any(t => t.Next == next) && Reachable(draft.Noun, parameter) is { Count: > 0 } targets)
                 {
                     var from = _tokens[bracketed].Start;
                     var hint = new TypeHint(from, _tokens[next - 1].End - from, string.Empty, " via " + Original(at, next));
@@ -189,6 +225,99 @@ internal sealed partial class EnglishParser
         if (types.Count == 0 && names.Count == 0 && certain && (start.Form != NounForm.For || !_vocabulary.Resources.Match(_tokens, at).Any()))
         {
             UnknownNoun(draft, at, start.Form != NounForm.ReferredTo);
+        }
+    }
+
+    // "claims with a care team": no claim is linked to a CareTeam, and its parameter care-team refers to other types.
+    private void OtherTypes(Draft draft, string type, ParameterDefinition parameter, int articleAt, int next)
+    {
+        var suggestions = Reachable(draft.Noun, parameter).Take(Query.Suggestions.Limit)
+            .Select(t => $"{ResourceNames.WithArticle(t)} via {Original(articleAt + 1, next)}")
+            .ToList();
+        if (suggestions.Count > 0)
+        {
+            Fail(next, Specific, Error(
+                MessageCodes.NoLink,
+                $"No parameter links {TypeWords(draft.Noun)} to {type}. {parameter.Code} refers to {Some(Reachable(draft.Noun, parameter))}: to use it, name the type, such as \"{suggestions[0]}\".",
+                articleAt,
+                next,
+                suggestions));
+        }
+    }
+
+    // "with final observation", "for female patient 23": one resource with an adjective and no article.
+    private void OneWithAdjective(NounStart start, SubjectNoun noun)
+    {
+        var (words, resource) = (Original(noun.From, noun.Next), Original(noun.NounStart, noun.Next));
+        if (start.Form == NounForm.For && noun.Next < _tokens.Count && !_tokens[noun.Next].IsPunctuation
+            && (_tokens[noun.Next].Quoted || !(Vocabulary.IsReserved(_tokens[noun.Next].Text) || Vocabulary.IsClauseStart(_tokens[noun.Next].Text))))
+        {
+            Fail(noun.Next, Specific, Error(
+                MessageCodes.UnknownResource,
+                $"An id gives one {noun.Type} already, so nothing else is said before it. Write \"for {resource} {Original(noun.Next, noun.Next + 1)}\".",
+                noun.From,
+                noun.Next,
+                [resource]));
+            return;
+        }
+
+        var one = $"{ResourceNames.Article(words)} {words}";
+        Fail(noun.Next, Specific, Error(
+            MessageCodes.UnknownResource,
+            $"Write \"{one}\" or \"{Original(noun.From, noun.NounStart)} {_vocabulary.Resources.Plural(noun.Type)}\" for any one.",
+            noun.From,
+            noun.Next,
+            [one]));
+    }
+
+    // "with an active GP": a parameter with an adjective. Adjectives are codes of one type, so when the parameter can
+    // refer to several the type must be named.
+    private void DescribedParameter(Draft draft, NounStart start, int articleAt, int at, List<(Draft Draft, int Next)> results)
+    {
+        if (start.Form == NounForm.ReferredTo)
+        {
+            return;
+        }
+
+        for (var nameAt = at + 1; nameAt < _tokens.Count && nameAt <= at + MaxAdjectiveWords && !EndsAdjectives(_tokens[nameAt - 1]); nameAt++)
+        {
+            foreach (var (parameter, _, next) in Names(draft, nameAt))
+            {
+                // A word that is also a type is the type (R56).
+                if (parameter.Type != ParameterType.Reference || _vocabulary.Resources.Match(_tokens, nameAt).Any(t => t.Next == next))
+                {
+                    continue;
+                }
+
+                var targets = Reachable(draft.Noun, parameter);
+                var types = targets.Where(t => Adjectives(t, at, nameAt, next, quiet: true).Count > 0).ToList();
+                if (types.Count == 0)
+                {
+                    continue;
+                }
+
+                var (from, words, name) = (_tokens[articleAt].Start, Original(at, nameAt), Original(nameAt, next));
+                if (targets.Count == 1)
+                {
+                    var hint = new TypeHint(from, _tokens[next - 1].End - from, string.Empty, " via " + name);
+                    foreach (var adjectives in Adjectives(targets[0], at, nameAt, next, quiet: true))
+                    {
+                        results.Add((AddAdjectives(OpenUntyped(draft, start, parameter, targets, next, hint), adjectives), next));
+                    }
+
+                    continue;
+                }
+
+                var suggestions = types.Take(Query.Suggestions.Limit)
+                    .Select(t => $"{ResourceNames.Article(words)} {words} {string.Join(' ', ResourceNames.Words(t))} via {name}")
+                    .ToList();
+                Fail(next, Specific, Error(
+                    MessageCodes.AdjectiveOnSeveralTypes,
+                    $"{parameter.Code} can refer to {Some(targets)}, and \"{words}\" is a code of one type. Name the type, such as \"{suggestions[0]}\".",
+                    articleAt,
+                    next,
+                    suggestions));
+            }
         }
     }
 
@@ -284,7 +413,9 @@ internal sealed partial class EnglishParser
             position++;
         }
 
-        var types = _vocabulary.Resources.Match(_tokens, position).ToList();
+        var types = _vocabulary.Resources.Match(_tokens, position)
+            .Concat(DescribedNouns(position, quiet: true).Select(d => (d.Noun.Type, d.Noun.Next)))
+            .ToList();
         if (types.Count == 0)
         {
             return;

@@ -253,6 +253,22 @@ public class ServerProfileTests
         Assert.Equal(5, messages.Select(m => m.Text).Distinct().Count());
     }
 
+    // R149: a _has after a chain. The statement lists patient, and is not used past a chain.
+    [Fact]
+    public void A_has_after_a_chain_is_checked_by_its_first_parameter()
+    {
+        var listed = FromRest("""{ "mode": "server", "resource": [ { "type": "Observation", "searchParam": [ { "name": "patient" } ] } ] }""");
+        var messages = listed.Check(Read("Observation?patient._has:Encounter:patient:status=planned"));
+        Assert.Equal(
+            [(MessageCodes.ServerNotStated, Severity.Note), (MessageCodes.ServerNotStated, Severity.Note)], messages.Select(m => (m.Code, m.Severity)));
+        Assert.Equal(messages, listed.Check(new SearchRequest(
+            FhirVersion.R4, new TypeScope("Observation"), [new RawCriterion("patient._has:Encounter:patient:status", "planned")], [], new ResultOptions())));
+
+        var other = FromRest("""{ "mode": "server", "resource": [ { "type": "Observation", "searchParam": [ { "name": "code" } ] } ] }""");
+        var missing = Assert.Single(other.Check(Read("Observation?patient._has:Encounter:patient:status=planned")), m => m.Code == MessageCodes.ServerParameter);
+        Assert.Contains("patient", missing.Text, StringComparison.Ordinal);
+    }
+
     // R102: a statement lists composites like any other parameter.
     [Fact]
     public void Unlisted_composite_is_a_warning()
@@ -484,6 +500,7 @@ public class ServerProfileTests
     [InlineData("?_type=Patient&_content=cancer")]
     [InlineData("?_type=Patient&_has:Observation:patient:code=x")]
     [InlineData("Observation?subject:Patient.name=x&_has:Provenance:target:agent=y")]
+    [InlineData("Observation?patient._has:Encounter:patient:status=planned")]
     public void Google_r4_allows(string query) => Assert.Empty(Google(query));
 
     // Limits that the conformance page adds to the design's list.
@@ -498,6 +515,7 @@ public class ServerProfileTests
     [InlineData("Patient?_count=1001")]
     [InlineData("?_content=cancer")]
     [InlineData("Observation?subject:Location.near=1|2|3|km")]
+    [InlineData("Observation?patient._has:Patient:link:phonetic=smith")]
     public void Google_r4_limits_from_the_pages(string query) =>
         One(Google(query), MessageCodes.ServerUnsupported, Severity.Warning);
 

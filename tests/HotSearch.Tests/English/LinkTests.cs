@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using HotSearch.Definitions;
 using HotSearch.English;
+using HotSearch.Query;
 
 namespace HotSearch.Tests.English;
 
@@ -213,8 +214,72 @@ public class LinkTests
     [InlineData("patients for observation 5 or 6", "Patient?_has:Observation:patient:_id=5,6")]
     [InlineData("patients for observation 5 or for observation 6", "Patient?_has:Observation:patient:_id=5,6")]
     [InlineData("patients for observation 5 named Smith", "Patient?_has:Observation:patient:_id=5&name=Smith")]
-    [InlineData("patients with an observation for practitioner 5", "Patient?_has:Observation:patient:performer=Practitioner/5")]
+    [InlineData("patients with (an observation for practitioner 5)", "Patient?_has:Observation:patient:performer=Practitioner/5")]
     public void For_a_type_and_an_id_uses_the_link_rules(string text, string query) => Assert.Equal(query, Query(text));
+
+    // "referred to by" uses a parameter of the other type, so the note names no parameter of this one.
+    [Fact]
+    public void The_note_after_referred_to_by_names_only_links_that_via_can_use()
+    {
+        Assert.Equal("diagnostic report via focus", Assert.Single(Success("observations with a diagnostic report").Messages, m => m.Code == "other-links").Suggestions[0]);
+        Assert.DoesNotContain(Success("observations referred to by a diagnostic report").Messages, m => m.Code == "other-links");
+        var definitions = FhirDefinitions.For(FhirVersion.R4);
+        var names = new ResourceNames(definitions.ResourceTypes);
+        var bad = new List<string>();
+        var checkedNotes = 0;
+        foreach (var from in definitions.ResourceTypes)
+        {
+            foreach (var to in definitions.ResourceTypes.Where(t => LinkResolver.AllLinks(definitions, from, t).Any(l => l.Reverse)))
+            {
+                var text = $"{names.Plural(from)} referred to by {ResourceNames.WithArticle(to)} with _id 5";
+                var result = Translate(text);
+                if (result.Outcome == Outcome.Failed)
+                {
+                    bad.Add($"{text}: {Describe(result)}");
+                }
+
+                foreach (var message in result.Messages.Where(m => m.Code == "other-links"))
+                {
+                    checkedNotes++;
+                    bad.AddRange(message.Suggestions.Select((_, i) => Replace(text, message, i)).Where(s => Translate(s).Outcome == Outcome.Failed));
+                }
+            }
+        }
+
+        Assert.Empty(bad);
+        Assert.NotEqual(0, checkedNotes);
+    }
+
+    // R149: every query reads back as the same request, with no message that the translation did not give.
+    [Theory]
+    [InlineData("observations for patients with an encounter")]
+    [InlineData("encounters for patients with a condition with code X")]
+    [InlineData("observations whose subject is a patient with a condition")]
+    [InlineData("observations for patients whose GP is a practitioner with a practitioner role with code X")]
+    [InlineData("observations for patients with an encounter with an observation with code X")]
+    [InlineData("patients with an observation with a specimen with a patient with an encounter with status planned")]
+    [InlineData("observations for patients referred to by an encounter via patient with status planned")]
+    [InlineData("observations and encounters for patients with a planned encounter")]
+    public void A_has_after_a_chain_reads_back(string text)
+    {
+        foreach (var version in Enum.GetValues<FhirVersion>())
+        {
+            var result = new SearchTranslator(version, new TranslatorOptions { Clock = FixedClock.Default }).Translate(text);
+            Assert.NotEqual(Outcome.Failed, result.Outcome);
+            foreach (var reading in result.Readings)
+            {
+                var (request, messages) = QueryReader.Read(reading.Query.Readable, FhirDefinitions.For(version));
+                Assert.Equal(reading.Request, request);
+                var own = RequestValidator.Validate(reading.Request, FhirDefinitions.For(version)).Select(m => m.Code).ToList();
+                Assert.All(messages, m => Assert.Contains(m.Code, own));
+            }
+
+            if (result.Outcome == Outcome.Success)
+            {
+                Assert.Equal(version == FhirVersion.R5 ? 0 : 1, result.Messages.Count(m => m.Code == "has-after-chain"));
+            }
+        }
+    }
 
     [Fact]
     public void For_a_type_and_an_id_is_ambiguous_when_the_links_are() =>
@@ -253,7 +318,7 @@ public class LinkTests
     [InlineData("observations whose patient's GP's name is Jones", "Observation?patient.general-practitioner.name=Jones")]
     [InlineData("observations whose patient's name is Smith", "Observation?patient.name=Smith")]
     [InlineData("encounters whose service provider's name is Acme", "Encounter?service-provider.name=Acme")]
-    [InlineData("claims with a care team named Jones", "Claim?care-team.name=Jones")]
+    [InlineData("claims whose care team's name is Jones", "Claim?care-team.name=Jones")]
     public void A_reference_parameter_makes_a_chain(string text, string query) => Assert.Equal(query, Query(text));
 
     [Theory]
@@ -276,6 +341,33 @@ public class LinkTests
     [InlineData("observations with a specimen", "Observation?specimen:missing=false")]
     [InlineData("diagnostic reports with media 5", "DiagnosticReport?media=5")]
     public void A_word_that_is_a_type_and_a_parameter_is_a_noun_after_an_article(string text, string query) => Assert.Equal(query, Query(text));
+
+    // The care team of a Claim is not a CareTeam, so "a care team" is linked to no claim.
+    [Theory]
+    [InlineData("claims with a care team with id 5", "a care team")]
+    [InlineData("claims with a care team named Jones", "a care team")]
+    [InlineData("claims with a care team", "a care team")]
+    [InlineData("claims with an active care team named Jones", "care team")]
+    public void A_word_that_is_a_type_and_a_parameter_for_other_types_is_the_type(string text, string at)
+    {
+        var message = FailedWith(text, "no-link");
+        Assert.Equal(at, At(text, message));
+        Assert.Contains("CareTeam", message.Text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_type_that_the_parameter_of_its_name_cannot_refer_to_suggests_those_it_can()
+    {
+        const string text = "claims with a care team whose id is 5";
+        var message = FailedWith(text, "no-link");
+        Assert.Equal(
+            [
+                "Claim?care-team:Organization._id=5",
+                "Claim?care-team:Practitioner._id=5",
+                "Claim?care-team:PractitionerRole._id=5",
+            ],
+            message.Suggestions.Select((_, i) => Query(Replace(text, message, i))));
+    }
 
     [Theory]
     [InlineData("patients with a GP", "with any GP")]
@@ -375,7 +467,6 @@ public class LinkTests
     [InlineData("patients referred to by observation with code X", "observation", "patients referred to by an observation with code X")]
     [InlineData("patients referred to by encounter", "encounter", "patients referred to by an encounter")]
     [InlineData("observations for patient 23 and practitioner 5", "practitioner", "observations for patient 23 and for practitioner 5")]
-    [InlineData("patients with an observation with practitioner 5", "with practitioner", "patients with an observation for practitioner 5")]
     [InlineData("patients with a practitioner Jones", "Jones", "patients with a practitioner named Jones")]
     [InlineData("patients with a GP Jones", "Jones", "patients with a GP named Jones")]
     public void An_id_or_a_noun_in_the_wrong_form_suggests_the_right_one(string text, string at, string suggested)
@@ -386,6 +477,29 @@ public class LinkTests
         Assert.Equal(at, At(text, message));
         Assert.Equal(suggested, Replace(text, message));
         Success(suggested);
+    }
+
+    // R151: what is suggested here can be about the observation or the patients.
+    [Fact]
+    public void An_id_in_the_wrong_form_after_a_linked_noun_suggests_an_ambiguous_text()
+    {
+        const string text = "patients with an observation with practitioner 5";
+        var message = FailedWith(text, "unknown-parameter");
+        Assert.Equal("with practitioner", At(text, message));
+        Assert.Equal("patients with an observation for practitioner 5", Replace(text, message));
+    }
+
+    [Fact]
+    public void For_an_id_after_a_linked_noun_is_ambiguous()
+    {
+        var result = Translate("patients with an observation for practitioner 5");
+        Assert.Equal(Outcome.Ambiguous, result.Outcome);
+        Assert.Equal(
+            [
+                "Patient?_has:Observation:patient:performer=Practitioner/5",
+                "Patient?_has:Observation:patient:_id:missing=false&general-practitioner=Practitioner/5",
+            ],
+            result.Readings.Select(r => r.Query.Readable));
     }
 
     [Theory]

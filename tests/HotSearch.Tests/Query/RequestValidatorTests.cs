@@ -350,6 +350,38 @@ public class RequestValidatorTests
         Assert.Single(ReadMessages("Observation?subject.identifier=x"), m => m.Code == "chain-target-unclear");
     }
 
+    // R149: only R5 describes a _has after a chain.
+    [Theory]
+    [InlineData("Observation?patient._has:Encounter:patient:status=planned")]
+    [InlineData("Observation?subject:Patient._has:Encounter:patient:_has:Observation:encounter:code=x")]
+    [InlineData("Patient?_has:Observation:patient:specimen.patient._has:Encounter:patient:status=planned")]
+    [InlineData("Observation?patient._has:Encounter:patient:status=planned&patient._has:Encounter:patient:location.name=x&code=y")]
+    public void Has_after_a_chain_is_a_warning_before_R5(string query)
+    {
+        foreach (var (version, name) in new[] { (FhirVersion.Stu3, "STU3"), (FhirVersion.R4, "R4") })
+        {
+            var message = Assert.Single(ReadMessages(query, version));
+            Assert.Equal((Severity.Warning, "has-after-chain", 0, 0), (message.Severity, message.Code, message.Start, message.Length));
+            Assert.Contains(name, message.Text, StringComparison.Ordinal);
+        }
+
+        Assert.Empty(ReadMessages(query, FhirVersion.R5));
+    }
+
+    [Theory]
+    [InlineData("Patient?_has:Observation:patient:specimen.type=x")]
+    [InlineData("Patient?_has:Observation:patient:_has:AuditEvent:entity:agent=x&general-practitioner:Practitioner.name=y")]
+    public void A_chain_after_a_has_is_no_warning(string query) =>
+        Assert.DoesNotContain(ReadMessages(query), m => m.Code == "has-after-chain");
+
+    [Fact]
+    public void A_has_after_a_chain_must_refer_to_a_target_of_the_chain()
+    {
+        Assert.Single(ReadMessages("Observation?subject:Location._has:Encounter:patient:status=planned", FhirVersion.R5), m => m.Code == "no-link");
+        Assert.Empty(ReadMessages("Observation?subject._has:Encounter:patient:status=planned", FhirVersion.R5));
+        Assert.Single(ReadMessages("Observation?patient._has:Encounter:patient:status=banana", FhirVersion.R5), m => m.Code == "unknown-code");
+    }
+
     [Fact]
     public void Not_shared_by_types()
     {

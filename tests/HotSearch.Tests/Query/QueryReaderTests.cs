@@ -513,12 +513,71 @@ public class QueryReaderTests
             Only("Patient?_has:Observation:patient:code:text=x"));
     }
 
+    // R149: the model allows a _has at any point of a path.
+    [Fact]
+    public void Has_after_a_chain()
+    {
+        Assert.Equal(
+            new ParameterCriterion([new ChainStep("patient", null), new HasStep("Group", "member")], "_id", null, [new TokenValue(null, "102")]),
+            Assert.Single(Read("Encounter?patient._has:Group:member:_id=102", FhirVersion.R5).Request!.Criteria));
+        Assert.Equal(
+            new ParameterCriterion(
+                [new ChainStep("subject", "Patient"), new HasStep("Encounter", "patient"), new HasStep("Condition", "encounter"), new ChainStep("asserter", "Practitioner")],
+                "name",
+                Modifier.Exact,
+                [new TextValue("x")]),
+            Only("Observation?subject:Patient._has:Encounter:patient:_has:Condition:encounter:asserter:Practitioner.name:exact=x"));
+    }
+
+    [Theory]
+    [InlineData("Observation?patient._has:Encounter:patient:status=planned")]
+    [InlineData("Observation?patient._has:Encounter:patient:_id:missing=false")]
+    [InlineData("Observation?subject:Patient._has:Encounter:patient:status=planned")]
+    [InlineData("Observation?patient.general-practitioner:Practitioner._has:PractitionerRole:practitioner:role=x")]
+    [InlineData("Observation?patient._has:Encounter:patient:_has:Observation:encounter:code=x")]
+    [InlineData("Patient?_has:Observation:patient:specimen.patient._has:Encounter:patient:location.name=x")]
+    [InlineData("Patient?_has:Observation:patient:specimen.patient._has:Observation:patient:specimen.patient._has:Observation:patient:code=x")]
+    [InlineData("?_type=Observation,Encounter&patient._has:Encounter:patient:status=planned")]
+    [InlineData("Patient/23/Observation?patient._has:Encounter:patient:status=planned")]
+    [InlineData("Observation?patient._has:Encounter:patient:status=planned&_filter=status eq final")]
+    public void Has_after_a_chain_reads_back_in_every_version(string query)
+    {
+        foreach (var version in Enum.GetValues<FhirVersion>())
+        {
+            var (request, messages) = Read(query, version);
+            Assert.DoesNotContain(request!.Criteria, c => c is RawCriterion);
+            Assert.DoesNotContain(messages, m => m.Severity == Severity.Error);
+            Assert.Equal(query, QueryWriter.Write(request).Readable);
+            Assert.Equal(request, Read(QueryWriter.Write(request).Encoded, version).Request);
+        }
+    }
+
+    [Theory]
+    [InlineData("Observation?patient._has:Encountr:patient:status=x", "Encountr")]
+    [InlineData("Observation?patient._has:Encounter:patiant:status=x", "patiant")]
+    [InlineData("Observation?patient._has:Encounter:patient:statos=x", "statos")]
+    [InlineData("Observation?patiant._has:Encounter:patient:status=x", "patiant")]
+    public void An_unknown_name_around_a_has_after_a_chain_is_raw_with_a_warning(string query, string name)
+    {
+        var (request, messages) = Read(query);
+        Assert.IsType<RawCriterion>(Assert.Single(request!.Criteria));
+        Assert.Contains(name, Assert.Single(messages, m => m.Code == MessageCodes.UnknownParameter).Text, StringComparison.Ordinal);
+    }
+
     [Theory]
     [InlineData("Patient?_has:=x")]
     [InlineData("Patient?_has:Observation=x")]
     [InlineData("Patient?_has:Observation:patient=x")]
     [InlineData("Patient?_has:Observation:patient:=x")]
     [InlineData("Patient?_has=x")]
+    [InlineData("Observation?patient._has=x")]
+    [InlineData("Observation?patient._has:=x")]
+    [InlineData("Observation?patient._has:Encounter=x")]
+    [InlineData("Observation?patient._has:Encounter:patient=x")]
+    [InlineData("Observation?patient._has:Encounter:patient:=x")]
+    [InlineData("Observation?patient.._has:Encounter:patient:status=x")]
+    [InlineData("Observation?patient:identifier._has:Encounter:patient:status=x")]
+    [InlineData("Observation?code._has:Encounter:patient:status=x")]
     [InlineData("Observation?subject..name=x")]
     [InlineData("Observation?subject.=x")]
     [InlineData("Patient?name:=x")]
@@ -640,6 +699,10 @@ public class QueryReaderTests
     [InlineData("Patient?name=%FF")]
     [InlineData("Patient?_has:")]
     [InlineData("Patient?_has:Observation:patient:_has:")]
+    [InlineData("Observation?patient._has:")]
+    [InlineData("Observation?patient._has:Encounter:patient:subject._has:")]
+    [InlineData("Observation?._has:Encounter:patient:status=x")]
+    [InlineData("Observation?patient._has:Encounter:patient:status=planned")]
     [InlineData("Patient?a=b=c")]
     [InlineData("Patient?&&")]
     [InlineData("Patient?&&name=x&&")]

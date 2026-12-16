@@ -15,8 +15,9 @@ internal sealed record ReadName(
 internal sealed record NameProblem(Severity Severity, string Code, string Text, IReadOnlyList<string> Suggestions);
 
 /// <summary>
-/// Reads a parameter name: reverse chains (<c>_has:Type:reference:</c>), then a chain (<c>code[:Type].</c>), then the
-/// last code with its modifier.
+/// Reads a parameter name: chains (<c>code[:Type].</c>) and reverse chains (<c>_has:Type:reference:</c>) in any order,
+/// then the last code with its modifier. Only R5 describes a reverse chain after a chain, but it is read in every version
+/// (R149).
 /// </summary>
 internal static class NameReader
 {
@@ -27,34 +28,42 @@ internal static class NameReader
     {
         var steps = new List<PathStep>();
         var types = scopeTypes;
-        var rest = name;
-        while (rest.StartsWith(Has, StringComparison.Ordinal))
+        var start = 0;
+        while (true)
         {
-            var parts = rest.Split(':', 4);
-            if (parts.Length < 4 || parts.Any(p => p.Length == 0))
+            if (string.CompareOrdinal(name, start, Has, 0, Has.Length) == 0)
             {
-                return Bad("A reverse chain is _has:Type:reference:parameter.");
+                var typeEnd = End(name, ':', start + Has.Length);
+                var referenceEnd = End(name, ':', typeEnd + 1);
+                if (referenceEnd + 1 >= name.Length || typeEnd == start + Has.Length || referenceEnd == typeEnd + 1)
+                {
+                    return Bad("A reverse chain is _has:Type:reference:parameter.");
+                }
+
+                var (source, reference) = (name[(start + Has.Length)..typeEnd], name[(typeEnd + 1)..referenceEnd]);
+                if (!SearchPaths.IsType(source, definitions))
+                {
+                    return UnknownType(source, definitions);
+                }
+
+                if (definitions.Find(source, reference) is null)
+                {
+                    return UnknownParameter(reference, [source], definitions);
+                }
+
+                steps.Add(new HasStep(source, reference));
+                types = [source];
+                start = referenceEnd + 1;
+                continue;
             }
 
-            if (!SearchPaths.IsType(parts[1], definitions))
+            var dot = End(name, '.', start);
+            if (dot == name.Length)
             {
-                return UnknownType(parts[1], definitions);
+                break;
             }
 
-            if (definitions.Find(parts[1], parts[2]) is null)
-            {
-                return UnknownParameter(parts[2], [parts[1]], definitions);
-            }
-
-            steps.Add(new HasStep(parts[1], parts[2]));
-            types = [parts[1]];
-            rest = parts[3];
-        }
-
-        var segments = rest.Split('.');
-        for (var i = 0; i < segments.Length - 1; i++)
-        {
-            if (!TrySplit(segments[i], out var code, out var suffix))
+            if (!TrySplit(name[start..dot], out var code, out var suffix))
             {
                 return Bad("A chain is reference[:Type].parameter, with nothing empty.");
             }
@@ -99,9 +108,10 @@ internal static class NameReader
 
             steps.Add(new ChainStep(code, target));
             types = target is not null ? [target] : SearchPaths.Targets(types, code, definitions);
+            start = dot + 1;
         }
 
-        if (!TrySplit(segments[^1], out var last, out var modifierText) || last == "_has")
+        if (!TrySplit(name[start..], out var last, out var modifierText) || last == "_has")
         {
             return Bad("The parameter name is not complete.");
         }
@@ -178,6 +188,10 @@ internal static class NameReader
                 $"{((ChainStep)steps[^1]).Code} can refer to several types. {difference} {PassedOn}",
                 SearchPaths.Naming(((ChainStep)steps[^1]).Code, types, code, definitions));
     }
+
+    // The position of the next character that ends a part of the name, or the length of the name.
+    private static int End(string name, char mark, int from) =>
+        from < name.Length && name.IndexOf(mark, from) is >= 0 and var at ? at : name.Length;
 
     private static bool TrySplit(string segment, out string code, out string? suffix)
     {

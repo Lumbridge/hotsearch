@@ -108,11 +108,11 @@ internal sealed partial class EnglishParser
     // "with a gender" and no value: did it mean "with any gender"?
     private void WithAName(Draft draft, int clauseStart, int article)
     {
-        foreach (var (_, _, end) in Names(draft, article + 1))
+        foreach (var (parameter, _, end) in Names(draft, article + 1))
         {
-            // "with a specimen" is a noun, not a parameter with no value (R56).
-            if (_vocabulary.Resources.Match(_tokens, article + 1).Any(t =>
-                t.Next == end && draft.Types.Any(own => LinkResolver.AllLinks(_vocabulary.Definitions, own, t.Type).Count > 0)))
+            // "with a specimen" is a noun, not a parameter with no value, also when nothing links it (R56).
+            if (_vocabulary.Resources.Match(_tokens, article + 1).Any(t => t.Next == end
+                && (parameter.Type == ParameterType.Reference || draft.Types.Any(own => LinkResolver.AllLinks(_vocabulary.Definitions, own, t.Type).Count > 0))))
             {
                 continue;
             }

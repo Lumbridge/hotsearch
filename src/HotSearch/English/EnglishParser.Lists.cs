@@ -83,8 +83,11 @@ internal sealed partial class EnglishParser
             return;
         }
 
+        // A noun is not a value (R150): "patients named Smith or patients named Jones".
         var needs = joiner == Joiner.Comma ? (list.Needs == ListNeeds.None ? ListNeeds.Or : list.Needs) : ListNeeds.None;
-        if (list.TakesValues)
+        var nounAt = SkipBrackets(joiner != Joiner.Comma && IsWord(itemStart, "not") ? itemStart + 1 : itemStart);
+        var (nounEnd, bare) = NounEnd(draft, list, nounAt);
+        if (list.TakesValues && nounEnd < 0)
         {
             var reader = list.Reader with { Negated = false };
             var token = _tokens[itemStart];
@@ -112,7 +115,7 @@ internal sealed partial class EnglishParser
 
             if (!keyword || (list.Reader.Parameter.Type == ParameterType.Token && FixedCodeMatches(list.Reader.Parameter, itemStart).Count > 0))
             {
-                foreach (var value in ReadItem(draft, reader, itemStart))
+                foreach (var value in ReadItem(draft, reader, itemStart).Select(v => TypeAsValue(list, itemStart, v)))
                 {
                     AddItem(draft, list, joinerAt, itemStart, value, needs, results);
                 }
@@ -161,17 +164,77 @@ internal sealed partial class EnglishParser
 
         // "identifier X or identifier Y" is one list, not a condition on another noun that also has an identifier.
         results.AddRange(merged.Count > 0 ? merged : clauses.Select(c => (Join(basis, list, joinerAt, c.Draft), c.Next)));
-        if (clauses.Count == 0)
+        if (clauses.Count == 0 && nounEnd >= 0)
         {
-            // "a patient or a group", "patients or practitioners": what is wrong is the "or".
-            var noun = SkipBrackets(itemStart);
-            var article = IsWord(noun, "a") || IsWord(noun, "an");
-            foreach (var (_, next) in article ? _vocabulary.Resources.Match(_tokens, noun + 1) : _vocabulary.Resources.MatchPlural(_tokens, noun))
-            {
-                _failure = failure;
-                Fail(next, Decisive, OrNeedsFilter(joinerAt));
-            }
+            // "a patient or a group", "patients or practitioners": what is wrong is the "or", unless the word is a value.
+            // One type word can be that, as "procedure" in "category imaging or procedure for patient 5".
+            var canBeValue = nounAt == itemStart && TakesAnyWord(list);
+            var message = OrNeedsFilter(joinerAt, canBeValue ? Original(nounAt, nounEnd) : null);
+            _failure = failure;
+            Fail(nounEnd, Decisive, bare && canBeValue
+                ? Error(message.Code, message.Text, nounAt, nounEnd, [Quote(nounAt, nounEnd)])
+                : message);
         }
+    }
+
+    /// <summary>
+    /// The token after the noun that starts at a position where the next value of the list could be, or -1 when there is
+    /// none (R150, R180): "patients", "a patient", "female patients", and the bare "patient" straight before a word that
+    /// starts a clause. A quoted word is a value, and so is a fixed code of the parameter, such as a type name after
+    /// <c>resource</c>.
+    /// </summary>
+    private (int End, bool Bare) NounEnd(Draft draft, ListState list, int position)
+    {
+        var parameter = list is { TakesValues: true, Reader.LinkType: null } ? list.Reader.Parameter : null;
+        var end = NounsAt(position).Select(n => n.Next).DefaultIfEmpty(-1).Max();
+        var bareEnd = _vocabulary.Resources.Match(_tokens, position)
+            .Where(m => IsDescribed(draft, m.Type, m.Next) && !(parameter?.Type == ParameterType.Token && NoSystemWords.Match(_tokens, m.Next).Any()))
+            .Select(m => m.Next)
+            .DefaultIfEmpty(-1)
+            .Max();
+        var next = Math.Max(end, bareEnd);
+        return next >= 0 && parameter?.Type == ParameterType.Token && FixedCodeMatches(parameter, position).Any(m => m.To >= next)
+            ? (-1, false)
+            : (next, bareEnd > end);
+    }
+
+    // "patients named Smith or patient for practitioner 5": the word before a clause is a resource. Before "with" the
+    // clause can be about another noun, as in "title Consent or Contract with status active", so there it is one only when
+    // an open noun has that type. "nor" does not start a clause: it goes on with the list.
+    private bool IsDescribed(Draft draft, string type, int next) =>
+        IsWord(next, "with") ? OpenNouns(draft).Any(n => n.Types.Contains(type))
+        : next < _tokens.Count && !_tokens[next].Quoted && !IsWord(next, "nor") && Vocabulary.IsClauseStart(_tokens[next].Text);
+
+    // True when the list is of a parameter that can have any word as a value, so the name of a type in quotes is one.
+    private static bool TakesAnyWord(ListState list) =>
+        list is { TakesValues: true, Reader: { LinkType: null, Parameter: { Type: ParameterType.String or ParameterType.Uri or ParameterType.Token } parameter } }
+        && !HasFixedCodes(parameter);
+
+    // The value, with a warning when it is a type word before "with" that is not read as a noun (R180). A fixed code has
+    // none, and neither has a word after a modifier or a code system.
+    private ValueParse TypeAsValue(ListState list, int from, ValueParse value)
+    {
+        var to = value.To;
+        if (value.From != from || value.Next != to || !IsWord(to, "with") || HasFixedCodes(list.Reader.Parameter)
+            || !_vocabulary.Resources.Match(_tokens, from).Any(m => m.Next == to))
+        {
+            return value;
+        }
+
+        return value with
+        {
+            Notes =
+            [
+                .. value.Notes,
+                Message(
+                    Severity.Warning,
+                    MessageCodes.TypeUsedAsValue,
+                    $"\"{Original(from, to)}\" is read as a value here, although it is also a type of record. If it is a value, put it in quotes.",
+                    from,
+                    to,
+                    [Quote(from, to)]),
+            ],
+        };
     }
 
     // True for a modifier word that can start a value of the list: under, below and above only on a code, uri or
@@ -604,11 +667,25 @@ internal sealed partial class EnglishParser
             return;
         }
 
+        // "code X and not observations with code Y": a noun is not a value (R150).
+        if (NounEnd(draft, list, notAt + 1) is { End: >= 0 and var nounEnd })
+        {
+            // "not" and a word of the text can be used together only on a code.
+            var canBeValue = list.Reader.Parameter.Type == ParameterType.Token && TakesAnyWord(list);
+            Fail(nounEnd, Decisive, Error(
+                MessageCodes.UnknownWord,
+                $"\"{Original(notAt + 1, nounEnd)}\" names a resource, so it is not read as a value.{(canBeValue ? " If it is one, put it in quotes." : string.Empty)}",
+                notAt + 1,
+                nounEnd,
+                canBeValue ? [Quote(notAt + 1, nounEnd)] : []));
+            return;
+        }
+
         var reader = list.Reader with { Negated = false };
         if (list.Reader.Negated)
         {
             // "not male and not female": one more value of the negated list.
-            foreach (var value in ReadItem(draft, reader, notAt + 1))
+            foreach (var value in ReadItem(draft, reader, notAt + 1).Select(v => TypeAsValue(list, notAt + 1, v)))
             {
                 AddItem(draft, list, notAt, notAt + 1, value, list.Needs, results);
             }
@@ -624,7 +701,7 @@ internal sealed partial class EnglishParser
         // "LOINC 1234-5 and not 5678-9": a criterion of its own, with the parts that the list named once.
         foreach (var read in ReadItem(basis, reader, notAt + 1))
         {
-            var value = read;
+            var value = TypeAsValue(list, notAt + 1, read);
             var code = value.Code ?? NamedCode(list);
             // The list was settled when it closed.
             var open = list with { Unitless = null, NotShared = null };
@@ -751,10 +828,12 @@ internal sealed partial class EnglishParser
                 read.OrJoins),
         };
 
-    private Message OrNeedsFilter(int joinerAt) =>
+    // With a noun after "or" that could be meant as a value, the text says how to write one.
+    private Message OrNeedsFilter(int joinerAt, string? noun = null) =>
         Error(
             MessageCodes.OrNeedsFilter,
-            "\"or\" here joins conditions on different parameters, with different modifiers, or with a range, which needs _filter. That is not supported yet: split the search, or give the values of one parameter.",
+            "\"or\" here joins conditions on different parameters, with different modifiers, or with a range, which needs _filter. That is not supported yet: split the search, or give the values of one parameter."
+                + (noun is null ? string.Empty : $" If \"{noun}\" is a value, put it in quotes."),
             joinerAt,
             joinerAt + 1);
 
@@ -822,8 +901,8 @@ internal sealed partial class EnglishParser
         return Flush(draft);
     }
 
-    // The draft with its list closed: the note for "not" on a token is kept for the end, and a comparison with no
-    // name after a list of several values cannot repeat it.
+    // The draft with its list closed: the warning for a name that is not about the noun before it is given, the note for
+    // "not" on a token is kept for the end, and a comparison with no name after a list of several values cannot repeat it.
     private Draft Flush(Draft draft)
     {
         if (draft.List is not { } list)
@@ -833,6 +912,11 @@ internal sealed partial class EnglishParser
 
         (draft, list) = Settle(draft, list);
         var result = draft with { List = null };
+        if (list.Nameless is { } nameless)
+        {
+            result = result.Add(NameOfOuter(draft, list, nameless));
+        }
+
         var parameter = FindParameter(draft, list.Code);
         if (list.Reader.Negated && parameter is { Type: ParameterType.Token })
         {

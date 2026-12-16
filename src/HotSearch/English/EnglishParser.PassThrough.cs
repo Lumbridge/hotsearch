@@ -28,10 +28,13 @@ internal sealed partial class EnglishParser
         var results = new List<(Draft Draft, int Next)>();
         foreach (var (_, next) in QueryWords.Match(_tokens, position))
         {
-            results.AddRange(NamedQuery(draft, position, next));
+            if (!InBrackets(draft, position, next))
+            {
+                results.AddRange(NamedQuery(draft, position, next));
+            }
         }
 
-        if (IsWord(position, "raw"))
+        if (IsWord(position, "raw") && !InBrackets(draft, position, position + 1))
         {
             results.AddRange(Raw(draft, position));
         }
@@ -59,7 +62,7 @@ internal sealed partial class EnglishParser
 
         SearchValue value = parameter.Type == ParameterType.Token ? new TokenValue(null, name.Text) : new TextValue(name.Text);
         var start = _tokens[clauseStart].Start;
-        var query = new ParsedCriterion(new ParameterCriterion([], "_query", null, [value]), start, _tokens[position].End - start, draft.Noun)
+        var query = new ParsedCriterion(new ParameterCriterion([], "_query", null, [value]), start, _tokens[position].End - start, SubjectOf(draft))
         {
             NameStart = start,
             NameLength = _tokens[position - 1].End - start,
@@ -280,7 +283,7 @@ internal sealed partial class EnglishParser
     private Draft PassThrough(Draft draft, string name, string value, int from, int at, string note)
     {
         var start = _tokens[from].Start;
-        var parsed = new ParsedCriterion(new RawCriterion(name, value), start, _tokens[at].End - start, draft.Noun);
+        var parsed = new ParsedCriterion(new RawCriterion(name, value), start, _tokens[at].End - start, SubjectOf(draft));
         return draft.Add(parsed).Add(Message(Severity.Note, MessageCodes.PassedThrough, note, at, at + 1)) with { OpenValue = -1 };
     }
 

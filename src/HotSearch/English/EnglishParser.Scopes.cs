@@ -134,11 +134,17 @@ internal sealed partial class EnglishParser
         return $"with {criterion.Code.Replace('-', ' ')} {string.Join(" or ", codes)}";
     }
 
-    // "procedures in the record of patient 23": the compartment.
+    // "procedures in the record of patient 23": the compartment. It is where the whole search runs, whatever nouns are
+    // open.
     private IEnumerable<(Draft Draft, int Next)> ScopeClause(Draft draft, int position, bool afterConnector)
     {
         foreach (var (_, nounStart) in RecordWords.Match(_tokens, position))
         {
+            if (InBrackets(draft, position, nounStart))
+            {
+                continue;
+            }
+
             if (nounStart == _tokens.Count)
             {
                 Fail(nounStart, Specific, Error(MessageCodes.Incomplete, "Say whose record, such as \"in the record of patient 23\".", position, nounStart));
@@ -199,6 +205,11 @@ internal sealed partial class EnglishParser
         }
 
         var next = idStart + 1;
+        if (RecordOfInnerNoun(draft, compartment, clauseStart, next))
+        {
+            return null;
+        }
+
         Draft result;
         switch (draft.Scope)
         {
@@ -251,6 +262,34 @@ internal sealed partial class EnglishParser
 
         // An id has no spaces, so a word after it is never part of it.
         return (result with { OpenValue = -1 }, next);
+    }
+
+    // "observations with a specimen in the record of patient 23": the specimen can be what is in the record, and FHIR
+    // cannot say that. A comma before the words makes them about the search.
+    private bool RecordOfInnerNoun(Draft draft, string compartment, int clauseStart, int next)
+    {
+        var subject = SubjectOf(draft);
+        for (var noun = draft.Noun; !ReferenceEquals(noun, subject); noun = noun.Parent!)
+        {
+            Step();
+
+            // The types of "everything" change with the compartment, so nothing inside it can stay open.
+            if (!subject.AllTypes && !noun.Types.Any(t => _vocabulary.Definitions.IsInCompartment(compartment, t)))
+            {
+                continue;
+            }
+
+            var last = clauseStart - (IsWord(clauseStart - 1, "and") ? 2 : 1);
+            Fail(next, Decisive, Error(
+                MessageCodes.ScopeConflict,
+                $"\"{Original(clauseStart, next)}\" can be about {NounWords(noun)}, and FHIR can say only where the whole search runs. Put a comma before it if it is about {PluralOf(subject)}.",
+                last,
+                next,
+                [$"{Original(last, last + 1)}, {Original(clauseStart, next)}"]));
+            return true;
+        }
+
+        return false;
     }
 
     // The compartments of the version, such as Patient.

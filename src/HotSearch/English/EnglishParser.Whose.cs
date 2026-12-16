@@ -89,17 +89,20 @@ internal sealed partial class EnglishParser
             return;
         }
 
-        var types = _vocabulary.Resources.Match(_tokens, at).ToList();
+        // "a practitioner", and "an active practitioner".
+        var types = _vocabulary.Resources.Match(_tokens, at).Select(m => (m.Type, m.Next, Adjectives: (IReadOnlyList<AdjectiveCriterion>)[])).ToList();
+        types.AddRange(DescribedNouns(at, quiet: types.Count > 0).SelectMany(d => d.Readings.Select(r => (d.Noun.Type, d.Noun.Next, r))));
         if (types.Count == 0)
         {
             UnknownNoun(draft, at);
         }
 
-        foreach (var (type, next) in types)
+        foreach (var (type, next, adjectives) in types)
         {
             if (targets.Contains(type, StringComparer.Ordinal))
             {
-                results.Add((Open(draft, new NounStart(NounForm.Whose, clauseStart, position), type, new LinkChoice(parameter, false, []), next), next));
+                var opened = Open(draft, new NounStart(NounForm.Whose, clauseStart, position), type, new LinkChoice(parameter, false, []), next);
+                results.Add((AddAdjectives(opened, adjectives), next));
                 continue;
             }
 
@@ -128,7 +131,8 @@ internal sealed partial class EnglishParser
             words.Add(_tokens[i] with { Text = stem });
             var names = NamesOf(draft.Noun, words, 0).Where(n => n.Next == words.Count).ToList();
             found.AddRange(names.Where(n => n.Parameter.Type == ParameterType.Reference).Select(n => (n.Parameter, i + 1)));
-            if (names.Count == 0 && Keeps(i + 1, Specific))
+            if (names.Count == 0 && Keeps(i + 1, Specific)
+                && !draft.Types.SelectMany(t => _vocabulary.Parameters.Match(t, words, 0)).Any(n => n.Next == words.Count && CannotRead(draft.Noun, n.Name.Code, position, i + 1)))
             {
                 var name = Stem(position, i + 1);
                 Fail(i + 1, Specific, Error(

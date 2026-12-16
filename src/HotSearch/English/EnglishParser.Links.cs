@@ -9,19 +9,22 @@ internal sealed partial class EnglishParser
 {
     private readonly Dictionary<(string Types, string Code), IReadOnlyList<string>> _reachable = [];
 
+    private readonly Dictionary<(string Types, string Type), IReadOnlyList<LinkChoice>> _sharedLinks = [];
+
     /// <summary>A link between two nouns.</summary>
     /// <param name="Link">The parameter and its direction.</param>
     /// <param name="Next">The token after the noun and any <c>via</c>.</param>
     /// <param name="Chosen">True when the link rules chose it, false when <c>via</c> named it.</param>
     private readonly record struct NamedLink(LinkChoice Link, int Next, bool Chosen);
 
-    // Opens a noun of a type for each link to the draft's noun. False when there is none, after recording why unless
-    // the words can also name a parameter.
-    private bool Typed(Draft draft, NounStart start, int at, string type, int next, bool quiet, List<(Draft Draft, int Next)> results)
+    // Opens a noun of a type, with any adjectives, for each link to the draft's noun. Nothing when there is none, after
+    // recording why.
+    private void Typed(
+        Draft draft, NounStart start, int at, string type, int next, IReadOnlyList<AdjectiveCriterion> adjectives, List<(Draft Draft, int Next)> results)
     {
-        if (LinksTo(draft, type, start.Form == NounForm.ReferredTo, at, next, next, quiet) is not { } links)
+        if (LinksTo(draft, type, start.Form == NounForm.ReferredTo, at, next, next) is not { } links)
         {
-            return false;
+            return;
         }
 
         foreach (var (link, end, chosen) in links)
@@ -32,10 +35,8 @@ internal sealed partial class EnglishParser
                 opened = opened.Add(OtherLinks(draft, type, link, at, next));
             }
 
-            results.Add((opened, end));
+            results.Add((AddAdjectives(opened, adjectives), end));
         }
-
-        return true;
     }
 
     /// <summary>
@@ -48,8 +49,7 @@ internal sealed partial class EnglishParser
     /// <param name="at">The first token of the type name.</param>
     /// <param name="to">The token after the type name.</param>
     /// <param name="next">The token where <c>via</c> can be: after the name, or after the id.</param>
-    /// <param name="quiet">True when the words can also be a parameter, so that no link is not yet an error.</param>
-    private List<NamedLink>? LinksTo(Draft draft, string type, bool onlyReverse, int at, int to, int next, bool quiet)
+    private List<NamedLink>? LinksTo(Draft draft, string type, bool onlyReverse, int at, int to, int next)
     {
         var noun = draft.Noun;
         var definitions = _vocabulary.Definitions;
@@ -58,7 +58,7 @@ internal sealed partial class EnglishParser
             // "whose subject's name is X with an observation": the link depends on what the subject is.
             if (!noun.Types.Any(t => LinkResolver.AllLinks(definitions, t, type).Count > 0))
             {
-                NoLink(draft, type, at, to, quiet);
+                NoLink(draft, type, at, to);
                 return null;
             }
 
@@ -71,15 +71,15 @@ internal sealed partial class EnglishParser
             return null;
         }
 
-        // The parameter must link every type of a subject of several types.
-        bool InAll(LinkChoice link) => noun.Types.Skip(1).All(t =>
-            LinkResolver.AllLinks(definitions, t, type).Any(l => l.Reverse == link.Reverse && l.Parameter.Code == link.Parameter.Code));
-        var all = noun.Types.Count == 0
-            ? []
-            : LinkResolver.AllLinks(definitions, noun.Types[0], type).Where(l => (l.Reverse || !onlyReverse) && InAll(l)).ToList();
+        // The links of several types are those that every type has, with the same parameter.
+        var all = noun.Types.Count == 0 ? [] : SharedLinks(noun, type).Where(l => l.Reverse || !onlyReverse).ToList();
         if (all.Count == 0)
         {
-            NoLink(draft, type, at, to, quiet);
+            if (noun.Types.Count < 2 || !NoSharedLink(draft, type, at, to, next))
+            {
+                NoLink(draft, type, at, to);
+            }
+
             return null;
         }
 
@@ -88,16 +88,149 @@ internal sealed partial class EnglishParser
             return Via(noun, type, all, next);
         }
 
-        var chosen = LinkResolver.Resolve(definitions, noun.Types[0], type).Where(l => (l.Reverse || !onlyReverse) && InAll(l)).ToList();
-        return [.. (chosen.Count > 0 ? chosen : all).Select(l => new NamedLink(l, next, true))];
+        if (noun.Types.Count > 1)
+        {
+            return ChosenOfAll(noun, type, all, at, to, next);
+        }
+
+        var chosen = LinkResolver.Resolve(definitions, noun.Types[0], type).Where(l => l.Reverse || !onlyReverse);
+        if (onlyReverse)
+        {
+            // The note names only links that "via" can name here (R52), and not those of the other direction.
+            chosen = chosen.Select(c => c with { LeftOut = [.. c.LeftOut.Where(p => all.Any(l => ReferenceEquals(l.Parameter, p)))] });
+        }
+
+        return [.. (chosen.Any() ? chosen : all).Select(l => new NamedLink(l, next, true))];
     }
+
+    // The links that every type of the noun has to the type, in the same direction and with a parameter of the same code.
+    // For several types the parameter is the one that they share, and the order of the types does not matter.
+    private IReadOnlyList<LinkChoice> SharedLinks(Noun noun, string type)
+    {
+        if (noun.Types.Count == 1)
+        {
+            return LinkResolver.AllLinks(_vocabulary.Definitions, noun.Types[0], type);
+        }
+
+        if (!_sharedLinks.TryGetValue((noun.Key, type), out var links))
+        {
+            var types = LinkedTypes(noun);
+            links =
+            [
+                .. LinkResolver.AllLinks(_vocabulary.Definitions, types[0], type)
+                    .Where(l => types.All(t => LinkResolver.AllLinks(_vocabulary.Definitions, t, type).Any(o => IsSameLink(o, l))))
+                    .Select(l => l.Reverse ? l : l with { Parameter = ParameterOf(noun, l.Parameter.Code) ?? l.Parameter }),
+            ];
+            _sharedLinks[(noun.Key, type)] = links;
+        }
+
+        return links;
+    }
+
+    private static bool IsSameLink(LinkChoice one, LinkChoice other) =>
+        one.Reverse == other.Reverse && one.Parameter.Code == other.Parameter.Code;
+
+    // The types of a noun that links are looked up for, in ordinal order. Parameters has no endpoint, so a server keeps
+    // none, and no parameter refers to one: it does not count in a search of all types.
+    private static List<string> LinkedTypes(Noun noun) =>
+        [.. noun.Types.Where(t => !noun.AllTypes || t != "Parameters").Order(StringComparer.Ordinal)];
+
+    /// <summary>
+    /// The links that the rules choose for several types: each shared link that is the choice of at least one type, when
+    /// every type has a choice among them. A link that reads the same element as the choice of a type counts as its
+    /// choice, such as target for patient of Provenance. Null, after recording why, when a type would be linked in a
+    /// way that the others are not.
+    /// </summary>
+    private List<NamedLink>? ChosenOfAll(Noun noun, string type, List<LinkChoice> all, int at, int to, int next)
+    {
+        var chosen = new HashSet<LinkChoice>(ReferenceEqualityComparer.Instance);
+        var leftOut = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var own in LinkedTypes(noun))
+        {
+            Step();
+            var choices = LinkResolver.Resolve(_vocabulary.Definitions, own, type);
+            leftOut.UnionWith(choices.SelectMany(c => c.LeftOut).Select(p => p.Code));
+            var same = all.Where(l => choices.Any(c => IsSameLink(c, l))).ToList();
+            if (same.Count == 0)
+            {
+                same = [.. all.Where(l => choices.Any(c => c.Reverse == l.Reverse && ElementRead(l, own) is { } element && ElementRead(c, own) == element))];
+            }
+
+            if (same.Count > 0)
+            {
+                chosen.UnionWith(same);
+                continue;
+            }
+
+            var words = Original(at, to);
+            var codes = all.Select(l => l.Parameter.Code).Distinct(StringComparer.Ordinal).ToList();
+            Fail(to, Specific, Error(
+                MessageCodes.NotSharedByTypes,
+                $"{SharedBy(noun)} linked to {type} by {string.Join(" and ", codes)}, but {own} is linked by {string.Join(" or ", choices.Select(c => c.Parameter.Code).Distinct(StringComparer.Ordinal))} when it is searched on its own. Name the parameter to use, such as \"{words} via {codes[0]}\".",
+                at,
+                to,
+                [.. codes.Select(c => $"{words} via {c}")]));
+            return null;
+        }
+
+        // The note names only links that every type has, which "via" can name.
+        var others = all.Where(l => !chosen.Contains(l) && leftOut.Contains(l.Parameter.Code)).Select(l => l.Parameter).ToList();
+        return [.. all.Where(chosen.Contains).Select(l => new NamedLink(l with { LeftOut = others }, next, true))];
+
+        string? ElementRead(LinkChoice link, string own) =>
+            _vocabulary.Definitions.Find(link.Reverse ? type : own, link.Parameter.Code)?.Expression is { Length: > 0 } expression
+                ? LinkResolver.ElementOf(expression)
+                : null;
+    }
+
+    // The error for several types that are not all linked to the type by one parameter. False when none of them is linked.
+    private bool NoSharedLink(Draft draft, string type, int at, int to, int next)
+    {
+        var noun = draft.Noun;
+        var types = LinkedTypes(noun);
+        var linked = types.Where(t => LinkResolver.AllLinks(_vocabulary.Definitions, t, type).Count > 0).ToList();
+        if (linked.Count == 0)
+        {
+            return false;
+        }
+
+        if (noun.AllTypes)
+        {
+            // "everything for patient 23": what is in the record of the patient.
+            var record = draft.Scope is AllTypesScope && IsWord(at - 1, "for") && next > to && SearchPaths.IsCompartment(type, _vocabulary.Definitions)
+                ? $"in the record of {Original(at, next)}"
+                : null;
+            Fail(to, Specific, Error(
+                MessageCodes.NotSharedByTypes,
+                $"No parameter links every type to {type}, so a search of all types cannot use it. "
+                    + (record is null ? "Name the types at the start." : $"To find what is in the record of the {type}, write \"{record}\"."),
+                record is null ? at : at - 1,
+                record is null ? to : next,
+                record is null ? null : [record]));
+            return true;
+        }
+
+        var lacking = types.Except(linked, StringComparer.Ordinal).ToList();
+        Fail(to, Specific, Error(
+            MessageCodes.NotSharedByTypes,
+            lacking.Count > 0
+                ? $"No parameter links {string.Join(" or ", lacking)} to {type}. In a search of several types, every type must have the link."
+                : $"No one parameter links every type to {type}: {string.Join(", ", types.Select(t => $"{t} has {string.Join(" and ", LinkResolver.AllLinks(_vocabulary.Definitions, t, type).Select(l => l.Parameter.Code).Distinct(StringComparer.Ordinal))}"))}. Search each type on its own.",
+            at,
+            to));
+        return true;
+    }
+
+    // The start of a sentence about the links of a noun: "Condition and Observation are".
+    private static string SharedBy(Noun noun) =>
+        noun.AllTypes ? "Every type is" : $"{string.Join(" and ", noun.Types.Order(StringComparer.Ordinal))} are";
 
     // "via performer": the links whose parameter has that name.
     private List<NamedLink>? Via(Noun noun, string type, List<LinkChoice> all, int viaAt)
     {
         var start = viaAt + 1;
         var links = string.Join(", ", all.Select(l => l.Parameter.Code).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal));
-        var pair = $"{TypeWords(noun)} and {type}";
+        var pair = $"{(noun.AllTypes ? "every type" : string.Join(", ", noun.Types.Order(StringComparer.Ordinal)))} and {type}";
         if (start == _tokens.Count)
         {
             Fail(start, Specific, Error(MessageCodes.Incomplete, $"Name the parameter after \"via\". The links between {pair} are {links}.", viaAt, start));
@@ -107,8 +240,8 @@ internal sealed partial class EnglishParser
         var found = new List<NamedLink>();
         foreach (var link in all)
         {
-            var names = _vocabulary.Parameters.Match(link.Reverse ? type : noun.Types[0], _tokens, start);
-            found.AddRange(names.Where(n => n.Name.Code == link.Parameter.Code).Select(n => new NamedLink(link, n.Next, false)));
+            var names = (link.Reverse ? [type] : noun.Types).SelectMany(t => _vocabulary.Parameters.Match(t, _tokens, start));
+            found.AddRange(names.Where(n => n.Name.Code == link.Parameter.Code).Select(n => n.Next).Distinct().Select(n => new NamedLink(link, n, false)));
         }
 
         if (found.Count > 0)
@@ -125,9 +258,9 @@ internal sealed partial class EnglishParser
         return null;
     }
 
-    private void NoLink(Draft draft, string type, int at, int to, bool quiet)
+    private void NoLink(Draft draft, string type, int at, int to)
     {
-        if (quiet || !Keeps(to, Specific))
+        if (!Keeps(to, Specific))
         {
             return;
         }
@@ -149,7 +282,8 @@ internal sealed partial class EnglishParser
         return Message(
             Severity.Note,
             MessageCodes.OtherLinks,
-            $"{TypeWords(draft.Noun)} and {type} are also linked by {string.Join(" and ", codes)}, which {(codes.Count == 1 ? "is" : "are")} not searched. To use one, name it, such as \"{words} via {codes[0]}\".",
+            (draft.Types.Count > 1 ? $"{SharedBy(draft.Noun)} also linked to {type} by " : $"{TypeWords(draft.Noun)} and {type} are also linked by ")
+                + $"{string.Join(" and ", codes)}, which {(codes.Count == 1 ? "is" : "are")} not searched. To use one, name it, such as \"{words} via {codes[0]}\".",
             from,
             to,
             [.. codes.Select(c => $"{words} via {c}")]);
@@ -297,7 +431,7 @@ internal sealed partial class EnglishParser
             }
 
             var afterId = Math.Min(idAt + 1, _tokens.Count);
-            if (LinksTo(draft, type, false, at, idAt, afterId, false) is not { } links)
+            if (LinksTo(draft, type, false, at, idAt, afterId) is not { } links)
             {
                 continue;
             }

@@ -9,11 +9,12 @@ internal sealed partial class EnglishParser
 {
     private static readonly string[] BirthAndDeath = ["birthdate", "death-date"];
 
-    // The words of a clause that describes the noun straight before it: "a practitioner named Jones".
-    private static readonly string[] DescribingWords = ["named", "born", "aged", "older", "younger", "whose", "for", "referred"];
+    // The words of a clause that describes the noun straight before it: "a practitioner named Jones". Not "for", which can
+    // go on about an outer noun, as in "encounters with a practitioner for patient 5" (R151).
+    private static readonly string[] DescribingWords = ["named", "born", "aged", "older", "younger", "whose", "referred"];
 
     // The open nouns where the clause families now run, innermost first, for messages.
-    private IReadOnlyList<Noun> _open = [];
+    private List<Noun> _open = [];
 
     // Set by a clause family when the clause is about its noun but cannot be said or chosen. Then it is not read for an
     // outer noun, which would be a near match.
@@ -29,7 +30,8 @@ internal sealed partial class EnglishParser
         }
 
         var with = WithWords.Match(_tokens, position).Any();
-        var straightAfter = !afterConnector && draft.Noun.Parent is not null && position == draft.Noun.To && IsUnused(draft);
+        var isFor = IsWord(position, "for");
+        var straightAfter = !afterConnector && !isFor && draft.Noun.Parent is not null && position == draft.Noun.To;
         for (var focused = draft; ;)
         {
             var before = results.Count;
@@ -54,7 +56,14 @@ internal sealed partial class EnglishParser
             }
 
             var describes = straightAfter && results.Count > before && (opened || DescribingWords.Any(w => IsWord(position, w)));
-            if (_blocked || describes || IsFloor(focused) || CloseNoun(focused, position) is not { } outer)
+            if (_blocked || describes || IsFloor(focused))
+            {
+                break;
+            }
+
+            // "encounters with a service provider for patient 5" has a reading about the encounters too, so the service
+            // provider is one that exists.
+            if (CloseNoun(focused, position, exists: isFor && results.Count > before) is not { } outer)
             {
                 break;
             }
@@ -195,9 +204,39 @@ internal sealed partial class EnglishParser
         }
     }
 
-    // True when nothing is said about the innermost noun yet.
-    private static bool IsUnused(Draft draft) =>
-        draft.Noun.Parent is not null && Chain<ParsedCriterion>.CountOf(draft.Criteria) == draft.Noun.CriteriaBefore;
+    // True when nothing is said about the innermost noun yet. While it is open, only a clause about the whole search, such
+    // as a raw parameter, adds a criterion about the subject.
+    private static bool IsUnused(Draft draft)
+    {
+        if (draft.Noun.Parent is null)
+        {
+            return false;
+        }
+
+        var node = draft.Criteria;
+        while (node is not null && node.Count > draft.Noun.CriteriaBefore && node.Head.Noun.Parent is null)
+        {
+            node = node.Tail;
+        }
+
+        return Chain<ParsedCriterion>.CountOf(node) == draft.Noun.CriteriaBefore;
+    }
+
+    // True, after recording why, for a clause about the whole search inside brackets, which are about a linked resource.
+    private bool InBrackets(Draft draft, int from, int to)
+    {
+        if (draft.Group is not { } group)
+        {
+            return false;
+        }
+
+        Fail(to, Decisive, Error(
+            MessageCodes.ScopeConflict,
+            $"\"{Original(from, to)}\" is about the whole search, so it cannot be in the brackets around {NounWords(group.Floor)}. Put it after the brackets.",
+            from,
+            to));
+        return true;
+    }
 
     // The draft with its innermost noun closed if nothing is said about it. Null when something must be.
     private Draft? CloseUnused(Draft draft, int position) => IsUnused(draft) && !IsFloor(draft) ? CloseNoun(draft, position) : draft;
@@ -221,15 +260,15 @@ internal sealed partial class EnglishParser
 
     /// <summary>
     /// The draft with its innermost noun closed. A noun with nothing said about it means that one exists (R57). Null,
-    /// after recording why, when something must be said about it.
+    /// after recording why, when something must be said about it, unless <paramref name="exists"/>.
     /// </summary>
-    private Draft? CloseNoun(Draft draft, int position)
+    private Draft? CloseNoun(Draft draft, int position, bool exists = false)
     {
         var noun = draft.Noun;
         var result = draft;
         if (IsUnused(draft))
         {
-            if (noun.NeedsClause)
+            if (noun.NeedsClause && !exists)
             {
                 Fail(position, Specific, Error(
                     MessageCodes.MissingValue,

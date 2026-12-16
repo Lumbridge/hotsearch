@@ -22,6 +22,10 @@ internal sealed partial class EnglishParser
     // "observations with category laboratory".
     private static readonly string[] LikelyParameters = ["category", "type", "class", "kind"];
 
+    // Words that are never between an adjective and its noun.
+    private static readonly string[] AfterAdjectives =
+        ["a", "an", "any", "with", "without", "whose", "for", "via", "named", "born", "aged", "referred", "is", "are"];
+
     private enum AdjectiveJoiner
     {
         None,
@@ -49,7 +53,7 @@ internal sealed partial class EnglishParser
         for (var nounStart = start + 1; nounStart < _tokens.Count && nounStart <= start + MaxAdjectiveWords; nounStart++)
         {
             var before = _tokens[nounStart - 1];
-            if (before.Quoted || before.Is("(") || before.Is(")"))
+            if (before.Quoted || before.Is("(") || before.Is(")") || EndsAdjectives(before))
             {
                 yield break;
             }
@@ -87,6 +91,30 @@ internal sealed partial class EnglishParser
         Walk(context, from, [], AdjectiveJoiner.None, -1, readings);
         return readings;
     }
+
+    /// <summary>
+    /// The nouns with adjectives before them that start at the position, for a noun after other words, such as
+    /// <c>final observation</c> in <c>with a final observation</c>. Each has at least one reading of its adjectives.
+    /// </summary>
+    /// <param name="start">The first token of the adjectives.</param>
+    /// <param name="quiet">True to record no error about words that cannot be read.</param>
+    private List<(SubjectNoun Noun, List<IReadOnlyList<AdjectiveCriterion>> Readings)> DescribedNouns(int start, bool quiet)
+    {
+        var found = new List<(SubjectNoun Noun, List<IReadOnlyList<AdjectiveCriterion>> Readings)>();
+        foreach (var noun in Nouns(start).Where(n => n.From < n.NounStart))
+        {
+            Step();
+            if (Adjectives(noun.Type, start, noun.NounStart, noun.Next, quiet) is { Count: > 0 } readings)
+            {
+                found.Add((noun, readings));
+            }
+        }
+
+        return found;
+    }
+
+    // True for a word that starts something else, so that what follows it is another noun.
+    private static bool EndsAdjectives(Token token) => AfterAdjectives.Any(token.Is);
 
     /// <summary>The draft with the criteria of adjectives, for its innermost noun.</summary>
     private Draft AddAdjectives(Draft draft, IReadOnlyList<AdjectiveCriterion> adjectives)
@@ -327,10 +355,19 @@ internal sealed partial class EnglishParser
 
     private void AdjectiveFail(AdjectiveContext context, string code, string text, int from, int to, IReadOnlyList<string>? suggestions = null)
     {
-        if (!context.Quiet)
+        if (context.Quiet)
         {
-            Fail(context.From, Specific, Error(code, text, from, to, suggestions));
+            return;
         }
+
+        // "a red observation" becomes "an observation with category red".
+        if (from > 0 && suggestions is { Count: > 0 } && (IsWord(from - 1, "a") || IsWord(from - 1, "an")))
+        {
+            from--;
+            suggestions = [.. suggestions.Select(s => $"{ResourceNames.Article(s)} {s}")];
+        }
+
+        Fail(context.From, Specific, Error(code, text, from, to, suggestions));
     }
 
     /// <summary>What adjectives are read for.</summary>

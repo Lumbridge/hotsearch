@@ -263,6 +263,238 @@ public class AndOrTests
     [InlineData("patients named Smith or Text", "missing-value")]
     public void Phrases_that_were_tried_and_fail(string text, string code) => FailedWith(text, code);
 
+    // R150: an unquoted word that starts a noun phrase is never the next value of a list.
+    [Theory]
+    [InlineData("patients named Smith or patients named Jones")]
+    [InlineData("patients named Smith or patients")]
+    [InlineData("patients named Smith or Jones or patients named Brown")]
+    [InlineData("patients named Smith, Jones or patients named Brown")]
+    [InlineData("patients named Smith, or patients named Brown")]
+    [InlineData("patients named either Smith or patients named Jones")]
+    [InlineData("patients named Smith or a patient named Jones")]
+    [InlineData("patients named Smith or female patients named Jones")]
+    [InlineData("patients named Smith or an active patient named Jones")]
+    [InlineData("patients with name exactly Smith or patients with name exactly Jones")]
+    [InlineData("patients with gender male or female patients named Jones")]
+    [InlineData("patients with gender not male or patients named Jones")]
+    [InlineData("patients with gender male or not patients named Jones")]
+    [InlineData("patients with gender neither male nor patients named Jones")]
+    [InlineData("patients with GP 5 or patients named Jones")]
+    [InlineData("observations with code X or observations with code Y")]
+    [InlineData("observations with code text diabetes or observations with code X")]
+    [InlineData("observations with code LOINC 1234-5 or diagnostic reports with code X")]
+    [InlineData("observations with value over 5 or observations with code X")]
+    [InlineData("observations with subject Patient/5 or patients named Jones")]
+    [InlineData("observations after 2020 or observations with code X")]
+    [InlineData("observations with code under X or observations with code Y")]
+    [InlineData("patients tagged x or patients named Jones")]
+    public void A_noun_after_or_is_not_a_value(string text)
+    {
+        var message = FailedWith(text, "or-needs-filter");
+        Assert.EndsWith("or", At(text, message), StringComparison.Ordinal);
+    }
+
+    // R180: so is one resource with no article, before every word that starts a clause. In quotes it is a value.
+    [Theory]
+    [InlineData("for practitioner 5")]
+    [InlineData("without a GP")]
+    [InlineData("having gender male")]
+    [InlineData("who have gender male")]
+    [InlineData("that have gender male")]
+    [InlineData("whose gender is male")]
+    [InlineData("named Jones")]
+    [InlineData("born after 1980")]
+    [InlineData("aged 60")]
+    [InlineData("older than 60")]
+    [InlineData("younger than 60")]
+    [InlineData("referred to by an observation")]
+    [InlineData("updated since 2024")]
+    [InlineData("tagged vip")]
+    [InlineData("conforming to http://example.org/p")]
+    [InlineData("mentioning asthma")]
+    [InlineData("in list 4")]
+    [InlineData("in the record of practitioner 5")]
+    [InlineData("from source http://example.org/s")]
+    [InlineData("using query q")]
+    [InlineData("raw \"a=b\"")]
+    [InlineData("after 2020")]
+    [InlineData("before 2020")]
+    [InlineData("since 2020")]
+    [InlineData("from 2020")]
+    [InlineData("up to 2020")]
+    [InlineData("until 2020")]
+    [InlineData("on 2020-01-01")]
+    [InlineData("in 2020")]
+    [InlineData("about 2020")]
+    [InlineData("around 2020")]
+    [InlineData("approximately 2020")]
+    [InlineData("between 2019 and 2020")]
+    [InlineData("starting after 2020")]
+    [InlineData("ending before 2020")]
+    [InlineData("today")]
+    [InlineData("with id 5")]
+    public void A_type_word_before_a_clause_is_not_a_value(string clause)
+    {
+        var text = $"patients named Smith or patient {clause}";
+        var message = FailedWith(text, "or-needs-filter");
+        Assert.Equal("patient", At(text, message));
+        Assert.Equal(["\"patient\""], message.Suggestions);
+        var quoted = Translate(Replace(text, message));
+        Assert.NotEmpty(quoted.Readings);
+        Assert.All(quoted.Readings, r => Assert.Contains("name=Smith,patient", r.Query.Readable, StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("practitioners named Jones or practitioner for patient 5", "practitioner", "Practitioner?name=Jones,practitioner&_has:Patient:general-practitioner:_id=5")]
+    [InlineData("patients named Smith or practitioner born after 1980", "practitioner", "Patient?name=Smith,practitioner&birthdate=gt1980")]
+    [InlineData("patients with family name Smith or patient for organization 7", "patient", "Patient?family=Smith,patient&organization=7")]
+    [InlineData("patients named Smith, Jones or patient tagged vip", "patient", "Patient?name=Smith,Jones,patient&_tag=vip")]
+    [InlineData("locations named Ward or location near 52.48,-1.89", "location", "Location?name=Ward,location&near=52.48|-1.89")]
+    [InlineData("observations with category imaging or procedure for patient 5", "procedure", "Observation?category=imaging,procedure&patient=5")]
+    [InlineData("observations with code LOINC 1234-5 or procedure today", "procedure", "Observation?code=http://loinc.org|1234-5,http://loinc.org|procedure&date=2026-12-15")]
+    [InlineData("observations with code text asthma or diagnostic report for patient 5", "diagnostic report", "Observation?code:text=asthma,diagnostic report&patient=5")]
+    [InlineData("observations with code neither X nor procedure for patient 5", "procedure", "Observation?code:not=X&code:not=procedure&patient=5")]
+    [InlineData("patients tagged x or patient for practitioner 5", "patient", "Patient?_tag=x,patient&general-practitioner=Practitioner/5")]
+    [InlineData("patients conforming to http://example.org/p or patient for practitioner 5", "patient", "Patient?_profile=http://example.org/p,patient&general-practitioner=Practitioner/5")]
+    [InlineData("patients with an observation with code X or observation with code Y", "observation", "Patient?_has:Observation:patient:code=X,observation&_has:Observation:patient:code=Y")]
+    public void A_type_word_before_a_clause_can_be_quoted_as_a_value(string text, string word, string query)
+    {
+        var message = FailedWith(text, "or-needs-filter");
+        Assert.Equal(word, At(text, message));
+        Assert.Equal(query, Query(Replace(text, message)));
+    }
+
+    [Fact]
+    public void A_type_word_before_a_clause_is_not_a_value_about_a_linked_resource() =>
+        FailedWith("observations for patients named Smith or patient for practitioner 5", "or-needs-filter");
+
+    // Where no one would give the word as a value, or quotes are not enough, there is no suggestion.
+    [Theory]
+    [InlineData("patients with GP 5 or encounter for organization 6")]
+    [InlineData("observations for patient 5 or patient for practitioner 6")]
+    [InlineData("observations with value 5 or observation for patient 5")]
+    [InlineData("observations with value over 5 or observation for patient 5")]
+    [InlineData("observations after 2020 or observation for patient 5")]
+    [InlineData("patients with gender male or patient for practitioner 5")]
+    [InlineData("patients named Smith or (patient for practitioner 5)")]
+    [InlineData("observations with code X or not procedure for patient 5")]
+    public void A_type_word_that_quotes_do_not_help_has_no_suggestion(string text) =>
+        Assert.Empty(FailedWith(text, "or-needs-filter").Suggestions);
+
+    [Theory]
+    [InlineData("observations with code X and not observation for patient 5", "observation", "Observation?code=X&code:not=observation&patient=5")]
+    [InlineData("observations with code not X and not procedure updated since 2024", "procedure", "Observation?code:not=X&code:not=procedure&_lastUpdated=ge2024")]
+    public void A_type_word_before_a_clause_after_and_not_is_not_a_value(string text, string word, string query)
+    {
+        var message = FailedWith(text, "unknown-word");
+        Assert.Equal(word, At(text, message));
+        Assert.Equal(query, Query(Replace(text, message)));
+    }
+
+    // "not" cannot be used on these parameters, or the word is not one of their codes.
+    [Theory]
+    [InlineData("patients named Smith and not patient for practitioner 5")]
+    [InlineData("patients with gender male and not patient for practitioner 5")]
+    [InlineData("patients with GP 5 and not patient for organization 6")]
+    [InlineData("patients with gender male and not patients")]
+    public void A_type_word_after_and_not_that_quotes_do_not_help_has_no_suggestion(string text) =>
+        Assert.Empty(FailedWith(text, "unknown-word").Suggestions);
+
+    // Before "with" the clause can be about the subject, so the word stays a value, and a warning says so.
+    [Theory]
+    [InlineData("patients named Smith or practitioner with id 5", "practitioner", "Patient?name=Smith,practitioner&_id=5")]
+    [InlineData("patients named Smith, Jones or practitioner with id 5", "practitioner", "Patient?name=Smith,Jones,practitioner&_id=5")]
+    [InlineData("questionnaires with title Consent or Contract with status active", "Contract", "Questionnaire?title=Consent,Contract&status=active")]
+    [InlineData("observations with category imaging or procedure with status final", "procedure", "Observation?category=imaging,procedure&status=final")]
+    [InlineData("observations with code text asthma or condition with status final", "condition", "Observation?code:text=asthma,condition&status=final")]
+    [InlineData("observations with code X and not procedure with status final", "procedure", "Observation?code=X&code:not=procedure&status=final")]
+    [InlineData("observations with code neither X nor procedure with status final", "procedure", "Observation?code:not=X&code:not=procedure&status=final")]
+    [InlineData("patients with GP 5 or encounter with id 6", "encounter", "Patient?general-practitioner=5,encounter&_id=6")]
+    public void A_type_word_before_with_is_a_value_with_a_warning(string text, string word, string query)
+    {
+        var result = Success(text);
+        Assert.Equal(query, result.Query!.Readable);
+        var message = Assert.Single(result.Messages, m => m.Code == "type-used-as-value");
+        Assert.Equal(Severity.Warning, message.Severity);
+        Assert.Equal(word, At(text, message));
+        Assert.Equal([$"\"{word}\""], message.Suggestions);
+        var quoted = Success(Replace(text, message));
+        Assert.Equal(query, quoted.Query!.Readable);
+        Assert.DoesNotContain(quoted.Messages, m => m.Code == "type-used-as-value");
+    }
+
+    [Theory]
+    [InlineData("patients named Smith or Person", "Patient?name=Smith,Person")]
+    [InlineData("patients named Smith or \"practitioner\" with id 5", "Patient?name=Smith,practitioner&_id=5")]
+    [InlineData("patients named Smith or \"patient\" for practitioner 5", "Patient?name=Smith,patient&general-practitioner=Practitioner/5")]
+
+    // A fixed code of the parameter.
+    [InlineData("groups with type person or practitioner with code X", "Group?type=person,practitioner&code=X")]
+    [InlineData("groups with type person or practitioner for patient 5", "Group?type=person,practitioner&member=Patient/5")]
+    [InlineData("groups with type person or practitioner updated since 2024", "Group?type=person,practitioner&_lastUpdated=ge2024")]
+    [InlineData("groups with type person and not practitioner for patient 5", "Group?type=person&type:not=practitioner&member=Patient/5")]
+
+    // Straight after a modifier or a code system.
+    [InlineData("patients with name exactly Smith or exactly practitioner with id 5", "Patient?name:exact=Smith,practitioner&_id=5")]
+    [InlineData("observations with code SNOMED 5 or SNOMED procedure for patient 5", "Observation?code=http://snomed.info/sct|5,http://snomed.info/sct|procedure&patient=5")]
+    [InlineData("observations with code SNOMED 5 or SNOMED procedure with status final", "Observation?code=http://snomed.info/sct|5,http://snomed.info/sct|procedure&status=final")]
+
+    // "nor" goes on with the list, and "without a system" is about the code.
+    [InlineData("observations with code neither X nor procedure nor Y", "Observation?code:not=X&code:not=procedure&code:not=Y")]
+    [InlineData("observations with code LOINC 1234-5 or procedure without a system", "Observation?code=http://loinc.org|1234-5,|procedure")]
+    [InlineData("observations with code LOINC 1234-5 or procedure with no system", "Observation?code=http://loinc.org|1234-5,|procedure")]
+    public void A_type_word_that_is_plainly_a_value_has_no_warning(string text, string query)
+    {
+        var result = Success(text);
+        Assert.Equal(query, result.Query!.Readable);
+        Assert.DoesNotContain(result.Messages, m => m.Code == "type-used-as-value");
+    }
+
+    [Theory]
+    [InlineData("patients named Smith, practitioner with id 5 or Jones")]
+    [InlineData("patients named Smith, patient for practitioner 5")]
+    [InlineData("patients named Smith, patient for practitioner 5 or Jones")]
+    [InlineData("patients named Smith and patient for practitioner 5")]
+    [InlineData("observations with code X, observation for patient 5")]
+    [InlineData("observations with code X and observation for patient 5")]
+    [InlineData("observations with value 5, observation for patient 5")]
+    [InlineData("observations with subject Patient/5, patient for practitioner 6")]
+    [InlineData("patients named Smith, patients named Jones")]
+    [InlineData("patients named Smith, patients or Jones")]
+    [InlineData("patients named Smith and patients named Jones")]
+    [InlineData("patients named Smith, and patients named Jones")]
+    [InlineData("patients named Smith and female patients named Jones")]
+    [InlineData("patients with gender male, female patients")]
+    [InlineData("observations with code X and not observations with code Y")]
+    [InlineData("observations with code not X and not observations with code Y")]
+    [InlineData("observations with code X and not a final observation")]
+    public void A_noun_after_a_comma_or_and_is_not_a_value(string text) => Assert.Equal(Outcome.Failed, Translate(text).Outcome);
+
+    [Fact]
+    public void A_noun_after_and_not_can_be_quoted_as_a_value()
+    {
+        const string text = "observations with code X and not observations";
+        var message = FailedWith(text, "unknown-word");
+        Assert.Equal("observations", At(text, message));
+        Assert.Equal("Observation?code=X&code:not=observations", Query(Replace(text, message)));
+    }
+
+    [Theory]
+    [InlineData("patients named Smith or \"patients\"", "Patient?name=Smith,patients")]
+    [InlineData("patients named Smith, \"Groups\" or Jones", "Patient?name=Smith,Groups,Jones")]
+    [InlineData("observations with code text diabetes or \"observations\"", "Observation?code:text=diabetes,observations")]
+    [InlineData("patients named Smith or \"female patients\"", "Patient?name=Smith,female patients")]
+
+    // Not the start of a noun phrase: one resource, with no article.
+    [InlineData("patients named Smith or Person", "Patient?name=Smith,Person")]
+    [InlineData("questionnaires with title Consent or Contract with status active", "Questionnaire?title=Consent,Contract&status=active")]
+    [InlineData("patients with gender male or female", "Patient?gender=male,female")]
+
+    // A fixed code of the parameter.
+    [InlineData("capability statements with resource Patient or Media", "CapabilityStatement?resource=Patient,Media")]
+    [InlineData("groups with type person or practitioner with code X", "Group?type=person,practitioner&code=X")]
+    public void A_type_name_that_is_a_value(string text, string query) => Assert.Equal(query, Query(text));
+
     // R99: a system written in a value is that value's own.
     [Theory]
     [InlineData(

@@ -118,6 +118,12 @@ public static class MessageCodes
     /// </summary>
     public const string NoLink = "no-link";
 
+    /// <summary>
+    /// Warning: a <c>_has</c> after a chain, such as <c>patient._has:Encounter:patient:status</c>, in STU3 or R4. Only R5
+    /// describes that form, so a server may refuse it. One for each request.
+    /// </summary>
+    public const string HasAfterChain = "has-after-chain";
+
     /// <summary>Warning: <c>:missing=true</c> and a value for the same parameter, which together match nothing.</summary>
     public const string MissingWithValue = "missing-with-value";
 
@@ -130,7 +136,7 @@ public static class MessageCodes
     /// <summary>Error: more than one <c>_query</c>.</summary>
     public const string OneQueryOnly = "one-query-only";
 
-    /// <summary>Error: a parameter that not every type of the search has.</summary>
+    /// <summary>Error: a parameter, or a link, that not every type of the search has.</summary>
     public const string NotSharedByTypes = "not-shared-by-types";
 
     /// <summary>Error: a result option that is given more than once.</summary>
@@ -308,7 +314,10 @@ public static class MessageCodes
     /// </summary>
     public const string AdjectiveOnSeveralTypes = "adjective-on-several-types";
 
-    /// <summary>Error: a search in two compartments, or in a compartment twice.</summary>
+    /// <summary>
+    /// Error: a search in two compartments, or in a compartment twice; or a clause about the whole search, such as <c>in
+    /// the record of patient 23</c>, where the text can be, or must be, about a linked resource.
+    /// </summary>
     public const string ScopeConflict = "scope-conflict";
 
     /// <summary>
@@ -322,6 +331,18 @@ public static class MessageCodes
     /// whose status has no final. The query is given; the text names the types that cannot match.
     /// </summary>
     public const string CannotMatchOnType = "cannot-match-on-type";
+
+    /// <summary>
+    /// Warning: the name of a resource type as a value of a list, before <c>with</c>, as in <c>patients named Smith or
+    /// practitioner with id 5</c>. The suggestion puts it in quotes, which is the same value with no warning.
+    /// </summary>
+    public const string TypeUsedAsValue = "type-used-as-value";
+
+    /// <summary>
+    /// Warning: <c>named</c> after a resource that cannot be searched by name, as in <c>patients with an observation named
+    /// Smith</c>, is read as the name of one before it. The suggestion says that plainly, with a comma.
+    /// </summary>
+    public const string NameOfOuter = "name-of-outer";
 
     /// <summary>
     /// Note: other parameters also link the two types and are not used, such as performer for <c>observations for

@@ -157,10 +157,47 @@ internal sealed partial class EnglishParser
             yield break;
         }
 
+        var nameless = Nameless(draft, position);
         foreach (var value in ModifiedValues(draft, parameter, position, position + 1, null, IsForm.None))
         {
-            yield return (Criterion(draft, parameter.Code, value, position, -1, -1), value.Next);
+            var result = Criterion(draft, parameter.Code, value, position, -1, -1);
+            yield return (result with { List = result.List! with { Nameless = nameless } }, value.Next);
         }
+    }
+
+    // The words for the resource that "named" follows when it has no name, so that the name is that of the draft's noun
+    // (R173): the innermost open noun, or the one that an id straight before gives. Else null.
+    private string? Nameless(Draft draft, int position)
+    {
+        if (draft.Criteria?.Head is { LinkType: { } type } id && id.Start + id.Length == _tokens[position - 1].End
+            && _vocabulary.Definitions.Find(type, "name") is null)
+        {
+            return ResourceNames.WithArticle(type);
+        }
+
+        var inner = _open[0];
+        return ReferenceEquals(inner, draft.Noun) || ParameterOf(inner, "name") is not null ? null
+            : inner.Types.Count == 1 ? ResourceNames.WithArticle(inner.Types[0])
+            : NounWords(inner);
+    }
+
+    // The warning that a name is not that of the resource it follows. After a comma, the clause is about the subject or
+    // the noun of the bracket, so that form is suggested only when the name is already about it.
+    private Message NameOfOuter(Draft draft, ListState list, string nameless)
+    {
+        var owner = draft.Noun is { AnyType: false, Types: { Count: > 1 } types }
+            ? "the " + string.Join(" or ", types.Select(t => string.Join(' ', ResourceNames.Words(t))))
+            : NounWords(draft.Noun);
+
+        // The comma goes before "and".
+        var from = list.ClauseStart - (IsWord(list.ClauseStart - 1, "and") ? 1 : 0);
+        return Message(
+            Severity.Warning,
+            MessageCodes.NameOfOuter,
+            $"\"named\" is read as the name of {owner}, because {nameless} cannot be searched by name.",
+            from,
+            list.End,
+            ReferenceEquals(draft.Noun, Floor(draft)) ? [", " + Original(from, list.End)] : []);
     }
 
     // "with any LOINC code": any code of the system.
@@ -218,6 +255,7 @@ internal sealed partial class EnglishParser
         {
             ValueStart = _tokens[value.From].Start,
             ValueLength = _tokens[value.To - 1].End - _tokens[value.From].Start,
+            LinkType = reader?.LinkType,
         };
         if (nameFrom >= 0)
         {
@@ -339,7 +377,7 @@ internal sealed partial class EnglishParser
     }
 
     // The open nouns, when the draft's noun is one of them; else only that noun.
-    private IReadOnlyList<Noun> OpenWith(Draft draft) => _open.Contains(draft.Noun) ? _open : [draft.Noun];
+    private List<Noun> OpenWith(Draft draft) => _open.Contains(draft.Noun) ? _open : [draft.Noun];
 
     // The types of a noun for a message, as in "gender is not a parameter of Observation".
     private static string TypeWords(Noun noun) =>

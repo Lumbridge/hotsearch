@@ -45,11 +45,13 @@ public class AttachmentTests
     private static string Replace(string text, Message message, int suggestion = 0) =>
         string.Concat(text.AsSpan(0, message.Start), message.Suggestions[suggestion], text.AsSpan(message.Start + message.Length));
 
-    private static Draft Parse(string text)
+    private static Draft Parse(string text) => Assert.Single(ParseAll(text));
+
+    private static List<Draft> ParseAll(string text)
     {
         var vocabulary = new Vocabulary(FhirDefinitions.For(FhirVersion.R4), new TranslatorOptions());
         var (tokens, _) = Tokenizer.Tokenize(text);
-        return Assert.Single(new EnglishParser(vocabulary, text, tokens, FixedClock.Default.GetUtcNow()).Parse());
+        return [.. new EnglishParser(vocabulary, text, tokens, FixedClock.Default.GetUtcNow()).Parse()];
     }
 
     // The brief.
@@ -97,6 +99,34 @@ public class AttachmentTests
     [InlineData("observations for patients with an encounter", "Observation?patient._has:Encounter:patient:_id:missing=false")]
     [InlineData("patients with an observation born after 1980", "Patient?_has:Observation:patient:_id:missing=false&birthdate=gt1980")]
     public void Some_words_describe_the_noun_before_them(string text, string query) => Assert.Equal(query, Query(text));
+
+    // R151: "for" can also go on about an outer noun that is linked to the type.
+    [Theory]
+    [InlineData(
+        "encounters with a practitioner for patient 5",
+        "Encounter?practitioner._has:Patient:general-practitioner:_id=5", "Encounter?practitioner:missing=false&patient=5")]
+    [InlineData(
+        "observations with a device for patient 5",
+        "Observation?device:Device._id:missing=false&patient=5", "Observation?device:Device.patient=5")]
+    [InlineData(
+        "encounters with a service provider for patient 5",
+        "Encounter?service-provider._has:Patient:organization:_id=5", "Encounter?service-provider:missing=false&patient=5")]
+    [InlineData(
+        "encounters with a practitioner for patients named Smith",
+        "Encounter?practitioner._has:Patient:general-practitioner:name=Smith", "Encounter?practitioner:missing=false&patient.name=Smith")]
+    [InlineData(
+        "observations for patients for organization 7",
+        "Observation?patient.organization=7", "Observation?patient:missing=false&performer=Organization/7")]
+    public void For_after_a_noun_can_be_about_an_outer_noun(string text, params string[] readings) =>
+        Assert.Equal(readings, Readings(text));
+
+    // No outer noun is linked to the type, or the noun is closed or in brackets.
+    [Theory]
+    [InlineData("practitioners with a practitioner role for healthcare service 5", "Practitioner?_has:PractitionerRole:practitioner:service=5")]
+    [InlineData("encounters with (a practitioner for patient 5)", "Encounter?practitioner._has:Patient:general-practitioner:_id=5")]
+    [InlineData("encounters with a practitioner, for patient 5", "Encounter?practitioner:missing=false&patient=5")]
+    [InlineData("encounters for patient 5 with a practitioner", "Encounter?patient=5&practitioner:missing=false")]
+    public void For_after_a_noun_is_clear_where_one_noun_can_have_it(string text, string query) => Assert.Equal(query, Query(text));
 
     [Theory]
     [InlineData("patients with an observation with code X, status final", "X, status", "X and status")]
@@ -212,6 +242,16 @@ public class AttachmentTests
     [InlineData("patients with an observation or a condition")]
     [InlineData("observations for patients or practitioners")]
     [InlineData("observations whose subject is a patient or a group")]
+    [InlineData("observations for patients named Smith or patients named Jones")]
+    [InlineData("encounters for patients named Smith or practitioners named Jones")]
+    [InlineData("diagnostic reports for patients named Smith or encounters")]
+    [InlineData("patients with an observation with code X or observations with code Y")]
+    [InlineData("observations for patient 5 or patients named Jones")]
+    [InlineData("observations for patients with gender male or female patients")]
+    [InlineData("observations for patients named Smith or female patients named Jones")]
+    [InlineData("observations for patients named Smith or a female patient named Jones")]
+    [InlineData("observations for patients named Smith or for patients named Jones")]
+    [InlineData("observations for patients named Smith or (patients named Jones)")]
     public void Or_between_nouns_or_their_clauses_is_an_error(string text) => FailedWith(text, "or-needs-filter");
 
     [Fact]
@@ -290,6 +330,111 @@ public class AttachmentTests
         Assert.DoesNotContain(
             Success("patients with (an observation without a code) and (an observation with code X)").Messages,
             m => m.Code == "missing-with-value");
+
+    // R173: "named" after a noun with no name goes to an outer noun, and never silently. The comma form is the same
+    // search without the warning.
+    [Theory]
+    [InlineData("patients with an observation named Smith", "named Smith", "patient", "an observation")]
+    [InlineData("patients with an observation with code X named Smith", "named Smith", "patient", "an observation")]
+    [InlineData("patients with an observation with a specimen named Smith", "named Smith", "patient", "a specimen")]
+    [InlineData("patients with a final observation named Smith", "named Smith", "patient", "an observation")]
+    [InlineData("patients with observations named Smith", "named Smith", "patient", "an observation")]
+    [InlineData("patients referred to by an encounter named Smith", "named Smith", "patient", "an encounter")]
+    [InlineData("claims for (patients with a care team named Jones)", "named Jones", "patient", "a care team")]
+    [InlineData("patients with an observation named exactly Smith", "named exactly Smith", "patient", "an observation")]
+    [InlineData("patients with an observation named Smith or Jones", "named Smith or Jones", "patient", "an observation")]
+    [InlineData("patients with an observation named Smith or named Jones", "named Smith or named Jones", "patient", "an observation")]
+    [InlineData("patients with an observation named Smith with gender male", "named Smith", "patient", "an observation")]
+    [InlineData("patients with an observation with code X and named Smith", "and named Smith", "patient", "an observation")]
+    [InlineData("patients with an observation with code \"and\" named Smith", "named Smith", "patient", "an observation")]
+    [InlineData("patients and practitioners with an observation via performer named Smith", "named Smith", "patient or practitioner", "an observation")]
+    [InlineData("patients for observation 5 named Smith", "named Smith", "patient", "an observation")]
+    [InlineData("patients for observation 5 or 6 named Smith", "named Smith", "patient", "an observation")]
+    [InlineData("patients for observation 5 via patient named Smith", "named Smith", "patient", "an observation")]
+    public void A_name_after_a_noun_with_no_name_warns(string text, string at, string owner, string nameless)
+    {
+        var result = Success(text);
+        var message = Assert.Single(result.Messages, m => m.Code == "name-of-outer");
+        Assert.Equal(Severity.Warning, message.Severity);
+        Assert.Equal(at, At(text, message));
+        Assert.Equal($"\"named\" is read as the name of the {owner}, because {nameless} cannot be searched by name.", message.Text);
+        Assert.Equal([", " + at], message.Suggestions);
+        var comma = Success(Replace(text, message));
+        Assert.Equal(result.Query!.Readable, comma.Query!.Readable);
+        Assert.DoesNotContain(comma.Messages, m => m.Code == "name-of-outer");
+    }
+
+    // A comma would end the part about the patients too, and a claim has no name.
+    [Theory]
+    [InlineData("claims for patients named Smith with a care team named Jones", "a care team", "Claim?patient.name=Smith&patient._has:CareTeam:patient:_id:missing=false&patient.name=Jones")]
+    [InlineData("claims for patients with a care team named Jones", "a care team", "Claim?patient._has:CareTeam:patient:_id:missing=false&patient.name=Jones")]
+    [InlineData("claims for patients for observation 5 named Jones", "an observation", "Claim?patient._has:Observation:patient:_id=5&patient.name=Jones")]
+    public void A_name_that_a_comma_would_move_warns_with_no_suggestion(string text, string nameless, string query)
+    {
+        var result = Success(text);
+        Assert.Equal(query, result.Query!.Readable);
+        var message = Assert.Single(result.Messages, m => m.Code == "name-of-outer");
+        Assert.Equal("named Jones", At(text, message));
+        Assert.Equal($"\"named\" is read as the name of the patient, because {nameless} cannot be searched by name.", message.Text);
+        Assert.Empty(message.Suggestions);
+    }
+
+    [Theory]
+    [InlineData("patients with an observation, named Smith")]
+    [InlineData("patients with an observation with code X, named Smith")]
+    [InlineData("patients with an observation with code X, and named Smith")]
+    [InlineData("patients with (an observation with code X) named Smith")]
+    [InlineData("patients with (an observation) named Smith")]
+    [InlineData("patients with an observation and named Smith")]
+    [InlineData("patients for observation 5, named Smith")]
+    [InlineData("patients for observation 5 and named Smith")]
+    [InlineData("patients named Smith with an observation")]
+    [InlineData("patients with an organization named Acme")]
+    [InlineData("observations for patients named Smith")]
+
+    // Something about the patients came between.
+    [InlineData("patients with an observation with gender male named Smith")]
+
+    // The first name already closed the observation, so only that one warns.
+    [InlineData("patients with an observation named Smith and named Jones", 1)]
+
+    // Other ways to say a name, and words that can only be about a person.
+    [InlineData("patients with an observation with name Smith")]
+    [InlineData("patients with an observation whose name is Smith")]
+    [InlineData("patients with an observation born after 1980")]
+    [InlineData("patients with an observation aged over 60")]
+    [InlineData("patients with an observation older than 60")]
+    [InlineData("patients with an observation younger than 60")]
+    public void A_name_that_is_plainly_about_its_noun_does_not_warn(string text, int warnings = 0) =>
+        Assert.Equal(warnings, Success(text).Messages.Count(m => m.Code == "name-of-outer"));
+
+    // Both readings are about the practitioners' name, so the warning is true for both.
+    [Fact]
+    public void Readings_that_share_the_name_share_its_warning()
+    {
+        const string text = "practitioners with a task named Jones";
+        var result = Translate(text);
+        Assert.Equal(Outcome.Ambiguous, result.Outcome);
+        var message = Assert.Single(result.Messages, m => m.Code == "name-of-outer");
+        Assert.Equal("\"named\" is read as the name of the practitioner, because a task cannot be searched by name.", message.Text);
+        Assert.Equal(Readings(text), Readings(Replace(text, message)));
+    }
+
+    // Each reading has the warning that is true for it. A translation gives only those that its readings share.
+    [Fact]
+    public void Each_reading_of_a_name_has_its_own_warning()
+    {
+        const string text = "organizations with a patient with an observation named Smith";
+        var warnings = ParseAll(text).Select(d => Assert.Single(d.MessagesInOrder(), m => m.Code == "name-of-outer")).ToList();
+        Assert.Equal(
+            [
+                ("\"named\" is read as the name of the patient, because an observation cannot be searched by name.", 0),
+                ("\"named\" is read as the name of the organization, because an observation cannot be searched by name.", 1),
+            ],
+            warnings.Select(w => (w.Text, w.Suggestions.Count)));
+        Assert.Equal("Organization?_has:Patient:organization:_has:Observation:patient:_id:missing=false&name=Smith", Query(Replace(text, warnings[1])));
+        Assert.Equal(2, Readings(text).Count);
+    }
 
     // R5: each criterion keeps its noun, and each noun its parent.
     [Fact]

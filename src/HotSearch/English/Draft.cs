@@ -20,6 +20,9 @@ internal sealed record ParsedCriterion(Criterion Criterion, int Start, int Lengt
 
     /// <summary>The length of the value text.</summary>
     public int ValueLength { get; init; }
+
+    /// <summary>The type whose ids the values are, as in <c>for observation 5</c>, or null.</summary>
+    public string? LinkType { get; init; }
 }
 
 /// <summary>How a comparison clause compared, so that a comparison with no name after it can repeat it.</summary>
@@ -281,6 +284,12 @@ internal sealed record ListState(ItemReader Reader, string Code, int ClauseStart
 
     /// <summary>What the list needs before it ends.</summary>
     public ListNeeds Needs { get; init; }
+
+    /// <summary>
+    /// For <c>named</c> after a resource that has no name, the words for that resource, such as <c>an observation</c>: the
+    /// clause is about an outer noun, which a warning says when the list ends (R173). Else null.
+    /// </summary>
+    public string? Nameless { get; init; }
 
     /// <summary>False for a clause that takes no values, such as <c>without a gender</c>: only a clause can follow <c>or</c>.</summary>
     public bool TakesValues { get; init; } = true;

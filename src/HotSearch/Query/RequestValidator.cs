@@ -81,6 +81,7 @@ public static class RequestValidator
 
             CheckMissingWithValue(parameters);
             CheckNeverMatches();
+            CheckHasAfterChain(parameters);
             if (parameters.Where(c => c is { Code: "_query", Steps.Count: 0 }).Sum(c => c.Values.Count) > 1)
             {
                 Error(MessageCodes.OneQueryOnly, "A search can use only one named query (_query).");
@@ -356,8 +357,9 @@ public static class RequestValidator
                 return;
             }
 
+            // When the types read it differently, ReadBy says so.
             var having = next.Where(t => definitions.Find(t, nextCode) is not null).ToList();
-            if (having.Count >= 2)
+            if (having.Count >= 2 && SearchPaths.Shared(next, nextCode, definitions, every: false).Difference is null)
             {
                 Warning(
                     MessageCodes.ChainTargetUnclear,
@@ -524,6 +526,18 @@ public static class RequestValidator
                 {
                     Warning(MessageCodes.MissingWithValue, $"{group.Key.Code}:missing=true and a value for {group.Key.Code} together match nothing.");
                 }
+            }
+        }
+
+        // R149: the search pages of STU3 and R4 describe _has at the start of a name and before another _has; that of R5
+        // also after a chain, as in patient._has:Group:member:_id. One warning for the request.
+        private void CheckHasAfterChain(List<ParameterCriterion> criteria)
+        {
+            if (definitions.Version < FhirVersion.R5 && criteria.Any(c => c.Steps.SkipWhile(s => s is HasStep).Any(s => s is HasStep)))
+            {
+                Warning(
+                    MessageCodes.HasAfterChain,
+                    $"The query has a _has after a chained parameter. {_version} does not describe that, so a server may refuse it.");
             }
         }
 
