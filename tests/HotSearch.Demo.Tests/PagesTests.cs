@@ -65,6 +65,25 @@ public partial class PagesTests
         Assert.DoesNotContain(made, id => fixedIds.Contains(id!));
     }
 
+    [Fact]
+    public void The_bar_has_the_dark_mode_switch() =>
+        // Every page has the same bar, so the first page's is every page's.
+        Assert.Matches(DarkSwitch(), Bar("index.html"));
+
+    [Fact]
+    public void Every_page_sets_its_colours_before_it_is_drawn()
+    {
+        foreach (var page in Pages)
+        {
+            var head = Assert.Single(Head().Matches(Html(page))).Groups[1].Value;
+            var @base = head.IndexOf("<base ", StringComparison.Ordinal);
+            var script = head.IndexOf("<script src=\"theme.js\"></script>", StringComparison.Ordinal);
+
+            // In the head, the script runs before the body is drawn. After the base, it is found from every page.
+            Assert.True(@base >= 0 && script > @base, $"{page} does not load theme.js in its head after its base.");
+        }
+    }
+
     // The bar of a page of the site, as it is in the repository.
     private static string Bar(string page) => Assert.Single(NavBar().Matches(Html(page))).Value;
 
@@ -88,6 +107,13 @@ public partial class PagesTests
 
     [GeneratedRegex("<meta http-equiv=\"Content-Security-Policy\" content=\"([^\"]*)\"", RegexOptions.CultureInvariant)]
     private static partial Regex Policy();
+
+    // The switch at the end of the bar: a toggle button with a moon that is hidden from screen readers, named Dark mode.
+    [GeneratedRegex("</ul>\\s*<button class=\"theme\" type=\"button\" aria-pressed=\"false\"><svg class=\"mark\"[^>]* aria-hidden=\"true\" focusable=\"false\"><path d=\"[^\"]+\" /></svg>Dark<span class=\"unseen\"> mode</span></button>\\s*</nav>", RegexOptions.CultureInvariant)]
+    private static partial Regex DarkSwitch();
+
+    [GeneratedRegex("<head>(.*?)</head>", RegexOptions.Singleline | RegexOptions.CultureInvariant)]
+    private static partial Regex Head();
 
     // An id, or the Id of a component, that is written out rather than worked out with @.
     [GeneratedRegex("\\b[Ii]d=\"([A-Za-z][\\w-]*)\"", RegexOptions.CultureInvariant)]

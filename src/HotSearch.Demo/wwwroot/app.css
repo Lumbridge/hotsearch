@@ -193,6 +193,34 @@ h1, h2, p, ul, fieldset {
 }
 
 /* GitHub's logo, before the link to the source. */
+/* The switch between light and dark, at the end of the bar. Pressed, it is underlined as the current page's link is. */
+.bar .theme {
+    margin-left: auto;
+    padding: 0 0 .15rem;
+    border: 0;
+    border-bottom: 3px solid transparent;
+    background: none;
+    color: var(--ink);
+    cursor: pointer;
+}
+
+.bar .theme:hover {
+    border-bottom-color: var(--ink-soft);
+}
+
+.bar .theme[aria-pressed="true"] {
+    border-bottom-color: var(--ink);
+    font-weight: 600;
+}
+
+/* On a narrow screen the links take the lines under the name, and the switch stays on the name's line, at its end. */
+@media (max-width: 40rem) {
+    .bar ul {
+        order: 1;
+        flex-basis: 100%;
+    }
+}
+
 .bar .mark {
     width: 1.1em;
     height: 1.1em;

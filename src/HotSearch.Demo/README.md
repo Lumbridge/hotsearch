@@ -20,6 +20,8 @@ content security policy of each page makes the browser block requests to other s
 - On the command line page, a run of `hotsearch` is a row of the two halves: the command in the half of the language it
   is given, and the arrow pointing to what it prints. A test runs each one and checks that it prints what the page
   shows.
+- "Dark" at the end of the bar turns the pages dark: the English on a dark slate, the query on a deep rose. Until it is
+  pressed, the pages follow the device's setting; after, the browser keeps the choice for every page.
 
 Run it:
 
@@ -67,6 +69,7 @@ demo changes on `main`. It starts to do that when Pages is turned on: Settings, 
 | `Tool/*.cs` | The tool without the browser: the guess, the URL and curl, the server's statement, the recent list. |
 | `Tool/*.razor`, `wwwroot/tool` | What the tool looks like. |
 | `wwwroot/command-line` | The command line page. Its runs are checked by `tests/HotSearch.Tests/Cli/CommandLinePageTests.cs`. |
+| `wwwroot/app.css`, `wwwroot/theme.js` | The colours, light and dark, named once at the top; and the switch between them. A test checks that every colour reads on its background, in both. |
 | `Marks.cs`, `QueryParts.cs` | The words to underline, and the parts of a query. |
 | `*.razor`, `wwwroot` | What the page looks like. |
 
