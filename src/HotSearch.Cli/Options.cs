@@ -15,6 +15,9 @@ internal sealed class Options
     /// <summary>True for <c>--help</c>.</summary>
     public bool Help { get; private set; }
 
+    /// <summary>True for <c>--version</c>: print the version of Hotsearch. <see cref="Version"/> is the FHIR version.</summary>
+    public bool ShowVersion { get; private set; }
+
     /// <summary>The <c>--server</c> values, in order.</summary>
     public List<string> Servers { get; } = [];
 
@@ -45,6 +48,9 @@ internal sealed class Options
                     break;
                 case "--help" or "-h":
                     options.Help = true;
+                    break;
+                case "--version":
+                    options.ShowVersion = true;
                     break;
                 case "--encoded":
                     options.Encoded = true;

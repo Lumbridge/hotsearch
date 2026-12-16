@@ -33,6 +33,7 @@ hotsearch explain "Patient?name=Smith"     prints the query in English
 hotsearch                                  asks for one text on each line, until exit
 hotsearch params Patient                   lists the search parameters of a type
 hotsearch --help                           shows all the options
+hotsearch --version                        shows the version
 ```
 
 At the prompt, a line `explain <query>` explains that query.

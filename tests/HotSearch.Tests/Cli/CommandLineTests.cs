@@ -1,3 +1,4 @@
+using System.Reflection;
 using HotSearch.Cli;
 
 namespace HotSearch.Tests.Cli;
@@ -727,6 +728,30 @@ public sealed partial class CommandLineTests
 
         // The prompt takes explain too.
         Assert.Contains(result.OutLines, l => l.Contains("explain <query>", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("--version")]
+    [InlineData("patients named Smith", "--version")]
+    public void Version_is_one_line_with_the_version_of_the_build(params string[] args)
+    {
+        var result = Run(args);
+
+        // The release workflow sets the version from the tag. The build adds +commit, which is not shown.
+        var built = typeof(Program).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion;
+        var version = built.Split('+')[0];
+        Assert.Matches(@"^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$", version);
+        Assert.Equal(0, result.Code);
+        Assert.Equal("", result.Err);
+        Assert.Equal([$"hotsearch {version}"], result.OutLines);
+    }
+
+    [Fact]
+    public void Help_lists_the_version_option()
+    {
+        var result = Run(["--help"]);
+
+        Assert.Contains(result.OutLines, l => l.TrimStart().StartsWith("--version", StringComparison.Ordinal));
     }
 
     [Theory]

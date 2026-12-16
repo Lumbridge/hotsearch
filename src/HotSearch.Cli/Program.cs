@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Text;
 using HotSearch.Definitions;
 
@@ -25,6 +26,7 @@ public static class Program
           --server <file>     Checks the query against a capability statement (the metadata of a server).
           --server google     Checks the query against the Google Cloud Healthcare API. Can be given twice.
           --help              Shows this text.
+          --version           Shows the version of hotsearch.
 
         Exit codes: 0 a query, or the English of a query; 1 not understood, a query with no English, or a wrong
         argument; 2 more than one reading.
@@ -72,6 +74,16 @@ public static class Program
     }
 
     /// <summary>
+    /// The version of this build, such as 0.1.0. A release takes it from its tag, and other builds are 0.0.0-dev. The
+    /// build adds +commit, which is left out.
+    /// </summary>
+    private static string ShownVersion()
+    {
+        var built = typeof(Program).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "0.0.0";
+        return built.Split('+')[0];
+    }
+
+    /// <summary>
     /// The reader of piped standard input. A byte order mark says the encoding, such as the UTF-16 that Windows
     /// PowerShell 5.1 writes, and is not read as text. Without one, the input is UTF-8.
     /// </summary>
@@ -105,6 +117,12 @@ public static class Program
                 output.WriteLine(line.TrimEnd('\r'));
             }
 
+            return 0;
+        }
+
+        if (options.ShowVersion)
+        {
+            output.WriteLine($"hotsearch {ShownVersion()}");
             return 0;
         }
 
