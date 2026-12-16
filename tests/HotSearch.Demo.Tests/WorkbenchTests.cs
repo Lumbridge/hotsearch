@@ -207,6 +207,7 @@ public class WorkbenchTests
 
         Assert.Equal(text, string.Concat(result.Marks.Select(m => m.Text)));
     }
+
     [Fact]
     public void The_server_check_uses_the_statement()
     {
@@ -251,5 +252,13 @@ public class WorkbenchTests
         Assert.Equal("Observation", With("Observation?patient=23", Direction.ToEnglish).Result.ResourceType);
         Assert.Equal("Patient", With("patients born after 01/02/1980").Result.ResourceType);
         Assert.Null(With("pateints named Smith").Result.ResourceType);
+    }
+
+    [Fact]
+    public void A_search_in_a_record_has_the_type_it_finds()
+    {
+        Assert.Equal("Observation", With("Patient/123/Observation", Direction.ToEnglish).Result.ResourceType);
+        Assert.Equal("Observation", With("observations in the record of patient 123").Result.ResourceType);
+        Assert.Null(With("everything in the record of patient 123").Result.ResourceType);
     }
 }

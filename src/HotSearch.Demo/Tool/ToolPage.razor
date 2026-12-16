@@ -30,7 +30,8 @@
 @if (_serverOpen)
 {
     <ServerPanel AddressText="@_addressText" Address="@_address" AddressProblem="@_addressProblem" Statement="_statement"
-                 StatementProblem="@_statementProblem" KeptOnlyHere="_statementOnlyHere" Google="_bench.CheckGoogle"
+                 AddressOnlyHere="_addressOnlyHere" StatementProblem="@_statementProblem" KeptOnlyHere="_statementOnlyHere"
+                 Google="_bench.CheckGoogle"
                  OnAddress="SetAddressAsync" OnStatement="LoadStatementAsync" OnGoogle="SetGoogleAsync" OnForget="ForgetAsync"
                  OnClose="CloseServer" />
 }
@@ -193,6 +194,7 @@
     private string _addressText = "";
     private string? _address;
     private string? _addressProblem;
+    private bool _addressOnlyHere;
     private ServerStatement? _statement;
     private string? _statementProblem;
     private bool _statementOnlyHere;
@@ -201,7 +203,7 @@
     {
         (null, null) => "none",
         (null, { } statement) => statement.Name,
-        ({ } address, _) => new Uri(address).Host,
+        ({ } address, _) => ServerAddress.Label(address),
     };
 
     /// <inheritdoc />
@@ -421,7 +423,7 @@
         }
 
         _copied = null;
-        await _settings.SetAsync(Settings.Address, _address);
+        _addressOnlyHere = !await _settings.SetAsync(Settings.Address, _address) && _address is not null;
     }
 
     private async Task LoadStatementAsync(string json)
@@ -454,6 +456,7 @@
         _address = null;
         _addressText = "";
         _addressProblem = null;
+        _addressOnlyHere = false;
         _statement = null;
         _statementProblem = null;
         _statementOnlyHere = false;

@@ -29,6 +29,29 @@ public class ServerStatementTests
         Assert.Null(statement.Supports("Patient", "name"));
     }
 
+    [Fact]
+    public void A_blank_name_or_version_is_left_out()
+    {
+        var statement = ServerStatement.Read(
+            """{"resourceType":"CapabilityStatement","fhirVersion":"  ","software":{"name":"   "},"name":"Main","rest":[{"mode":"server"}]}""");
+
+        Assert.Equal("Main", statement.Name);
+        Assert.Null(statement.FhirVersion);
+    }
+
+    [Fact]
+    public void It_reads_the_same_rest_entry_as_the_library()
+    {
+        var statement = ServerStatement.Read("""
+            {"resourceType":"CapabilityStatement","rest":[
+              {"mode":" server","resource":[{"type":"Patient","searchParam":[{"name":"name"}]}]},
+              {"mode":"server","resource":[{"type":"Patient","searchParam":[{"name":"gender"}]}]}]}
+            """);
+
+        Assert.Equal(true, statement.Supports("Patient", "gender"));
+        Assert.Equal(false, statement.Supports("Patient", "name"));
+    }
+
     [Theory]
     [InlineData("Patient", "name", true)]
     [InlineData("Patient", "_id", true)]

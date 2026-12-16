@@ -9,8 +9,8 @@
     padding-bottom: .35rem;
 }
 
-/* The bar at the top */
-.toolbar > * {
+/* The bar at the top. Each row's spacing names .tool, so that it wins over the dense default above. */
+.tool .toolbar > * {
     padding-top: 1.1rem;
     padding-bottom: 1rem;
 }
@@ -62,7 +62,7 @@
 }
 
 /* Your server */
-.server-panel > * {
+.tool .server-panel > * {
     padding-top: 1rem;
     padding-bottom: 1.5rem;
 }
@@ -136,7 +136,7 @@
 }
 
 /* The box and the result */
-.work > * {
+.tool .work > * {
     padding-top: .75rem;
     padding-bottom: 1rem;
 }
@@ -260,7 +260,7 @@ kbd {
 }
 
 /* Recent, keys and parameters */
-.lower > * {
+.tool .lower > * {
     padding-top: 2rem;
     padding-bottom: 2rem;
 }

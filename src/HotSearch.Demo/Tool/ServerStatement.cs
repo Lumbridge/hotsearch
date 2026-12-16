@@ -66,9 +66,9 @@ public sealed class ServerStatement
             }
         }
 
-        var name = Child(root, "software", "name") ?? String(root, "name") ?? String(root, "title")
+        var name = Child(root, "software", "name") ?? Shown(root, "name") ?? Shown(root, "title")
             ?? Child(root, "implementation", "description") ?? "your server";
-        return new ServerStatement(profile, name, String(root, "fhirVersion"), resources, Names(rest) ?? []);
+        return new ServerStatement(profile, name, Shown(root, "fhirVersion"), resources, Names(rest) ?? []);
     }
 
     /// <summary>
@@ -102,11 +102,16 @@ public sealed class ServerStatement
         return end > 0 ? text[..(end + 1)] : text;
     }
 
+    // As it is written, as the library reads the statement, so that both read the same entries.
     private static string? String(JsonElement e, string name) =>
-        e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String && v.GetString() is { Length: > 0 } s ? s.Trim() : null;
+        e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+
+    // For the page: without the spaces around it, and null when that leaves nothing.
+    private static string? Shown(JsonElement e, string name) =>
+        String(e, name)?.Trim() is { Length: > 0 } text ? text : null;
 
     private static string? Child(JsonElement e, string name, string child) =>
-        e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Object ? String(v, child) : null;
+        e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Object ? Shown(v, child) : null;
 
     private static HashSet<string>? Names(JsonElement e) =>
         e.TryGetProperty("searchParam", out var v) && v.ValueKind == JsonValueKind.Array

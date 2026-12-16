@@ -49,6 +49,23 @@ public class ToolTests
         Assert.Null(ServerAddress.Problem("https://example.org/fhir"));
     }
 
+    [Theory]
+    [InlineData("https://example.org/fhir", "example.org")]
+    [InlineData("http://localhost:8080/fhir", "localhost:8080")]
+    [InlineData("https://example.org:443/fhir", "example.org")]
+    public void The_label_of_an_address_has_its_host_and_port(string address, string expected) =>
+        Assert.Equal(expected, ServerAddress.Label(address));
+
+    [Theory]
+    [InlineData(FhirVersion.R4, null, "Patient", "Patient")]
+    [InlineData(FhirVersion.R4, "Observation", "Patient", "Observation")]
+    [InlineData(FhirVersion.R4, "Ingredient", "Patient", "Patient")]
+    [InlineData(FhirVersion.R4, "Ingredient", null, null)]
+    [InlineData(FhirVersion.R4, null, "Ingredient", null)]
+    [InlineData(FhirVersion.R5, "Ingredient", "Patient", "Ingredient")]
+    public void The_parameter_list_shows_a_type_of_the_version(FhirVersion version, string? chosen, string? searched, string? expected) =>
+        Assert.Equal(expected, ParameterChoice.Shown(version, chosen, searched));
+
     [Fact]
     public void A_url_has_the_encoded_query() =>
         Assert.Equal("https://x.org/fhir/Patient?name=O%27Brien", Commands.Url("https://x.org/fhir", Query, post: false));

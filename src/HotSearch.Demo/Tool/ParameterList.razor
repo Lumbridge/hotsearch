@@ -67,7 +67,7 @@
 
     private FhirDefinitions Definitions => FhirDefinitions.For(Version);
 
-    private string? Type => _chosen ?? _searched;
+    private string? Type => ParameterChoice.Shown(Version, _chosen, _searched);
 
     /// <inheritdoc />
     protected override void OnParametersSet()

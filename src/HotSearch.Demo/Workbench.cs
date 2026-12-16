@@ -61,7 +61,9 @@ public sealed record ShownReading(string English, string Query, IReadOnlyList<Sh
 /// <param name="Messages">The messages about the text.</param>
 /// <param name="Readings">Each meaning, when there are several.</param>
 /// <param name="Marks">The text in parts, each with the most serious message about it.</param>
-/// <param name="ServerChecked">True when the query was checked against the Google Cloud Healthcare API.</param>
+/// <param name="ServerChecked">
+/// True when the query was checked against the user's server, the Google Cloud Healthcare API, or both.
+/// </param>
 /// <param name="ServerMessages">What that check found.</param>
 public sealed record Result(
     ResultKind Kind,

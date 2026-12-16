@@ -25,6 +25,11 @@ public static class ServerAddress
             : null;
     }
 
+    /// <summary>
+    /// A short name for an address that <see cref="Normalize"/> gave: its host, and its port when it is not the usual one.
+    /// </summary>
+    public static string Label(string address) => new Uri(address).Authority;
+
     private static Uri? Read(string trimmed) =>
         !trimmed.Any(char.IsWhiteSpace)
         && Uri.TryCreate(trimmed, UriKind.Absolute, out var uri)

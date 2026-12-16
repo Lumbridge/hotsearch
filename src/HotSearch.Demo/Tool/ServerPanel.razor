@@ -18,6 +18,10 @@
         {
             <p id="address-problem" class="problem">@AddressProblem</p>
         }
+        else if (AddressOnlyHere)
+        {
+            <p>This browser could not keep the address, so it is used until you close or reload the page.</p>
+        }
         @if (Address is not null)
         {
             <p><a href="@($"{Address}/metadata?_format=json")" target="_blank" rel="noopener noreferrer">Open the statement</a> in a new tab, to save it.</p>
@@ -38,10 +42,10 @@
         {
             <p class="problem" role="alert">@problem</p>
         }
-        else if (Statement is not null)
+        @if (Statement is not null)
         {
             <p class="loaded" role="status">
-                Checking against @Statement.Name@(Statement.FhirVersion is { } version ? $", FHIR {version}" : "").
+                @((_fileProblem ?? StatementProblem) is null ? "Checking" : "Still checking") against @Statement.Name@(Statement.FhirVersion is { } version ? $", FHIR {version}" : "").
                 @if (KeptOnlyHere)
                 {
                     <text> This browser could not keep it, so it is used until you close or reload the page.</text>
@@ -78,6 +82,10 @@
     /// <summary>What is wrong with the address box, or null.</summary>
     [Parameter]
     public string? AddressProblem { get; set; }
+
+    /// <summary>True when the browser could not keep the address.</summary>
+    [Parameter]
+    public bool AddressOnlyHere { get; set; }
 
     /// <summary>The statement in use, or null.</summary>
     [Parameter]
