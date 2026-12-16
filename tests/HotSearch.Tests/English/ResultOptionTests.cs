@@ -566,6 +566,8 @@ public class ResultOptionTests
     [InlineData("_include=Observation:patient")]
     [InlineData("_include=Observation:subject:Patient")]
     [InlineData("_revinclude=Provenance:target")]
+    [InlineData("_include=Observation:performer:Organization")]
+    [InlineData("_sort=_score")]
     public void A_raw_result_option_suggests_the_english(string parameter)
     {
         foreach (var text in new[] { $"observations raw \"{parameter}\"", $"observations raw {parameter}", $"observations, raw \"{parameter}\"" })
@@ -576,4 +578,66 @@ public class ResultOptionTests
             Assert.Contains(parameter, Query(english), StringComparison.Ordinal);
         }
     }
+
+    // A raw include whose source is not the one type searched, or an option whose English would read as something
+    // else, has no suggestion.
+    [Theory]
+    [InlineData("conditions raw \"_include=Observation:patient\"")]
+    [InlineData("observations and conditions raw \"_include=Observation:patient\"")]
+    [InlineData("observations raw \"_include=Observation:nonsense\"")]
+    [InlineData("observations raw \"_include=Observation:subject:Medication\"")]
+    [InlineData("observations raw \"_revinclude=Observation:has-member\"")]
+    [InlineData("patients raw \"_revinclude=Observation:has-member\"")]
+    [InlineData("observations raw \"_sort=relevance\"")]
+    [InlineData("observations raw \"_sort=nonsense\"")]
+    [InlineData("observations raw \"_sort=code,relevance\"")]
+    public void A_raw_option_with_no_english_of_the_same_meaning_has_no_suggestion(string text)
+    {
+        var error = FailedWith(text, "bad-raw");
+        Assert.Empty(error.Suggestions);
+        Assert.DoesNotContain("Write", error.Text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_raw_include_names_a_type_with_an() =>
+        Assert.Contains("if it is an organization", FailedWith("observations raw \"_include=Observation:performer:Organization\"", "bad-raw").Text, StringComparison.Ordinal);
+
+    // R169: a date with no name straight after a sort key that is a date, not the main one, can be about either.
+    [Theory]
+    [InlineData(
+        "observations sorted by last updated after 2024",
+        "Observation?_lastUpdated=gt2024&_sort=_lastUpdated",
+        "Observation?date=gt2024&_sort=_lastUpdated")]
+    [InlineData(
+        "observations sorted by code then last updated after 2024",
+        "Observation?_lastUpdated=gt2024&_sort=code,_lastUpdated",
+        "Observation?date=gt2024&_sort=code,_lastUpdated")]
+    [InlineData(
+        "diagnostic reports sorted by issued after 2024",
+        "DiagnosticReport?date=gt2024&_sort=issued",
+        "DiagnosticReport?issued=gt2024&_sort=issued")]
+    [InlineData(
+        "observations sorted by last updated in 2024",
+        "Observation?_lastUpdated=2024&_sort=_lastUpdated",
+        "Observation?date=2024&_sort=_lastUpdated")]
+    [InlineData(
+        "diagnostic reports, only issued after 2024",
+        "DiagnosticReport?date=gt2024&_elements=issued",
+        "DiagnosticReport?issued=gt2024&_elements=issued")]
+    public void A_date_after_a_sort_key_that_is_a_date_is_ambiguous(string text, string first, string second) =>
+        Assert.Equal([first, second], Readings(text));
+
+    // The key is the main date, the type has none, a direction ends the key, or a comma does: one reading.
+    [Theory]
+    [InlineData("observations sorted by date after 2024", "Observation?date=gt2024&_sort=date")]
+    [InlineData("conditions sorted by onset date after 2024", "Condition?onset-date=gt2024&_sort=onset-date")]
+    [InlineData("patients sorted by birthdate after 2000", "Patient?birthdate=gt2000&_sort=birthdate")]
+    [InlineData("medication requests sorted by authoredon after 2024", "MedicationRequest?authoredon=gt2024&_sort=authoredon")]
+    [InlineData("diagnostic reports sorted by issued descending after 2024", "DiagnosticReport?date=gt2024&_sort=-issued")]
+    [InlineData("diagnostic reports sorted by issued newest first after 2024", "DiagnosticReport?date=gt2024&_sort=-issued")]
+    [InlineData("diagnostic reports newest first after 2024", "DiagnosticReport?date=gt2024&_sort=-date")]
+    [InlineData("observations sorted by last updated, after 2024", "Observation?date=gt2024&_sort=_lastUpdated")]
+    [InlineData("observations, only effective after 2024", "Observation?date=gt2024&_elements=effective")]
+    public void A_date_after_a_sort_key_has_one_reading_when_both_are_the_same(string text, string query) =>
+        Assert.Equal(query, Query(text));
 }

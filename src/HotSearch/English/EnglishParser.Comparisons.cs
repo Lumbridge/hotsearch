@@ -269,6 +269,15 @@ internal sealed partial class EnglishParser
         }
 
         var dates = DefaultDates(draft);
+
+        // R169: straight after a sort key or an element that is a date, the date can be that one. The main date is
+        // the other reading, when the type has one.
+        if (draft.NamedDates is { } named && named.End == position)
+        {
+            var main = dates.Count == 1 && !named.Dates.Any(n => n.Code == dates[0].Code) ? dates : [];
+            dates = [.. main, .. named.Dates];
+        }
+
         if (dates.Count == 0)
         {
             if (results.Count == 0)

@@ -456,6 +456,77 @@ public class IncludeTests
     [Fact]
     public void An_adjective_on_the_subject_goes_with_an_include() =>
         Assert.Equal("Patient?active=true&_include=Patient:general-practitioner", Query("active patients including their GP"));
+
+    // R168: a _revinclude names no source type, so one chosen for one type of the search also brings in what refers to
+    // the others by it. The query stays, with a warning for each such parameter.
+    [Theory]
+    [InlineData(
+        "patients and practitioners including their observations",
+        "?_type=Patient,Practitioner&_revinclude=Observation:patient&_revinclude=Observation:performer",
+        "Observation:performer",
+        "their observations via performer")]
+    [InlineData(
+        "patients and practitioners including their conditions",
+        "?_type=Patient,Practitioner&_revinclude=Condition:patient&_revinclude=Condition:asserter",
+        "Condition:asserter",
+        "their conditions via asserter")]
+    [InlineData(
+        "patients and practitioners including their care plans",
+        "?_type=Patient,Practitioner&_revinclude=CarePlan:patient&_revinclude=CarePlan:performer",
+        "CarePlan:performer",
+        "their care plans via performer")]
+    [InlineData(
+        "patients and practitioners including their provenances",
+        "?_type=Patient,Practitioner&_revinclude=Provenance:patient&_revinclude=Provenance:agent",
+        "Provenance:agent",
+        "their provenances via agent")]
+    [InlineData(
+        "patients and related persons including their observations",
+        "?_type=Patient,RelatedPerson&_revinclude=Observation:patient&_revinclude=Observation:performer",
+        "Observation:performer",
+        "their observations via performer")]
+    public void A_reverse_include_for_one_type_warns_that_it_brings_in_more(string text, string query, string include, string suggestion)
+    {
+        var result = Success(text);
+        Assert.Equal(query, result.Query!.Readable);
+        var warning = Assert.Single(result.Messages, m => m.Severity == Severity.Warning);
+        Assert.Equal("include-brings-in-more", warning.Code);
+        Assert.Contains(include + " also brings in", warning.Text, StringComparison.Ordinal);
+        Assert.Contains("a patient", warning.Text, StringComparison.Ordinal);
+        Assert.Equal(suggestion, Assert.Single(warning.Suggestions));
+
+        // The note about other links never names a link that is in the query.
+        var code = include.Split(':')[1];
+        Assert.DoesNotContain(result.Messages, m => m.Code == "other-links" && m.Suggestions.Any(s => s.EndsWith(" via " + code, StringComparison.Ordinal)));
+
+        // The suggestion translates to the include by that link alone, with no warning.
+        var fixedResult = Success(Replace(text, warning));
+        Assert.EndsWith("&_revinclude=" + include, fixedResult.Query!.Readable, StringComparison.Ordinal);
+        Assert.DoesNotContain("&_revinclude=", fixedResult.Query!.Readable.Replace("&_revinclude=" + include, string.Empty, StringComparison.Ordinal), StringComparison.Ordinal);
+        Assert.DoesNotContain(fixedResult.Messages, m => m.Severity == Severity.Warning);
+    }
+
+    // After "then", each included type has its own :iterate, which has the same fault.
+    [Fact]
+    public void A_reverse_include_after_then_warns_that_it_brings_in_more()
+    {
+        var result = Success("care teams including the participant, then including their observations");
+        var warning = Assert.Single(result.Messages, m => m.Severity == Severity.Warning);
+        Assert.Equal("include-brings-in-more", warning.Code);
+        Assert.Contains("Observation:performer also brings in", warning.Text, StringComparison.Ordinal);
+        Assert.Contains("a patient", warning.Text, StringComparison.Ordinal);
+    }
+
+    // An _include names its source type, so it brings in nothing more; nor does one link that every type shares.
+    [Theory]
+    [InlineData("observations and conditions including the encounter")]
+    [InlineData("observations and conditions including the patient")]
+    [InlineData("patients and practitioners including their observations via performer")]
+    [InlineData("patients and devices including their observations")]
+    [InlineData("patients including their observations")]
+    public void An_include_that_brings_in_only_what_it_says_has_no_warning(string text) =>
+        Assert.DoesNotContain(Success(text).Messages, m => m.Severity == Severity.Warning);
+
     // A long list of includes or of types does not double its readings at each comma.
     [Fact]
     public void Long_lists_are_not_too_complex()

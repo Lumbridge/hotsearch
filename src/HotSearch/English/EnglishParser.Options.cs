@@ -612,7 +612,7 @@ internal sealed partial class EnglishParser
             foreach (var (keys, notes, at, separator, before) in pending)
             {
                 Step();
-                foreach (var (key, note, end) in SortKeyReadings(draft, clauseStart, at))
+                foreach (var (key, note, end, date) in SortKeyReadings(draft, clauseStart, at))
                 {
                     if (separator >= 0)
                     {
@@ -633,7 +633,7 @@ internal sealed partial class EnglishParser
 
                     List<SortKey> moreKeys = [.. keys, key];
                     List<Message> moreNotes = note is null ? notes : [.. notes, note];
-                    var sorted = Sorted(draft, moreKeys);
+                    var sorted = Sorted(draft, moreKeys) with { NamedDates = date is null ? null : ([date], end) };
                     readings.Add((moreNotes.Aggregate(sorted, (d, m) => d.Add(m)), end));
                     foreach (var (word, after) in ThenWords.Match(_tokens, end))
                     {
@@ -655,10 +655,11 @@ internal sealed partial class EnglishParser
         results.AddRange(readings.OfType<(Draft Draft, int Next)>());
     }
 
-    // One sort key at the position, with its direction: the key, a note about the date used, and the position after.
-    private List<(SortKey Key, Message? Note, int Next)> SortKeyReadings(Draft draft, int clauseStart, int position)
+    // One sort key at the position, with its direction: the key, a note about the date used, the position after, and the
+    // date parameter of a key that is a date with no direction after it (R169).
+    private List<(SortKey Key, Message? Note, int Next, ParameterDefinition? Date)> SortKeyReadings(Draft draft, int clauseStart, int position)
     {
-        var readings = new List<(SortKey Key, Message? Note, int Next)>();
+        var readings = new List<(SortKey Key, Message? Note, int Next, ParameterDefinition? Date)>();
         if (position == _tokens.Count)
         {
             Fail(position, Specific, Error(MessageCodes.Incomplete, "Name what to sort by, such as \"sorted by date\".", position - 1, position));
@@ -711,7 +712,7 @@ internal sealed partial class EnglishParser
 
         foreach (var (parameter, code, note, end) in keys)
         {
-            readings.Add((new SortKey(code, false, null), note, end));
+            readings.Add((new SortKey(code, false, null), note, end, parameter is { Type: ParameterType.Date } ? parameter : null));
 
             // A direction, after a comma too: "sorted by date, newest first".
             var at = _tokens.Count > end && _tokens[end].Is(",") ? new[] { end, end + 1 } : [end];
@@ -719,7 +720,7 @@ internal sealed partial class EnglishParser
             {
                 foreach (var (descending, next) in DirectionWords.Match(_tokens, start))
                 {
-                    readings.Add((new SortKey(code, descending, null), note, next));
+                    readings.Add((new SortKey(code, descending, null), note, next, null));
                 }
 
                 OrderWords(DateOrderWords, parameter, code, start, position, end, true, note, readings);
@@ -733,7 +734,7 @@ internal sealed partial class EnglishParser
     // "newest first" after a date key, "highest first" after a number, quantity or date key.
     private void OrderWords(
         PhraseTable<bool> words, ParameterDefinition? parameter, string code, int start, int keyFrom, int keyTo, bool dateOnly, Message? note,
-        List<(SortKey Key, Message? Note, int Next)> readings)
+        List<(SortKey Key, Message? Note, int Next, ParameterDefinition? Date)> readings)
     {
         foreach (var (descending, next) in words.Match(_tokens, start))
         {
@@ -741,7 +742,7 @@ internal sealed partial class EnglishParser
             var fits = dateOnly ? type == ParameterType.Date : type is ParameterType.Date or ParameterType.Number or ParameterType.Quantity;
             if (fits)
             {
-                readings.Add((new SortKey(code, descending, null), note, next));
+                readings.Add((new SortKey(code, descending, null), note, next, null));
                 continue;
             }
 
@@ -862,7 +863,13 @@ internal sealed partial class EnglishParser
                         // The same element twice is written once.
                         List<string> more = elements.Contains(element) ? elements : [.. elements, element];
                         var first = readings.Count;
-                        readings.Add((draft with { Options = draft.Options with { Elements = new ValueList<string>(more) }, OpenValue = -1 }, end));
+                        var dates = ElementDates(draft, element);
+                        readings.Add((draft with
+                        {
+                            Options = draft.Options with { Elements = new ValueList<string>(more) },
+                            OpenValue = -1,
+                            NamedDates = dates.Count > 0 ? (dates, end) : null,
+                        }, end));
                         if (bare && more.Count == 1)
                         {
                             readings.AddRange(OnlyAsCriterion(draft, position, item, end).Select(r => ((Draft, int)?)r));
@@ -905,6 +912,30 @@ internal sealed partial class EnglishParser
         }
 
         return [.. _vocabulary.Definitions.RootElements(draft.Types[0]).Where(shared.Contains)];
+    }
+
+    // The date parameters of every type searched that search the element and nothing else, such as issued for
+    // DiagnosticReport.issued and date for Observation.effective (R169).
+    private List<ParameterDefinition> ElementDates(Draft draft, string element) =>
+        [.. _vocabulary.Definitions.ParametersFor(draft.Types[0])
+            .Where(p => p.Type == ParameterType.Date && FindParameter(draft, p.Code) is { Type: ParameterType.Date }
+                && draft.Types.All(t => _vocabulary.Definitions.Find(t, p.Code) is { Expression: { } expression }
+                    && expression.Split('|').All(part => SearchesElement(part.Trim(), t, element))))];
+
+    // True for an expression part that is the element of the type, such as Observation.effective,
+    // Condition.onset.as(dateTime) or (Patient.deceased as dateTime).
+    private static bool SearchesElement(string part, string type, string element)
+    {
+        var path = part.TrimStart('(').TrimEnd(')');
+        var head = $"{type}.{element}";
+        if (!path.StartsWith(head, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        var rest = path[head.Length..];
+        return rest.Length == 0 || rest.StartsWith(" as ", StringComparison.Ordinal) || rest.StartsWith(".as(", StringComparison.Ordinal)
+            || rest.StartsWith(".ofType(", StringComparison.Ordinal);
     }
 
     // The elements of the subject's types that the words at the position name, in any of the usual spellings:

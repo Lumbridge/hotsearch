@@ -323,6 +323,15 @@ public static class MessageCodes
     /// </summary>
     public const string OtherLinks = "other-links";
 
+    /// <summary>
+    /// Warning: a <c>_revinclude</c> chosen for one type of the search that can also refer to another type of it, by a
+    /// link not chosen for that type. A <c>_revinclude</c> names no source type, so it is for every type searched:
+    /// <c>patients and practitioners including their observations</c> gives <c>_revinclude=Observation:performer</c>
+    /// for the practitioners, which also brings in the observations whose performer is a patient. When the parameter
+    /// links every type searched, the suggestion names it with <c>via</c>.
+    /// </summary>
+    public const string IncludeBringsInMore = "include-brings-in-more";
+
     /// <summary>Note: <c>first 10</c> is the page size (<c>_count</c>), not a limit: more pages can follow.</summary>
     public const string PageSizeNotLimit = "page-size-not-limit";
 

@@ -157,6 +157,12 @@ internal sealed record Draft(
     /// </summary>
     public Message? ListCondition { get; init; }
 
+    /// <summary>
+    /// The dates that a sort key with no direction, or the last element after <c>only</c>, names, with the token after
+    /// it; or null. A date with no name of its own straight after it can be about those dates (R169).
+    /// </summary>
+    public (IReadOnlyList<ParameterDefinition> Dates, int End)? NamedDates { get; init; }
+
     /// <summary>A draft for a search on one type.</summary>
     public static Draft ForType(string type) =>
         new(new TypeScope(type), [type], SubjectNoun, SubjectNoun + 1, null, null, new ResultOptions(), null, -1);

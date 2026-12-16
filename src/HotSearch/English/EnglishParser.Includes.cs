@@ -226,7 +226,7 @@ internal sealed partial class EnglishParser
 
         if (iterate)
         {
-            IterateReadings(sources, bySource, results);
+            IterateReadings(sources, bySource, nounStart, results);
             return results;
         }
 
@@ -249,7 +249,7 @@ internal sealed partial class EnglishParser
                 continue;
             }
 
-            results.AddRange(Combinations(choices).Select(Together));
+            results.AddRange(Combinations(choices).Select(c => Reading(sources, [.. c.Select((links, source) => (source, links))], nounStart, end)));
         }
 
         if (results.Count == 0 && lacking is not null)
@@ -264,15 +264,14 @@ internal sealed partial class EnglishParser
         return results;
     }
 
-    // One link of each list, in every combination, up to a limit.
-    private static List<List<(string Key, Include Include, IReadOnlyList<string>? Brought, Message? Note, int Next)>> Combinations(
-        IEnumerable<List<IGrouping<string, (string Key, Include Include, IReadOnlyList<string>? Brought, Message? Note, int Next)>>> choices)
+    // One item of each list, in every combination, up to a limit.
+    private static List<List<T>> Combinations<T>(IEnumerable<List<T>> choices)
     {
         const int MostReadings = 16;
-        var combinations = new List<List<(string Key, Include Include, IReadOnlyList<string>? Brought, Message? Note, int Next)>> { new() };
-        foreach (var groups in choices.Where(c => c.Count > 0))
+        var combinations = new List<List<T>> { new() };
+        foreach (var items in choices.Where(c => c.Count > 0))
         {
-            combinations = [.. combinations.SelectMany(c => groups.Select(g => (List<(string, Include, IReadOnlyList<string>?, Message?, int)>)[.. c, .. g])).Take(MostReadings)];
+            combinations = [.. combinations.SelectMany(c => items.Select(item => (List<T>)[.. c, item])).Take(MostReadings)];
         }
 
         return combinations;
@@ -305,34 +304,35 @@ internal sealed partial class EnglishParser
     // a type name makes from a type to itself, such as an Organization's partof for "organizations", gives further
     // readings (R126): one without it, and one with each such link added to the links of the other types; when no
     // other type has a link, the self links alone.
-    private static void IterateReadings(
+    private void IterateReadings(
         IReadOnlyList<string> sources,
         List<List<(string Key, Include Include, IReadOnlyList<string>? Brought, Message? Note, int Next)>> bySource,
+        int nounStart,
         List<(List<Include> Includes, IReadOnlyList<string>? Brought, List<Message> Notes, int Next)> results)
     {
         foreach (var end in bySource.SelectMany(l => l.Select(x => x.Next)).Distinct().Order())
         {
-            var choices = new List<List<IGrouping<string, (string Key, Include Include, IReadOnlyList<string>? Brought, Message? Note, int Next)>>>();
-            var selfLinks = new List<List<(string Key, Include Include, IReadOnlyList<string>? Brought, Message? Note, int Next)>>();
+            var choices = new List<List<(int Source, IGrouping<string, (string Key, Include Include, IReadOnlyList<string>? Brought, Message? Note, int Next)> Links)>>();
+            var selfLinks = new List<(int Source, IGrouping<string, (string Key, Include Include, IReadOnlyList<string>? Brought, Message? Note, int Next)> Links)>();
             for (var i = 0; i < bySource.Count; i++)
             {
                 var source = sources[i];
                 var groups = bySource[i].Where(x => x.Next == end).GroupBy(x => x.Key, StringComparer.Ordinal).ToList();
-                selfLinks.AddRange(groups.Where(g => IsSelfLink(g.Key, source)).Select(g => g.ToList()));
-                choices.Add([.. groups.Where(g => !IsSelfLink(g.Key, source))]);
+                selfLinks.AddRange(groups.Where(g => IsSelfLink(g.Key, source)).Select(g => (i, g)));
+                choices.Add([.. groups.Where(g => !IsSelfLink(g.Key, source)).Select(g => (i, g))]);
             }
 
             var others = Combinations(choices).Where(c => c.Count > 0).ToList();
             foreach (var combination in others)
             {
-                results.Add(Together(combination));
+                results.Add(Reading(sources, combination, nounStart, end));
             }
 
             foreach (var self in selfLinks)
             {
                 foreach (var combination in others.Count > 0 ? others : [[]])
                 {
-                    results.Add(Together([.. combination, .. self]));
+                    results.Add(Reading(sources, [.. combination, self], nounStart, end));
                 }
             }
         }
@@ -342,17 +342,94 @@ internal sealed partial class EnglishParser
             key.Split('|') is [("f" or "r"), _, var type, _] && type == source;
     }
 
-    // One reading of links taken together: their includes, what they bring in (null when one brings in almost any
-    // type), their notes, and the position after.
-    private static (List<Include> Includes, IReadOnlyList<string>? Brought, List<Message> Notes, int Next) Together(
-        List<(string Key, Include Include, IReadOnlyList<string>? Brought, Message? Note, int Next)> links)
+    // One reading of the links chosen for the source types (by their index), with the notes that depend on the links
+    // of the other types: the note about other links leaves out a link that is in the query, and a _revinclude chosen
+    // for one type that can also refer to another type of the search, by a link not chosen for it, brings in more (R168).
+    private (List<Include> Includes, IReadOnlyList<string>? Brought, List<Message> Notes, int Next) Reading(
+        IReadOnlyList<string> sources, IReadOnlyList<(int Source, IGrouping<string, (string Key, Include Include, IReadOnlyList<string>? Brought, Message? Note, int Next)> Links)> chosen, int nounStart, int end)
+    {
+        var (includes, brought) = Together([.. chosen.SelectMany(c => c.Links)]);
+        var notes = new List<Message>();
+        foreach (var (source, links) in chosen)
+        {
+            foreach (var link in links.Where(l => l.Note is not null))
+            {
+                // A note comes only with a link by a type name: key f|code|type|next or r|code|type|next.
+                var key = link.Key.Split('|');
+                var type = key[2];
+                var leftOut = LinkResolver.Resolve(_vocabulary.Definitions, sources[source], type)
+                    .Where(c => c.Parameter.Code == key[1] && c.Reverse == (key[0] == "r"))
+                    .SelectMany(c => c.LeftOut)
+                    .Where(p => !includes.Any(i => i.Code == p.Code && i.SourceType == p.Resource))
+                    .ToList();
+                if (leftOut.Count > 0)
+                {
+                    notes.Add(OtherLinksNote(sources[source], type, leftOut, nounStart, end));
+                }
+            }
+        }
+
+        foreach (var include in includes.Where(i => i.Reverse && i.Code != "*" && i.SourceType is not null))
+        {
+            if (_vocabulary.Definitions.Find(include.SourceType!, include.Code) is not { } parameter)
+            {
+                continue;
+            }
+
+            var others = sources
+                .Where((type, i) => !chosen.Any(c => c.Source == i && c.Links.Any(l => l.Include == include))
+                    && (AnyTarget(parameter) || Targets(parameter).Contains(type)))
+                .Distinct(StringComparer.Ordinal)
+                .ToList();
+            if (others.Count > 0)
+            {
+                notes.Add(BringsInMore(sources, include, others, nounStart, end));
+            }
+        }
+
+        return (includes, brought, [.. notes.DistinctBy(m => m.Text)], end);
+    }
+
+    // R168: the warning that a _revinclude also brings in what refers to other types of the search. When the
+    // parameter links every type searched, and only by a reverse link, the suggestion names it with "via".
+    private Message BringsInMore(IReadOnlyList<string> sources, Include include, List<string> others, int nounStart, int end)
+    {
+        var type = include.SourceType!;
+        var code = include.Code;
+        var noun = Original(nounStart, end);
+        var every = !Enumerable.Range(nounStart, end - nounStart).Any(i => IsWord(i, "via")) && LinksOnlyBack(sources, type, code);
+        var whose = string.Join(" or ", others.Select(o => WithArticle(TypeWords(o))));
+        var why = include.Iterate ? "an include that goes back is for every type that the include before it brought in" : "an include that goes back is for every type searched";
+        return Message(
+            Severity.Warning,
+            MessageCodes.IncludeBringsInMore,
+            $"{type}:{code} also brings in the {_vocabulary.Resources.Plural(type)} whose {code} is {whose}, because {why}.{(every ? $" To include by {code} alone, write \"{noun} via {code}\"." : string.Empty)}",
+            nounStart,
+            end,
+            every ? [$"{noun} via {code}"] : []);
+    }
+
+    // True when the parameter links each type to the given type by a reverse link and by nothing else, so that "via"
+    // and its name read only that _revinclude.
+    private bool LinksOnlyBack(IEnumerable<string> types, string type, string code) =>
+        types.All(s => LinkResolver.AllLinks(_vocabulary.Definitions, s, type)
+            .Where(l => string.Equals(Plain(l.Parameter.Code), Plain(code), StringComparison.OrdinalIgnoreCase))
+            .ToList() is [{ Reverse: true } link] && link.Parameter.Code == code);
+
+    // A link name as "via" compares it: without hyphens or spaces.
+    private static string Plain(string text) => text.Replace("-", string.Empty, StringComparison.Ordinal).Replace(" ", string.Empty, StringComparison.Ordinal);
+
+    // A word with "a" or "an" before it.
+    private static string WithArticle(string words) => ("aeiou".Contains(char.ToLowerInvariant(words[0]), StringComparison.Ordinal) ? "an " : "a ") + words;
+
+    // The links taken together: their includes, and what they bring in (null when one brings in almost any type).
+    private static (List<Include> Includes, IReadOnlyList<string>? Brought) Together(List<(string Key, Include Include, IReadOnlyList<string>? Brought, Message? Note, int Next)> links)
     {
         var includes = links.Select(x => x.Include).Distinct().ToList();
         IReadOnlyList<string>? brought = links.Any(x => x.Brought is null)
             ? null
             : [.. links.SelectMany(x => x.Brought!).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
-        var notes = links.Select(x => x.Note).OfType<Message>().DistinctBy(m => m.Text).ToList();
-        return (includes, brought, notes, links[0].Next);
+        return (includes, brought);
     }
 
     // The links of one source type that the noun at the position names: a key that is the same for the same link on
@@ -621,8 +698,6 @@ internal sealed partial class EnglishParser
                 to,
                 [.. all.Select(l => l.Parameter.Code).Distinct()]));
         }
-
-        static string Plain(string text) => text.Replace("-", string.Empty, StringComparison.Ordinal).Replace(" ", string.Empty, StringComparison.Ordinal);
     }
 
     // The include of a link to a type the text named: the type on a forward include when the parameter has more than
