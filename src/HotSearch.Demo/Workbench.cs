@@ -113,6 +113,16 @@ public sealed class Workbench(TimeProvider? clock = null)
             : _translators[Version] = new SearchTranslator(
                 Version, new TranslatorOptions { Clock = clock ?? TimeProvider.System, MaxTextLength = MaxTextLength });
 
+    /// <summary>Puts an example in the translator. The form of the query stays as it is.</summary>
+    public void Load(GuideExample example)
+    {
+        ArgumentNullException.ThrowIfNull(example);
+        Direction = example.Direction;
+        Version = example.Version;
+        CheckGoogle = example.CheckGoogle;
+        Text = example.Text;
+    }
+
     /// <summary>Moves the result to the other side, so that it becomes the text. Does nothing without a result.</summary>
     public void Turn()
     {
