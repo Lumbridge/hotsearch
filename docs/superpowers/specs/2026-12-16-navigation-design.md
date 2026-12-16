@@ -72,9 +72,11 @@ second line.
 
 **The tool**
 
-- The tool's own row under the bar has the FHIR version and Your server, as now, without the name **(call)**.
+- The FHIR version and Your server go in a band under the bar, on white across the whole width, and the two halves
+  start under it **(call: they are settings, so they are off the pink; the tool's footer goes on white too)**.
 - A strip of two heads over the box and the result, as on the demo, but not a choice: the left head names what the box
-  holds and the right head names the answer. "Read as" stays the control.
+  holds and the right head names the answer. "Read as" stays the control. The answer's own caption ("FHIR search",
+  "What it asks for") is only for screen readers now, on both pages, because the head says it **(call)**.
 - While the box is read as English, the box's half is white and the answer's half pink, as now. While it is read as a
   query, the strip and the box's row swap colours: the box's half turns pink with typewriter text, and the answer's half
   white with dark ink. Nothing moves.
