@@ -33,7 +33,7 @@ server, such as GitHub Pages, answers it with the tool. The same goes for `comma
 
 ## The everyday tool
 
-- One box. A query or a URL is explained, anything else is translated. "Read as" overrides the guess.
+- One box. A query or a URL is explained, anything else is translated: the text is read as "Auto" until English or Query is chosen.
 - Copy the query, or, once your server's address is set, a URL or a curl command. A `'` in a curl command is written
   `%27`, so the same command works in bash, zsh and PowerShell 7.
 - Your server: its address, and its capability statement (the JSON of `[base]/metadata`) from a file or pasted. Every

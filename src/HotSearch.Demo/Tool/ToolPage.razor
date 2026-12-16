@@ -60,7 +60,7 @@
                 <legend>Read the text as</legend>
                 @foreach (var (readAs, name) in ReadAsChoices)
                 {
-                    <label><input type="radio" name="read-as" checked="@(_readAs == readAs)" @onchange="() => SetReadAs(readAs)" /><span>@(readAs == ReadAs.Guess ? GuessName(toQuery) : name)</span></label>
+                    <label><input type="radio" name="read-as" checked="@(_readAs == readAs)" @onchange="() => SetReadAs(readAs)" /><span>@(readAs == ReadAs.Guess ? AutoName(toQuery) : name)</span></label>
                 }
             </fieldset>
             <button type="button" class="link" data-key="clear" @onclick="Clear">Clear <kbd>Esc</kbd></button>
@@ -178,7 +178,7 @@
 
 @code {
     private static readonly (ReadAs ReadAs, string Name)[] ReadAsChoices =
-        [(ReadAs.Guess, "Guess"), (ReadAs.English, "English"), (ReadAs.Query, "Query")];
+        [(ReadAs.Guess, "Auto"), (ReadAs.English, "English"), (ReadAs.Query, "Query")];
 
     private static readonly (QueryForm Form, string Name)[] Forms =
         [(QueryForm.Readable, "Readable"), (QueryForm.Encoded, "Encoded"), (QueryForm.Post, "POST")];
@@ -286,7 +286,8 @@
         }
     }
 
-    private static string GuessName(bool toQuery) => toQuery ? "Guess: English" : "Guess: query";
+    // Auto reads the text as the guess says, and names what it read it as.
+    private static string AutoName(bool toQuery) => toQuery ? "Auto: English" : "Auto: query";
 
     private RenderFragment CopyButton(CopyKind kind, string label, bool first) =>
         @<button type="button" @onclick="() => first ? CopyFirstAsync() : CopyAsync(kind)">@(_copied == kind ? _copyNote : label)@if (first)
