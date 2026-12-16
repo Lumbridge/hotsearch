@@ -164,7 +164,6 @@ public class SameRecordTests
     [InlineData("patients with an observation with code X and value over 5 and under 10", "Patient?_has:Observation:patient:code=X&_has:Observation:patient:value-quantity=gt5&_has:Observation:patient:value-quantity=lt10")]
     [InlineData("patients with an observation with code 1, 2, 3, 4 or 5 and value 1, 2, 3 or 4", "Patient?_has:Observation:patient:code=1,2,3,4,5&_has:Observation:patient:value-quantity=1,2,3,4")]
     [InlineData("patients with an observation with code X and value-concept Y and value over 5", "Patient?_has:Observation:patient:code=X&_has:Observation:patient:value-concept=Y&_has:Observation:patient:value-quantity=gt5")]
-    [InlineData("patients with a document reference with relatesto DocumentReference/5 and relation replaces", "Patient?_has:DocumentReference:patient:relatesto=DocumentReference/5&_has:DocumentReference:patient:relation=replaces")]
     public void No_composite_says_it_so_the_conditions_stay_with_a_warning(string english, string query) => Assert.Equal(query, Warned(english).Query);
 
     [Theory]
@@ -505,6 +504,124 @@ public class SameRecordTests
     {
         const string text = "patients with an observation with code X whose encounter is an encounter with class Y and status finished";
         Assert.Equal(["with an observation", "whose encounter is an encounter"], Warnings(Success(text)).Select(w => At(text, w)));
+    }
+
+    // Fix round 1, R178: a typed and an untyped step of one chain are one record for the warning.
+    [Theory]
+    [InlineData("patients whose GP is a practitioner named Joe and whose GP's address state is MN", "Patient?general-practitioner:Practitioner.name=Joe&general-practitioner.address-state=MN")]
+    [InlineData("patients whose GP is a practitioner named Joe and GP's address state is MN", "Patient?general-practitioner:Practitioner.name=Joe&general-practitioner.address-state=MN")]
+    [InlineData("patients whose GP's address state is MN and whose GP is a practitioner named Joe", "Patient?general-practitioner.address-state=MN&general-practitioner:Practitioner.name=Joe")]
+    [InlineData("patients whose GP is a practitioner named Joe and whose GP's name is Ann", "Patient?general-practitioner:Practitioner.name=Joe&general-practitioner.name=Ann")]
+    public void A_typed_and_an_untyped_possessive_are_one_record(string english, string query)
+    {
+        var result = Success(english);
+        Assert.Equal(query, result.Query!.Readable);
+        var warning = Assert.Single(Warnings(result));
+        Assert.StartsWith("whose GP", At(english, warning), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Two_different_types_of_one_chain_stay_apart()
+    {
+        Unwarned("patients whose GP is (a practitioner named Joe), and whose GP is (an organization named X)");
+    }
+
+    // Fix round 1: conditions about one element, split across a possessive said again.
+    [Theory]
+    [InlineData("care plans whose subject's characteristic is gender and subject's value is female", "CarePlan?subject.characteristic=gender&subject.value=female", "characteristic")]
+    [InlineData("encounters whose subject's characteristic is X1 and subject's value is V", "Encounter?subject.characteristic=X1&subject.value=V", "characteristic")]
+    [InlineData("concept maps whose source's context type is K and source's context is V", "ConceptMap?source.context-type=K&source.context=V", "ValueSet.useContext")]
+    [InlineData("observations whose subject is a group whose characteristic is X1, and whose subject is a group whose value is V", "Observation?subject:Group.characteristic=X1&subject:Group.value=V", "Group.characteristic")]
+    public void Conditions_about_one_element_across_possessives_warn(string english, string query, string element)
+    {
+        var result = Success(english);
+        Assert.Equal(query, result.Query!.Readable);
+        var warning = Assert.Single(ElementWarnings(result));
+        Assert.Contains("repeats of " + element, warning.Text, StringComparison.Ordinal);
+    }
+
+    // Fix round 1: an element whose composite is left out is still known (R170, third point).
+    [Theory]
+    [InlineData("STU3")]
+    [InlineData("R4")]
+    [InlineData("R5")]
+    public void Relates_to_on_a_document_reference_warns(string version)
+    {
+        var translator = version switch { "STU3" => Stu3, "R5" => R5, _ => R4 };
+        var result = Success("document references with relatesto DocumentReference/5 and relation replaces", translator);
+        Assert.Equal("DocumentReference?relatesto=DocumentReference/5&relation=replaces", result.Query!.Readable);
+        Assert.Contains("DocumentReference.relatesTo", Assert.Single(ElementWarnings(result)).Text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Relates_to_on_a_record_gives_both_warnings()
+    {
+        var result = Success("patients with a document reference with relatesto DocumentReference/5 and relation replaces");
+        Assert.Equal(
+            "Patient?_has:DocumentReference:patient:relatesto=DocumentReference/5&_has:DocumentReference:patient:relation=replaces",
+            result.Query!.Readable);
+        Assert.Single(RecordWarnings(result));
+        Assert.Single(ElementWarnings(result));
+    }
+
+    [Fact]
+    public void Every_element_of_a_left_out_composite_is_known()
+    {
+        var table = new CompositeTable(FhirDefinitions.For(FhirVersion.R5));
+        Assert.Contains(table.Elements(["Composition"]), e => e.Element == "section");
+        Assert.Contains(table.Elements(["DocumentReference"]), e => e.Element == "relatesTo");
+    }
+
+    // Fix round 1, R179: one parameter said twice about an element means two elements, as the query does.
+    [Fact]
+    public void One_parameter_twice_gives_no_element_warning()
+    {
+        Unwarned("observations with component code X and component code Y");
+        var result = Success("patients with an observation with component code X and component code Y");
+        Assert.Single(RecordWarnings(result));
+        Assert.Empty(ElementWarnings(result));
+    }
+
+    [Fact]
+    public void The_element_warning_names_two_different_parameters()
+    {
+        var warning = Assert.Single(Warnings(Success("observations with component code X and component code Y and component value over 5")));
+        Assert.Contains("one with component-code and another with component-value-quantity", warning.Text, StringComparison.Ordinal);
+    }
+
+    // Fix round 1: several types name the element without a type.
+    [Fact]
+    public void Several_types_name_the_element_without_a_type()
+    {
+        var warning = Assert.Single(Warnings(Success("value sets and code systems with context type K and context V and context quantity over 5", R5)));
+        Assert.Contains("repeats of useContext", warning.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain("ValueSet", warning.Text, StringComparison.Ordinal);
+    }
+
+    // Fix round 1: a possessive with no type names its link.
+    [Fact]
+    public void A_possessive_with_no_type_names_its_link()
+    {
+        var warning = Assert.Single(Warnings(Success("patients whose GP's name is Joe and GP's address state is MN")));
+        Assert.Contains("general-practitioner", warning.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain("resource", warning.Text, StringComparison.Ordinal);
+    }
+
+    // Fix round 1: a record with no noun phrase warns at its conditions.
+    [Fact]
+    public void A_record_with_no_noun_phrase_warns_at_its_conditions()
+    {
+        var definitions = FhirDefinitions.For(FhirVersion.R4);
+        var vocabulary = new Vocabulary(definitions, new TranslatorOptions());
+        var draft = Draft.ForType("Patient");
+        var link = definitions.Find("Observation", "patient")!;
+        var observation = new Noun(1, ["Observation"]) { Parent = draft.Noun, Steps = [new HasStep("Observation", "patient")], Link = link, Reverse = true };
+        var code = new ParameterCriterion(observation.Steps, "code", null, [new TokenValue(null, "K1")]);
+        var status = new ParameterCriterion(observation.Steps, "status", null, [new TokenValue(null, "final")]);
+        var grouped = RecordGrouping.Group(
+            draft.Add(new ParsedCriterion(code, 5, 4, observation)).Add(new ParsedCriterion(status, 20, 6, observation)), vocabulary, []);
+        var warning = Assert.Single(grouped.MessagesInOrder());
+        Assert.Equal((5, 21), (warning.Start, warning.Length));
     }
 
     // Task 13: a criterion from raw is never part of a composite.

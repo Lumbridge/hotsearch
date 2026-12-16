@@ -48,8 +48,9 @@ internal static class RecordGrouping
         }
 
         var before = draft.CriteriaInOrder();
-        var elements = new List<ElementConditions>();
-        var criteria = Combine(before, table, Repeats, elements);
+        var same = SameRecords(before);
+        var taken = new HashSet<int>();
+        var criteria = Combine(before, table, Repeats, taken);
         var grouped = ReferenceEquals(criteria, before) ? draft : draft with { Criteria = ToChain(criteria) };
         var subject = draft.Noun;
         while (subject.Parent is { } parent)
@@ -57,14 +58,14 @@ internal static class RecordGrouping
             subject = parent;
         }
 
-        foreach (var warning in RecordWarnings(criteria, subject, vocabulary, tokens, Repeats))
+        foreach (var warning in RecordWarnings(criteria, same, subject, vocabulary, tokens, Repeats))
         {
             grouped = grouped.Add(warning);
         }
 
-        foreach (var element in elements)
+        foreach (var warning in ElementWarnings(before, same, taken, table))
         {
-            grouped = grouped.Add(ElementWarning(element));
+            grouped = grouped.Add(warning);
         }
 
         return grouped;
@@ -94,10 +95,10 @@ internal static class RecordGrouping
         return false;
     }
 
-    // The criteria with the conditions that a composite says replaced by it, the same list when nothing changes; and in
-    // elements, the conditions about an element that repeats that no composite took (R170).
+    // The criteria with the conditions that a composite says replaced by it, the same list when nothing changes. The
+    // indices of the conditions that a composite took are added to taken.
     private static IReadOnlyList<ParsedCriterion> Combine(
-        IReadOnlyList<ParsedCriterion> criteria, CompositeTable table, Func<Noun, bool> repeats, List<ElementConditions> elements)
+        IReadOnlyList<ParsedCriterion> criteria, CompositeTable table, Func<Noun, bool> repeats, HashSet<int> taken)
     {
         var replaced = new Dictionary<int, ParsedCriterion>();
         var removed = new HashSet<int>();
@@ -109,11 +110,7 @@ internal static class RecordGrouping
                 continue;
             }
 
-            // The conditions on the noun itself, with its path. An existence condition such as "with an organization"
-            // has the path of the noun around it, so it is not one of them.
-            var on = Enumerable.Range(0, criteria.Count)
-                .Where(i => ReferenceEquals(criteria[i].Noun, noun) && criteria[i].Criterion is ParameterCriterion p && p.Steps.Equals(noun.Steps))
-                .ToList();
+            var on = On(criteria, [noun]);
             if (on.Count < 2)
             {
                 continue;
@@ -132,7 +129,6 @@ internal static class RecordGrouping
                 }
             }
 
-            var taken = new HashSet<int>();
             foreach (var fit in Chosen(fits))
             {
                 var made = fit.Runs.Select(run => Composite(fit.Composite, run, noun, criteria)).ToList();
@@ -149,8 +145,6 @@ internal static class RecordGrouping
                     taken.UnionWith(fit.Runs[r]);
                 }
             }
-
-            Elements(noun, composites, on, taken, criteria, elements);
         }
 
         if (replaced.Count == 0)
@@ -214,6 +208,13 @@ internal static class RecordGrouping
 
         return runs;
     }
+
+    // The conditions on the nouns themselves, with their own paths. An existence condition such as "with an
+    // organization" has the path of the noun around it, so it is not one of them.
+    private static List<int> On(IReadOnlyList<ParsedCriterion> criteria, IReadOnlyCollection<Noun> nouns) =>
+        [.. Enumerable.Range(0, criteria.Count).Where(i =>
+            nouns.Contains(criteria[i].Noun, ReferenceEqualityComparer.Instance)
+            && criteria[i].Criterion is ParameterCriterion p && p.Steps.Equals(criteria[i].Noun.Steps))];
 
     private static int IndexOf(IReadOnlyList<string> codes, string code)
     {
@@ -293,58 +294,92 @@ internal static class RecordGrouping
         return new ParsedCriterion(criterion, start, end - start, noun);
     }
 
-    // R170: for each element that repeats and that a composite of the noun is about, the conditions about its components
-    // when two or more are and a composite did not take them all.
-    private static void Elements(
-        Noun noun, IReadOnlyList<SharedComposite> composites, List<int> on, HashSet<int> taken, IReadOnlyList<ParsedCriterion> criteria,
-        List<ElementConditions> elements)
+    // R170: for each element that repeats and that a composite of a record is about, a warning when two or more
+    // conditions on the record are about it and a composite did not take them all. A record here is all the nouns that
+    // are one record (R171, R178), and the element is known from every composite about it, also those left out as
+    // composites. Conditions that all use one parameter mean as many elements, as the query does: no warning (R179).
+    private static IEnumerable<Message> ElementWarnings(
+        IReadOnlyList<ParsedCriterion> criteria, Dictionary<Noun, Noun> same, HashSet<int> taken, CompositeTable table)
     {
-        var byElement = new Dictionary<string, SortedSet<int>>(StringComparer.Ordinal);
-        foreach (var composite in composites.Where(c => c.Repeats))
+        var records = criteria.Select(c => c.Noun).Distinct(ReferenceEqualityComparer.Instance).Cast<Noun>()
+            .Where(n => !n.AllTypes && n.Types.Count > 0)
+            .GroupBy(n => same[n], ReferenceEqualityComparer.Instance)
+            .OrderBy(g => ((Noun)g.Key!).Id);
+        foreach (var record in records)
         {
-            var about = on.Where(i => composite.ElementComponents.Contains(Code(criteria[i]), StringComparer.Ordinal)).ToList();
-            if (about.Count >= 2 && !about.All(taken.Contains))
+            var nouns = record.ToList();
+            var on = On(criteria, nouns);
+            if (on.Count < 2)
             {
-                if (!byElement.TryGetValue(composite.Element, out var set))
-                {
-                    byElement[composite.Element] = set = [];
-                }
-
-                set.UnionWith(about);
+                continue;
             }
-        }
 
-        foreach (var (element, indices) in byElement)
-        {
-            elements.Add(new ElementConditions(noun, element, [.. indices.Select(i => criteria[i])]));
+            var types = nouns.SelectMany(n => n.Types).Distinct(StringComparer.Ordinal).ToList();
+            var byElement = new Dictionary<string, (RepeatingElement Element, SortedSet<int> Conditions)>(StringComparer.Ordinal);
+            foreach (var element in table.Elements(types))
+            {
+                var about = on.Where(i => element.Parameters.Contains(Code(criteria[i]), StringComparer.Ordinal)).ToList();
+                if (about.Count >= 2 && !about.All(taken.Contains))
+                {
+                    if (!byElement.TryGetValue(element.Element, out var found))
+                    {
+                        byElement[element.Element] = found = (element, []);
+                    }
+
+                    found.Conditions.UnionWith(about);
+                }
+            }
+
+            foreach (var (element, indices) in byElement.Values)
+            {
+                var conditions = indices.Select(i => criteria[i]).ToList();
+                var names = conditions.Select(Code).ToList();
+                if (names.Distinct(StringComparer.Ordinal).Count() >= 2)
+                {
+                    yield return ElementWarning((Noun)record.Key!, types, element, conditions, names);
+                }
+            }
         }
     }
 
     // R170: the conditions can match different repeats of the element in one record. At the conditions, which the
-    // subject has no noun phrase for. Never a value.
-    private static Message ElementWarning(ElementConditions element)
+    // subject has no noun phrase for. Names two different parameters, and never a value.
+    private static Message ElementWarning(Noun record, List<string> types, RepeatingElement element, List<ParsedCriterion> conditions, List<string> names)
     {
-        var names = element.Conditions.Select(Code).ToList();
-        var type = element.Noun.Types.Count == 1 ? string.Join(' ', ResourceNames.Words(element.Noun.Types[0])) : "resource";
-        var start = element.Conditions.Min(c => c.Start);
-        var end = element.Conditions.Max(c => c.Start + c.Length);
+        var (start, length) = SpanOf(conditions);
+        var named = string.Join(" or ", element.Alternatives.Select(a =>
+            types.Count == 1 ? (a.Length == 0 ? types[0] : types[0] + "." + a) : (a.Length == 0 ? "the resource itself" : a)));
+        var (one, _) = Words(record);
         return new Message(
             Severity.Warning,
             MessageCodes.MayMatchDifferentRecords,
-            $"FHIR checks {List(names)} one at a time, so on one {type} they can match different repeats of {element.Element}: "
-            + $"one with {names[0]} and another with {names[1]}.",
+            $"FHIR checks {List(names)} one at a time, so on one {one} they can match different repeats of {named}: "
+            + $"one with {names[0]} and another with {names.First(n => n != names[0])}.",
             start,
-            end - start,
+            length,
             []);
     }
+
+    // The span from the first condition to the end of the last.
+    private static (int Start, int Length) SpanOf(IEnumerable<ParsedCriterion> conditions)
+    {
+        var start = conditions.Min(c => c.Start);
+        return (start, conditions.Max(c => c.Start + c.Length) - start);
+    }
+
+    // The singular and plural words of a noun: its type, or the link when the text names only that (whose GP's).
+    private static (string One, string Plural) Words(Noun noun, Vocabulary? vocabulary = null) =>
+        noun.Types.Count == 1 && !noun.AnyType
+            ? (string.Join(' ', ResourceNames.Words(noun.Types[0])), vocabulary?.Resources.Plural(noun.Types[0]) ?? noun.Types[0])
+            : noun.Link is { } link ? (link.Code, link.Code + "s") : ("resource", "resources");
 
     // A warning for each record with two or more conditions written apart, its own or those of nouns inside it (R137).
     // A possessive or "whose P is" said again is the same record (R171). An outer record with exactly the conditions of
     // a record inside it gives no warning of its own (R172).
     private static IEnumerable<Message> RecordWarnings(
-        IReadOnlyList<ParsedCriterion> criteria, Noun subject, Vocabulary vocabulary, IReadOnlyList<Token> tokens, Func<Noun, bool> repeats)
+        IReadOnlyList<ParsedCriterion> criteria, Dictionary<Noun, Noun> same, Noun subject, Vocabulary vocabulary, IReadOnlyList<Token> tokens,
+        Func<Noun, bool> repeats)
     {
-        var same = SameRecords(criteria);
         Noun? Outer(Noun noun) => noun.Parent is { } parent ? same[parent] : null;
 
         var records = new Dictionary<Noun, List<ParsedCriterion>>(ReferenceEqualityComparer.Instance);
@@ -386,8 +421,10 @@ internal static class RecordGrouping
 
         foreach (var (noun, conditions) in records.OrderBy(r => r.Key.Id))
         {
-            if (conditions.Count >= 2 && !HasInnerWithSame(noun, conditions.Count) && Span(noun, tokens) is { } span)
+            if (conditions.Count >= 2 && !HasInnerWithSame(noun, conditions.Count))
             {
+                // A noun with no noun phrase in the text warns at its conditions.
+                var span = Span(noun, tokens) ?? SpanOf(conditions);
                 yield return new Message(
                     Severity.Warning,
                     MessageCodes.MayMatchDifferentRecords,
@@ -413,7 +450,7 @@ internal static class RecordGrouping
         }
 
         var same = new Dictionary<Noun, Noun>(ReferenceEqualityComparer.Instance);
-        var firsts = new Dictionary<(Noun Outer, ValueList<PathStep> Steps), Noun>(new OuterAndSteps());
+        var firsts = new List<(Noun Outer, Noun First)>();
         foreach (var noun in all.OrderBy(n => n.Id).ThenBy(n => n.Steps.Count))
         {
             if (noun.Parent is not { } parent || noun.Form != NounForm.Whose)
@@ -422,16 +459,42 @@ internal static class RecordGrouping
                 continue;
             }
 
-            var key = (same[parent], noun.Steps);
-            if (!firsts.TryGetValue(key, out var first))
+            var outer = same[parent];
+            var first = firsts.FirstOrDefault(f => ReferenceEquals(f.Outer, outer) && SameSteps(f.First.Steps, noun.Steps)).First;
+            if (first is null)
             {
-                firsts[key] = first = noun;
+                firsts.Add((outer, noun));
+                first = noun;
             }
 
             same[noun] = first;
         }
 
         return same;
+    }
+
+    // R178: steps that reach the same record. A chain with no type is the same as one with a type; two types are not.
+    private static bool SameSteps(ValueList<PathStep> a, ValueList<PathStep> b)
+    {
+        if (a.Count != b.Count)
+        {
+            return false;
+        }
+
+        for (var i = 0; i < a.Count; i++)
+        {
+            var same = (a[i], b[i]) switch
+            {
+                (ChainStep x, ChainStep y) => x.Code == y.Code && (x.TargetType is null || y.TargetType is null || x.TargetType == y.TargetType),
+                var (x, y) => x.Equals(y),
+            };
+            if (!same)
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     // The words of the noun phrase in the text.
@@ -451,9 +514,7 @@ internal static class RecordGrouping
     private static string WarningText(Noun record, Noun subject, List<ParsedCriterion> conditions, Vocabulary vocabulary)
     {
         var names = conditions.Select(c => RelativeName((ParameterCriterion)c.Criterion, record)).ToList();
-        var (one, plural) = record.Types.Count == 1
-            ? (string.Join(' ', ResourceNames.Words(record.Types[0])), vocabulary.Resources.Plural(record.Types[0]))
-            : ("resource", "resources");
+        var (one, plural) = Words(record, vocabulary);
         var subjects = subject.Types.Count == 1 && !subject.AllTypes ? vocabulary.Resources.Plural(subject.Types[0]) : "resources";
         return $"FHIR checks {List(names)} of {ResourceNames.Article(one)} {one} one at a time, so they can match different {plural}: "
             + $"this also finds {subjects} with one {one} with {names[0]} and another with {names[1]}.";
@@ -495,19 +556,6 @@ internal static class RecordGrouping
     {
         public IEnumerable<int> Parts => Runs.SelectMany(r => r);
     }
-
-    /// <summary>Conditions on a noun about an element that repeats, which can match different repeats of it.</summary>
-    private sealed record ElementConditions(Noun Noun, string Element, List<ParsedCriterion> Conditions);
-
-    // Keys of an outer noun, compared as one object, and steps, compared by value.
-    private sealed class OuterAndSteps : IEqualityComparer<(Noun Outer, ValueList<PathStep> Steps)>
-    {
-        public bool Equals((Noun Outer, ValueList<PathStep> Steps) x, (Noun Outer, ValueList<PathStep> Steps) y) =>
-            ReferenceEquals(x.Outer, y.Outer) && x.Steps.Equals(y.Steps);
-
-        public int GetHashCode((Noun Outer, ValueList<PathStep> Steps) obj) =>
-            HashCode.Combine(RuntimeHelpers.GetHashCode(obj.Outer), obj.Steps);
-    }
 }
 
 /// <summary>A composite that every type of a noun has, with the parameters that its components are.</summary>
@@ -520,6 +568,18 @@ internal static class RecordGrouping
 internal sealed record SharedComposite(
     string Code, IReadOnlyList<string> Components, bool Repeats, bool AboutElement, string Element, IReadOnlyList<string> ElementComponents);
 
+/// <summary>An element that repeats and that a composite is about, with the parameters inside it.</summary>
+/// <param name="Alternatives">
+/// The element from its type, such as component, for each part of the composite's expression; empty for the resource
+/// itself, as one part of a combo.
+/// </param>
+/// <param name="Parameters">The parameters of the composite's components that read only inside the element.</param>
+internal sealed record RepeatingElement(IReadOnlyList<string> Alternatives, IReadOnlyList<string> Parameters)
+{
+    /// <summary>The element, as a key and for tests: the alternatives joined with or.</summary>
+    public string Element => string.Join(" or ", Alternatives);
+}
+
 /// <summary>
 /// The composites of each type of one version whose components are the same as parameters: the composite's expression
 /// with the component's reads the same element as the parameter's (R139). The others are left out.
@@ -527,6 +587,7 @@ internal sealed record SharedComposite(
 internal sealed class CompositeTable
 {
     private readonly Dictionary<string, List<SharedComposite>> _byType = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, List<RepeatingElement>> _elements = new(StringComparer.Ordinal);
     private readonly Dictionary<string, IReadOnlyList<SharedComposite>> _shared = [];
     private readonly Lock _lock = new();
 
@@ -551,8 +612,16 @@ internal sealed class CompositeTable
             }
 
             _byType[type] = list;
+            _elements[type] = [.. definitions.ParametersFor(type)
+                .Where(p => p.Type == ParameterType.Composite && p.Repeats)
+                .Select(p => Element(p, type, definitions))
+                .OfType<RepeatingElement>()];
         }
     }
+
+    /// <summary>The elements that repeat and that a composite of any of the types is about.</summary>
+    public IReadOnlyList<RepeatingElement> Elements(IReadOnlyList<string> types) =>
+        [.. types.Where(_elements.ContainsKey).SelectMany(t => _elements[t])];
 
     /// <summary>The composites that every type has, with the same components.</summary>
     public IReadOnlyList<SharedComposite> Shared(IReadOnlyList<string> types)
@@ -584,6 +653,32 @@ internal sealed class CompositeTable
         }
 
         return result;
+    }
+
+    // The element that a composite about an element that repeats is about, with the parameters of its components that
+    // read only inside it; or null when fewer than two do. A composite left out of the table, such as relationship with
+    // its components the wrong way round, still says which element its parameters are in (R170).
+    private static RepeatingElement? Element(ParameterDefinition composite, string type, FhirDefinitions definitions)
+    {
+        if (Paths(composite.Expression, type) is not { } roots)
+        {
+            return null;
+        }
+
+        var inside = new List<string>();
+        foreach (var component in composite.Components)
+        {
+            var parameter = definitions.Find(type, component.Code);
+            if (parameter is not null && parameter.Type != ParameterType.Composite && Paths(parameter.Expression, type) is { } read
+                && read.All(path => roots.Any(root => path.StartsWith(root + ".", StringComparison.Ordinal))))
+            {
+                inside.Add(component.Code);
+            }
+        }
+
+        return inside.Count < 2
+            ? null
+            : new RepeatingElement([.. roots.Order(StringComparer.Ordinal).Select(r => r == type ? string.Empty : r.StartsWith(type + ".", StringComparison.Ordinal) ? r[(type.Length + 1)..] : r)], inside);
     }
 
     /// <summary>True when the composite has two or more components and each reads the element of its parameter.</summary>
