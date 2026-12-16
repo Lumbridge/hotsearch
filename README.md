@@ -10,19 +10,33 @@ Try it in the browser on the [demo site](https://lumbridge.github.io/hotsearch/)
 you type is not sent anywhere. For everyday use, the [tool](https://lumbridge.github.io/hotsearch/tool/) has one box for
 both directions, your server's address and capability statement, and a URL or curl command to copy.
 
-## Install from source
+## Install
 
-There is no published package yet. You need the .NET 10 SDK.
+The command line is the .NET tool [HotSearch.Cli](https://www.nuget.org/packages/HotSearch.Cli). It needs .NET 10.
 
 ```
-git clone <this repository>
+dotnet tool install --global HotSearch.Cli
+```
+
+The tool goes in `~/.dotnet/tools` (on Windows, `%USERPROFILE%\.dotnet\tools`). That folder must be on the PATH. To
+update it, use `dotnet tool update --global HotSearch.Cli`, and to remove it, `dotnet tool uninstall --global
+HotSearch.Cli`.
+
+On Windows without .NET, download `hotsearch-<version>-win-x64.zip`, or `-win-arm64.zip`, from the
+[releases](https://github.com/Lumbridge/hotsearch/releases), unzip it and run `hotsearch.exe`.
+
+The library is the package [HotSearch](https://www.nuget.org/packages/HotSearch): `dotnet add package HotSearch`.
+
+### From source
+
+You need the .NET 10 SDK. A build from source has the version `0.0.0-dev`.
+
+```
+git clone https://github.com/Lumbridge/hotsearch
 cd hotsearch
 dotnet pack src/HotSearch.Cli -c Release -o artifacts
 dotnet tool install --global HotSearch.Cli --add-source artifacts
 ```
-
-The tool goes in `~/.dotnet/tools` (on Windows, `%USERPROFILE%\.dotnet\tools`). That folder must be on the PATH. To
-remove the tool, use `dotnet tool uninstall --global HotSearch.Cli`.
 
 To try it without installing, use `dotnet run --project src/HotSearch.Cli -- "patients named Smith"`.
 
@@ -70,7 +84,8 @@ argument is wrong, and 2 when the text has more than one meaning.
 
 ## Use from C#
 
-Add a project reference to `src/HotSearch/HotSearch.csproj`. Then:
+Add the package `HotSearch` (`dotnet add package HotSearch`), or a project reference to
+`src/HotSearch/HotSearch.csproj`. Then:
 
 ```csharp
 using HotSearch;

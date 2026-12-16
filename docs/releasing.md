@@ -77,9 +77,11 @@ Once that pull request is merged:
 
 From then on, each release that is not a prerelease sends its own pull request.
 
-## After the first release
+## Later
 
-- Change the Install section of `README.md` to the NuGet and winget commands.
-- Turn on package validation against the release, so that a change to the public interface is reported by the build:
-  `<EnablePackageValidation>true</EnablePackageValidation>` and
-  `<PackageValidationBaselineVersion>0.1.0</PackageValidationBaselineVersion>` in both packable projects.
+- When `Lumbridge.Hotsearch` is in winget, add `winget install Lumbridge.Hotsearch` to the Install section of
+  `README.md`.
+- From 1.0, turn on package validation against the last release, so that a break of the public interface stops the
+  build: `<EnablePackageValidation>true</EnablePackageValidation>` and
+  `<PackageValidationBaselineVersion>1.0.0</PackageValidationBaselineVersion>` in both packable projects. Before 1.0
+  a break is allowed in a minor version, so the check would only get in the way.
