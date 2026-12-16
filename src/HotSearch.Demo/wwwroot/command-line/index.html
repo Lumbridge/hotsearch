@@ -28,7 +28,7 @@
         <div class="row">
             <div class="english">
                 <h1>Hotsearch on the command line</h1>
-                <p class="lead">The translator of these pages, in a terminal. Give it what you want to find in plain English, and it prints the FHIR search. Give it a search, and it prints the English.</p>
+                <p class="lead">The translator of these pages, in a terminal. Give it what you want to find in plain English, and it prints the FHIR search. Give it <code>explain</code> and a search, and it prints the English.</p>
             </div>
             <div class="about">
                 <p>It only writes the search. It does not send it, and it does not need your server.</p>
@@ -90,7 +90,7 @@
             <div class="row">
                 <div class="english">
                     <h2 id="more-than-one-meaning-title">When a sentence has more than one meaning</h2>
-                    <p>Hotsearch prints each search that the sentence can mean, with English that means only that one, and does not choose. Run it again with the English you meant.</p>
+                    <p>Hotsearch prints each search that the sentence can mean, with English that means only that one, and does not choose: it exits with 2. Run it again with the English you meant.</p>
                     <pre class="terminal"><code>$ hotsearch "patients born after 01/02/1980"
 ambiguous: The text has 2 readings. Say which is meant:
   1. Patient?birthdate=gt1980-02-01

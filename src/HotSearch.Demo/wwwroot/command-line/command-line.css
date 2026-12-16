@@ -31,7 +31,8 @@
     font-size: inherit;
 }
 
-.command-line .guide .english > * + * {
+/* Space between the paragraphs of a section, but not in a run, where what is printed is level with the arrow. */
+.command-line .guide > .row > .english > * + * {
     margin-top: .75rem;
 }
 
@@ -95,6 +96,14 @@
     /* The halves of a run lie one under the other, and the arrow sits where they meet, pointing down. */
     .run > :has(> .seam) {
         padding-top: 1.15rem;
+    }
+
+    /* A terminal keeps its columns, so that the ^^^ under a text still points at it. It scrolls inside itself. */
+    .command-line .terminal {
+        font-size: .875rem;
+        white-space: pre;
+        overflow-wrap: normal;
+        overflow-x: auto;
     }
 
     /* White between two runs, so that what one prints does not run into the next. */
