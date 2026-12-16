@@ -22,7 +22,6 @@ translator **(call)**.
 ## Non-goals
 
 - Sending a query to a server, or showing made-up results.
-- Putting the site online. The repository is private, and publishing is the owner's decision.
 - Reading a capability statement in the page. The command line does that.
 - Links that hold the text. A text can contain patient details, and a URL ends up in histories and logs **(call)**.
 
@@ -60,10 +59,9 @@ under the English.
 
 A text can be at most 500 characters on the page **(call)**.
 
-Known limit: an ambiguous text that links three or more records, such as `patients` and then `with a condition with code
-C` four times, makes the page stop for seconds, and for most of a minute when there are more. The time goes to the
-English of each reading, in the library (Task 13 of the build plan, fix round 1). The limit on the length does not
-prevent it. Check it again when that fix is in.
+Known limit: an ambiguous text that links three or more records, such as `patients` and then `with an observation with
+code C and status final` three times, can make the page stop for a few seconds (0.5 to 7 s measured). The time goes to
+the English of up to 32 readings, in the library.
 
 ## Constraints
 

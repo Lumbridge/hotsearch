@@ -22,6 +22,9 @@ dotnet publish src/HotSearch.Demo -c Release -o artifacts/demo
 server must send `.wasm` files as `application/wasm`. The first visit downloads about 3 MB when the server uses the
 `.br` files that are next to the others, and about 10 MB when it does not.
 
+On GitHub, `.github/workflows/pages.yml` tests and publishes the site to GitHub Pages each time that the library or the
+demo changes on `main`. It starts to do that when Pages is turned on: Settings, Pages, Source: GitHub Actions.
+
 ## Where things are
 
 | File | What it has |
@@ -31,4 +34,5 @@ server must send `.wasm` files as `application/wasm`. The first visit downloads 
 | `Marks.cs`, `QueryParts.cs` | The words to underline, and the parts of a query. |
 | `*.razor`, `wwwroot` | What the page looks like. |
 
-A text on the page can be at most 500 characters.
+A text on the page can be at most 500 characters. An ambiguous text that links three or more records can still make the
+page stop for a few seconds.

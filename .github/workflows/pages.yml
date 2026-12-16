@@ -1,0 +1,53 @@
+name: Demo site
+
+# Publishes src/HotSearch.Demo to GitHub Pages when something that it is made of changes on main.
+# A push does nothing until Pages is turned on for the repository (Settings, Pages, Source: GitHub Actions).
+on:
+  push:
+    branches: [main]
+    paths:
+      - src/HotSearch/**
+      - src/HotSearch.Demo/**
+      - tests/HotSearch.Demo.Tests/**
+      - Directory.Build.props
+      - Directory.Packages.props
+      - global.json
+      - nuget.config
+      - .github/workflows/pages.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push waits for the one that is being published, so that a site is never left half published.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.event_name == 'workflow_dispatch' || github.event.repository.has_pages
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+      - run: dotnet test tests/HotSearch.Demo.Tests --configuration Release
+      - run: dotnet publish src/HotSearch.Demo --configuration Release --output artifacts/demo
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: artifacts/demo/wwwroot
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5
