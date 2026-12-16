@@ -377,12 +377,19 @@ internal sealed class FilterBuilder
             return filter.Expression;
         }
 
-        if (parsed.Criterion is not ParameterCriterion criterion)
+        // Raw is text that the user wants as it is, and a filter would say it in another way (R210).
+        if (parsed.Raw || parsed.Criterion is not ParameterCriterion criterion)
         {
             return Refuse("a raw parameter", Split);
         }
 
+        // The test has only the code. The links before it are in the path that is written for the record, so they must be its.
         var (code, modifier) = (criterion.Code, criterion.Modifier);
+        if (!RecordGrouping.SameSteps(criterion.Steps, record.Steps))
+        {
+            return Refuse($"{code} of another resource", Split);
+        }
+
         var parameter = Parameter(record, code);
         if (parameter is null || NotSayable.Contains(code, StringComparer.Ordinal) || !FilterReader.IsName(code)
             || parameter.Type is ParameterType.Special or ParameterType.Composite)

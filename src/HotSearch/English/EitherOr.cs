@@ -771,7 +771,7 @@ internal sealed class EitherOr
 
         // True when it has a condition on the same parameter of the same record.
         public bool Says(ParsedCriterion word) =>
-            Criteria.Concat(Groups.SelectMany(g => g[0].Criteria())).Any(c => ReferenceEquals(c.Noun, word.Noun)
+            Criteria.Concat(Groups.SelectMany(g => g[0].Criteria())).Any(c => !c.Raw && ReferenceEquals(c.Noun, word.Noun)
                 && c.Criterion is ParameterCriterion criterion && word.Criterion is ParameterCriterion said && criterion.Code == said.Code);
 
         // Each arrangement of a bracket has the same criteria.

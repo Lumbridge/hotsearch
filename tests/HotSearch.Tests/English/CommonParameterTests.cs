@@ -406,6 +406,49 @@ public class CommonParameterTests
         }
     }
 
+    // R210: raw is never in a _filter, with a link or without, and it is not one of the values of another condition.
+    [Theory]
+    [InlineData("patients raw \"organization.name=Acme\" or born after 1980")]
+    [InlineData("observations raw \"encounter.status=finished\" or with status final")]
+    [InlineData("observations raw \"patient._id=5\" or with status final")]
+    [InlineData("encounters raw \"patient.identifier=X\" or raw \"identifier=Y\"")]
+    [InlineData("observations with code 1 or raw \"_has:Observation:has-member:code=1\"")]
+    [InlineData("patients raw \"general-practitioner.name=Jones\" or born after 1980")]
+    [InlineData("patients raw \"name=Smith\" or born after 1980")]
+    [InlineData("patients named Smith or raw \"name=Jones\"")]
+    [InlineData("patients raw \"gender=male\" or raw \"gender=female\"")]
+    [InlineData("patients raw \"organization.name=Acme\" or raw \"organization.name=Bupa\"")]
+    [InlineData("patients raw \"organization.name=Acme\" or raw \"organization.name=Acme\"")]
+    [InlineData("patients either raw \"organization.name=Acme\" or born after 1980")]
+    [InlineData("patients with an organization named Acme or raw \"partof.name=Acme\"")]
+    public void Raw_beside_or_needs_a_filter_that_cannot_say_it(string text)
+    {
+        var message = FailedWith(text, MessageCodes.OrNeedsFilter);
+        Assert.Contains("a raw parameter", message.Text, StringComparison.Ordinal);
+    }
+
+    // Raw beside a filter, and not in it.
+    [Theory]
+    [InlineData("patients raw \"organization.name=Acme\" and (named Smith or born after 1980)", "Patient?organization.name=Acme&_filter=name sw \"Smith\" or birthdate gt 1980")]
+    [InlineData("patients with gender male or female and raw \"link:Patient.gender=male\"", "Patient?gender=male,female&link:Patient.gender=male")]
+
+    // Raw takes nothing from a composite that the rest of the text makes (design rule 4).
+    [InlineData("observations with component code X and component value over 5 and raw \"component-code=Y\"", "Observation?component-code-value-quantity=X$gt5&component-code=Y")]
+    [InlineData("observations with component code X and raw \"component-code=Y\" and component value over 5", "Observation?component-code-value-quantity=X$gt5&component-code=Y")]
+    public void Raw_changes_no_other_condition(string text, string query)
+    {
+        var result = Success(text);
+        Assert.Equal(query, result.Query!.Readable);
+        Assert.DoesNotContain(result.Messages, m => m.Code == MessageCodes.MayMatchDifferentRecords);
+    }
+
+    // The note is about the gender of the patient: raw on the gender of a linked patient does not answer it.
+    [Theory]
+    [InlineData("patients with gender not male and raw \"link:Patient.gender:missing=false\"", true)]
+    [InlineData("patients with gender not male and raw \"gender:missing=false\"", false)]
+    public void Raw_on_a_linked_record_does_not_answer_a_note(string text, bool noted) =>
+        Assert.Equal(noted, Success(text).Messages.Any(m => m.Code == MessageCodes.NotIncludesMissing));
+
     // R112: raw cannot set what the model holds itself.
     [Theory]
     [InlineData("observations and conditions raw \"_type=Patient\"", FhirVersion.R4)]

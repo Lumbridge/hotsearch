@@ -126,7 +126,8 @@ internal static class RecordGrouping
                 continue;
             }
 
-            var on = On(criteria, [noun]);
+            // Raw is not a part of a composite, and does not keep the other conditions from being one.
+            var on = On(criteria, [noun]).FindAll(i => !criteria[i].Raw);
             if (on.Count < 2)
             {
                 continue;
@@ -336,7 +337,7 @@ internal static class RecordGrouping
             foreach (var element in table.Elements(types))
             {
                 var about = on.Where(i => element.Parameters.Contains(Code(criteria[i]), StringComparer.Ordinal)).ToList();
-                if (about.Count >= 2 && !about.All(taken.Contains))
+                if (about.Count >= 2 && !about.All(i => taken.Contains(i) || (criteria[i].Raw && about.Exists(taken.Contains))))
                 {
                     if (!byElement.TryGetValue(element.Element, out var found))
                     {
@@ -494,7 +495,7 @@ internal static class RecordGrouping
     }
 
     // R178: steps that reach the same record. A chain with no type is the same as one with a type; two types are not.
-    private static bool SameSteps(ValueList<PathStep> a, ValueList<PathStep> b)
+    internal static bool SameSteps(ValueList<PathStep> a, ValueList<PathStep> b)
     {
         if (a.Count != b.Count)
         {

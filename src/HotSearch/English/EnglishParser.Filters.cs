@@ -97,7 +97,8 @@ internal sealed partial class EnglishParser
         foreach (var note in Chain<NotNote>.InOrder(draft.NotNotes))
         {
             var start = _tokens[note.From].Start;
-            bool IsAbout(ParsedCriterion c) => ReferenceEquals(c.Noun, note.Noun) && c.Criterion is ParameterCriterion criterion && criterion.Code == note.Code;
+            bool IsAbout(ParsedCriterion c) => ReferenceEquals(c.Noun, note.Noun) && c.Criterion is ParameterCriterion criterion
+                && criterion.Code == note.Code && criterion.Steps.Equals(note.Noun.Steps);
 
             // "with any gender", or another condition on gender that needs a value, already leaves them out when both must
             // match.
@@ -140,10 +141,11 @@ internal sealed partial class EnglishParser
     }
 
     // "gender male or with gender female": one criterion with every value, when the conditions are the same but for the value;
-    // or null. On a path that can reach several records, they must be about one, or be all that is said about each.
+    // or null. On a path that can reach several records, they must be about one, or be all that is said about each. Raw stays
+    // as it is, so it is not one of them (R210).
     private ParsedCriterion? AsList(Condition either, IReadOnlyList<ParsedCriterion> all)
     {
-        if (either.Parts[0].Criterion is not { Criterion: ParameterCriterion first } head
+        if (either.Parts[0].Criterion is not { Raw: false, Criterion: ParameterCriterion first } head
             || first.Modifier is Modifier.Not or Modifier.NotIn or Modifier.Missing)
         {
             return null;
@@ -152,7 +154,7 @@ internal sealed partial class EnglishParser
         var parts = new List<ParsedCriterion>();
         foreach (var part in either.Parts)
         {
-            if (part.Criterion is not { Criterion: ParameterCriterion c } parsed || c.Code != first.Code || c.Modifier != first.Modifier || !c.Steps.Equals(first.Steps))
+            if (part.Criterion is not { Raw: false, Criterion: ParameterCriterion c } parsed || c.Code != first.Code || c.Modifier != first.Modifier || !c.Steps.Equals(first.Steps))
             {
                 return null;
             }
@@ -172,7 +174,6 @@ internal sealed partial class EnglishParser
             Criterion = first with { Values = Once(parts.SelectMany(p => ((ParameterCriterion)p.Criterion).Values)) },
             Length = end - head.Start,
             ValueLength = head.ValueStart < 0 ? 0 : parts.Max(p => p.ValueStart + p.ValueLength) - head.ValueStart,
-            Raw = parts.Exists(p => p.Raw),
         };
 
         bool IsInside(Noun? noun)
@@ -262,8 +263,8 @@ internal sealed partial class EnglishParser
     // True where the condition after an "or" is the one before it with another value, as in "with gender male or with gender
     // female with an observation".
     private static bool SaysAgain(Condition either) =>
-        either.Parts.Zip(either.Parts.Skip(1)).Any(p => p.First.Criteria().Last() is { Criterion: ParameterCriterion before } first
-            && p.Second.Criteria().First() is { Criterion: ParameterCriterion after } second
+        either.Parts.Zip(either.Parts.Skip(1)).Any(p => p.First.Criteria().Last() is { Raw: false, Criterion: ParameterCriterion before } first
+            && p.Second.Criteria().First() is { Raw: false, Criterion: ParameterCriterion after } second
             && ReferenceEquals(first.Noun, second.Noun) && before.Code == after.Code && before.Modifier == after.Modifier);
 
     // "observations with an encounter": the encounter that the observation refers to, or one that refers to the observation,

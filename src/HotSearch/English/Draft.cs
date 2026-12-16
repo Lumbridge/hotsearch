@@ -25,7 +25,8 @@ internal sealed record ParsedCriterion(Criterion Criterion, int Start, int Lengt
     public string? LinkType { get; init; }
 
     /// <summary>
-    /// True for a criterion that <c>raw</c> gave, which says exactly what the text wrote: it is never part of a composite.
+    /// True for a criterion that <c>raw</c> gave, which says exactly what the text wrote: it is never part of a composite, of a
+    /// list of values or of a filter (R210). It belongs to the subject, also when it has links of its own.
     /// </summary>
     public bool Raw { get; init; }
 
