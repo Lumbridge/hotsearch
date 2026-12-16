@@ -526,6 +526,12 @@ public class RequestValidatorTests
     [InlineData("Encounter?length=gt10|http://unitsofmeasure.org|min&length=lt5|http://unitsofmeasure.org|min")]
     [InlineData("Encounter?length=gt10||min&length=lt5||min")]
     [InlineData("Encounter?length=ge10&length=le5")]
+
+    // A8: through a chain whose every link cannot repeat, the conditions are about one resource.
+    [InlineData("Encounter?patient.gender=male&patient.gender=female")]
+    [InlineData("Observation?subject:Patient.gender=male&subject:Patient.gender=female")]
+    [InlineData("Observation?encounter.patient.birthdate=lt1980&encounter.patient.birthdate=gt1990")]
+    [InlineData("Observation?subject.gender=male&subject.gender=female")]
     public void A_condition_that_can_never_match_warns(string query)
     {
         var message = One(ReadMessages(query), "never-matches");
@@ -545,8 +551,13 @@ public class RequestValidatorTests
     [InlineData("Observation?code=http://loinc.org|&code=1")]
     [InlineData("Observation?subject=Patient/1&subject=2")]
     [InlineData("Observation?subject=Patient/1&subject=Group/1")]
-    [InlineData("Observation?subject:Patient.gender=male&subject:Patient.gender=female")]
     [InlineData("Patient?_has:Observation:patient:status=final&_has:Observation:patient:status=amended")]
+
+    // A link that can repeat can lead to two resources, and another chain to another one.
+    [InlineData("Patient?general-practitioner:Practitioner.gender=male&general-practitioner:Practitioner.gender=female")]
+    [InlineData("Encounter?patient.gender=male&subject:Patient.gender=female")]
+    [InlineData("Encounter?patient.gender=male&patient.gender=male")]
+    [InlineData("Claim?encounter.patient.birthdate=lt1980&encounter.patient.birthdate=gt1990")]
     [InlineData("ValueSet?name=A&name=B")]
     [InlineData("ValueSet?name:exact=A&name=B")]
     [InlineData("Patient?family:exact=A&family:exact=B")]
@@ -575,6 +586,27 @@ public class RequestValidatorTests
     [InlineData("Condition?onset-age=gt5|http://unitsofmeasure.org|a&onset-age=lt3|http://unitsofmeasure.org|a")]
     public void A_condition_that_can_match_does_not_warn(string query) =>
         Assert.DoesNotContain(ReadMessages(query), m => m.Code == "never-matches");
+
+    [Fact]
+    public void Never_matches_through_a_chain_names_the_chain()
+    {
+        var message = One(ReadMessages("Encounter?patient.gender=male&patient.gender=female"), "never-matches");
+        Assert.Contains("patient.gender", message.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain("female", message.Text, StringComparison.Ordinal);
+    }
+
+    // A7: a count returns no resources, so an include brings in nothing.
+    [Theory]
+    [InlineData("Patient?_summary=count&_revinclude=Observation:patient")]
+    [InlineData("Observation?_include=Observation:subject&_summary=count")]
+    public void An_include_with_a_count_warns(string query) =>
+        Assert.Equal(Severity.Warning, One(ReadMessages(query), "include-with-count").Severity);
+
+    [Theory]
+    [InlineData("Patient?_summary=count")]
+    [InlineData("Patient?_summary=true&_revinclude=Observation:patient")]
+    public void A_count_alone_has_no_include_warning(string query) =>
+        Assert.DoesNotContain(ReadMessages(query), m => m.Code == "include-with-count");
 
     [Fact]
     public void Never_matches_is_about_the_second_criterion()

@@ -861,6 +861,47 @@ public class ComparisonTests
             ["Observation?value-concept=LA6576-8", "Observation?value-string=LA6576-8"],
             Readings("observations with value LA6576-8").Order(StringComparer.Ordinal));
 
+    // R215: a plain word is the text, so a coded value is not found by its code. The warning names the coded parameter and
+    // suggests it; the text names no word of the value.
+    [Theory]
+    [InlineData("observations with value positive", "value positive", "value concept positive", "Observation?value-concept=positive")]
+    [InlineData("observations whose value is positive", "value is positive", "value concept is positive", "Observation?value-concept=positive")]
+    [InlineData("observations with value positive or negative", "value positive", "value concept positive", "Observation?value-concept=positive,negative")]
+    [InlineData("observations with value May and status final", "value May", "value concept May", "Observation?value-concept=May&status=final")]
+    [InlineData(
+        "patients with an observation with value positive",
+        "value positive",
+        "value concept positive",
+        "Patient?_has:Observation:patient:value-concept=positive")]
+    public void A_plain_word_after_value_warns_that_codes_are_not_searched(string text, string at, string suggestion, string query)
+    {
+        foreach (var translator in new[] { R4, new SearchTranslator(FhirVersion.Stu3) })
+        {
+            var result = Success(text, translator);
+            Assert.Contains("value-string", result.Query!.Readable, StringComparison.Ordinal);
+            var message = Assert.Single(result.Messages, m => m.Severity == Severity.Warning);
+            Assert.Equal("value-as-text", message.Code);
+            Assert.Contains("value-concept", message.Text, StringComparison.Ordinal);
+            Assert.DoesNotContain(at.Split(' ')[^1], message.Text, StringComparison.Ordinal);
+            Assert.Equal(at, At(text, message));
+            Assert.Equal([suggestion], message.Suggestions);
+            Assert.Equal(query, Query(Replace(text, message), translator));
+        }
+    }
+
+    [Theory]
+    [InlineData("observations with value \"positive\"")]
+    [InlineData("observations with value string abc")]
+    [InlineData("observations with value 5 mg")]
+    [InlineData("observations with value LOINC LA6576-8")]
+    [InlineData("groups with value abc")]
+    public void A_value_that_says_its_kind_has_no_warning(string text) =>
+        Assert.DoesNotContain(Translate(text).Messages, m => m.Code == "value-as-text");
+
+    [Fact]
+    public void A_word_that_can_be_a_code_has_no_warning() =>
+        Assert.DoesNotContain(Translate("observations with value LA6576-8").Readings.SelectMany(r => r.Messages), m => m.Code == "value-as-text");
+
     [Theory]
     [InlineData("observations with value gt5", "over 5")]
     [InlineData("observations with value-quantity gt5", "over 5")]

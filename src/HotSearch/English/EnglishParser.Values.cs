@@ -14,6 +14,9 @@ internal enum ValueWarning
 
     /// <summary>A name given as the id of a reference.</summary>
     WordAsId,
+
+    /// <summary>A plain word after <c>value</c>, read as text where the type also has a coded value (R215).</summary>
+    WordAsText,
 }
 
 /// <summary>A value that was read.</summary>

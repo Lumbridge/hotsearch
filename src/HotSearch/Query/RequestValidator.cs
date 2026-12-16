@@ -98,6 +98,11 @@ internal static class RequestValidator
                 Error(MessageCodes.IncludeWithSummaryText, "_summary=text cannot be used with _include or _revinclude.");
             }
 
+            if (request.Includes.Count > 0 && request.Options.Summary == "count")
+            {
+                Warning(MessageCodes.IncludeWithCount, "A count returns no resources, only how many match, so the include brings in nothing.");
+            }
+
             CheckOptions(request.Options);
             return _messages;
         }
@@ -552,27 +557,46 @@ internal static class RequestValidator
         // R45: criteria of a parameter that does not repeat, which together can never match.
         private void CheckNeverMatches()
         {
-            foreach (var (index, code) in NeverMatches.Find(request.Criteria, NotRepeated))
+            foreach (var (index, steps, code) in NeverMatches.Find(request.Criteria, NotRepeated))
             {
                 _source = new MessageSource(index, MessagePart.Whole);
                 Warning(
                     MessageCodes.NeverMatches,
-                    $"These conditions on {code} can never match together: a resource has only one {code}.");
+                    steps.Count == 0
+                        ? $"These conditions on {code} can never match together: a resource has only one {code}."
+                        : $"These conditions on {string.Concat(steps.Select(s => ((ChainStep)s).Code + "."))}{code} can never match together: each link of the chain leads to one resource, which has only one {code}.");
             }
 
             _source = MessageSource.Whole;
         }
 
-        // The parameter of the first type, when every type of the search has it and none repeats it.
-        private ParameterDefinition? NotRepeated(string code)
+        // The parameter of the first type, when every type of the search has it and none repeats it. Through a chain (A8),
+        // every link must not repeat, since a link that can repeat can lead to two resources; a type that has no such link
+        // or parameter matches neither condition, so only the others count, and they must agree on the kind of value.
+        private ParameterDefinition? NotRepeated(IReadOnlyList<PathStep> steps, string code)
         {
-            if (_types.Count == 0)
+            if (steps.Count == 0)
             {
-                return null;
+                var own = _types.Select(t => definitions.Find(t, code)).ToList();
+                return own.Count > 0 && own.All(p => p is { Repeats: false }) ? own[0] : null;
             }
 
-            var found = _types.Select(t => definitions.Find(t, code)).ToList();
-            return found.All(p => p is { Repeats: false }) ? found[0] : null;
+            var types = _types;
+            foreach (var chain in steps.Cast<ChainStep>())
+            {
+                var links = types.Select(t => definitions.Find(t, chain.Code)).OfType<ParameterDefinition>().ToList();
+                if (links.Count == 0 || !links.All(l => l is { Type: ParameterType.Reference, Repeats: false }))
+                {
+                    return null;
+                }
+
+                types = chain.TargetType is { } target ? [target] : SearchPaths.Targets(types, chain.Code, definitions);
+            }
+
+            var found = types.Select(t => definitions.Find(t, code)).OfType<ParameterDefinition>().ToList();
+            return found.Count > 0 && found.All(p => !p.Repeats && p.Type == found[0].Type && p.ElementTypes.SequenceEqual(found[0].ElementTypes))
+                ? found[0]
+                : null;
         }
 
         private void CheckInclude(Include include)

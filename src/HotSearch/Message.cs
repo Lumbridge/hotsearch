@@ -139,6 +139,12 @@ public static class MessageCodes
     /// <summary>Error: an include with <c>_summary=text</c>.</summary>
     public const string IncludeWithSummaryText = "include-with-summary-text";
 
+    /// <summary>
+    /// Warning: an include with <c>_summary=count</c>, as in <c>how many patients including their observations</c>. A count
+    /// returns no resources, so the include brings in nothing.
+    /// </summary>
+    public const string IncludeWithCount = "include-with-count";
+
     /// <summary>Error: more than one <c>_query</c>.</summary>
     public const string OneQueryOnly = "one-query-only";
 
@@ -184,6 +190,13 @@ public static class MessageCodes
     /// <summary>Warning: a plain word given as a code, such as <c>code headache</c>. The suggestion searches the text of the code.</summary>
     public const string WordUsedAsCode = "word-used-as-code";
 
+    /// <summary>
+    /// Warning: a plain word after <c>value</c>, as in <c>observations with value positive</c>, which is searched as text
+    /// with value-string, where the type also has a coded value, value-concept, whose codes the text does not search. The
+    /// suggestion names the coded one, as in <c>value concept positive</c>.
+    /// </summary>
+    public const string ValueAsText = "value-as-text";
+
     /// <summary>Warning: a name given as an id, such as <c>for patient Smith</c>. The suggestion searches by name.</summary>
     public const string WordUsedAsId = "word-used-as-id";
 
@@ -193,6 +206,11 @@ public static class MessageCodes
     /// the suggestion puts the value in quotes after it, as in <c>address "State Street"</c>.
     /// </summary>
     public const string NameOrValue = "name-or-value";
+
+    /// <summary>
+    /// Warning: the text has more readings than are shown: past 32, or past the 16 choices of links for one include.
+    /// </summary>
+    public const string MoreReadings = "more-readings";
 
     /// <summary>Error: the text has too many possible readings to check.</summary>
     public const string TooComplex = "too-complex";
@@ -306,7 +324,8 @@ public static class MessageCodes
 
     /// <summary>
     /// Warning: criteria of a parameter that does not repeat which together can never match, such as
-    /// <c>gender=male&amp;gender=female</c> or <c>birthdate=lt1980&amp;birthdate=gt1990</c>.
+    /// <c>gender=male&amp;gender=female</c> or <c>birthdate=lt1980&amp;birthdate=gt1990</c>, also through a chain whose
+    /// every link does not repeat, as in <c>patient.gender=male&amp;patient.gender=female</c>.
     /// </summary>
     public const string NeverMatches = "never-matches";
 
@@ -407,7 +426,9 @@ public static class MessageCodes
     /// link not chosen for that type. A <c>_revinclude</c> names no source type, so it is for every type searched:
     /// <c>patients and practitioners including their observations</c> gives <c>_revinclude=Observation:performer</c>
     /// for the practitioners, which also brings in the observations whose performer is a patient. When the parameter
-    /// links every type searched, the suggestion names it with <c>via</c>.
+    /// links every type searched, the suggestion names it with <c>via</c>. A <c>:iterate</c> after <c>then</c> is for every
+    /// resource of the result, those searched too: <c>care plans including the performer, then including their
+    /// observations via focus</c> also brings in the observations whose focus is a care plan, which no <c>via</c> helps.
     /// </summary>
     public const string IncludeBringsInMore = "include-brings-in-more";
 

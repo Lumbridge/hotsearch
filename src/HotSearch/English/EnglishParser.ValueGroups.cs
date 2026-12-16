@@ -138,8 +138,11 @@ internal sealed partial class EnglishParser
                 Read(quantity, "quantity", m => ComparisonValues(draft, m, position, new ReadMode()));
                 break;
             default:
-                Read(text, "string", _ => TextValues(position));
-                if (token.Text.Any(char.IsAsciiDigit))
+                // A plain word is the text, and the warning says that the codes are not searched (R215). A word with digits
+                // can be the code too.
+                var digits = token.Text.Any(char.IsAsciiDigit);
+                Read(text, "string", _ => [.. TextValues(position).Select(v => digits || concept is null ? v : v with { Warning = ValueWarning.WordAsText })]);
+                if (digits)
                 {
                     Read(concept, "code", m => TokenValues(m, position, null));
                 }

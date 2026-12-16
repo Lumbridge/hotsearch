@@ -241,7 +241,8 @@ public sealed class SearchTranslator
 
     /// <summary>
     /// Chooses the result from the complete parses: those that the validator rejects are dropped, and of equal requests
-    /// the one with the fewest warnings is kept. Stops at <see cref="MaxReadings"/>.
+    /// the one with the fewest warnings is kept. Stops at <see cref="MaxReadings"/>, with a warning when another reading
+    /// follows.
     /// </summary>
     /// <param name="parses">Each complete parse, with its messages from the parser.</param>
     /// <param name="definitions">The definitions, for the validator.</param>
@@ -257,8 +258,11 @@ public sealed class SearchTranslator
         var index = new Dictionary<SearchRequest, int>();
         IReadOnlyList<Message>? rejected = null;
         var rejectedErrors = int.MaxValue;
-        foreach (var (request, parserMessages, criteria) in parses)
+        Message? more = null;
+        using var parse = parses.GetEnumerator();
+        while (parse.MoveNext())
         {
+            var (request, parserMessages, criteria) = parse.Current;
             var problems = Problems(request, criteria, definitions);
             var errors = problems.Count(m => m.Severity == Severity.Error);
             if (errors > 0)
@@ -293,6 +297,7 @@ public sealed class SearchTranslator
             readings.Add((request, messages));
             if (readings.Count == MaxReadings)
             {
+                more = MoreReadings(parse, index, definitions);
                 break;
             }
         }
@@ -317,9 +322,47 @@ public sealed class SearchTranslator
         var all = readings
             .Select(r => new Reading(string.Empty, r.Request, QueryWriter.Write(r.Request), [.. r.Messages.Where(m => !inAll.Contains(RecordGrouping.WithoutQuery(m)))]))
             .ToList();
+        if (more is not null && !inAll.Contains(more))
+        {
+            shared.Add(more);
+        }
+
         return new Translation(Outcome.Ambiguous, null, null, all.AsReadOnly(), shared.AsReadOnly());
 
         static int Warnings(List<Message> messages) => messages.Count(m => m.Severity == Severity.Warning);
+    }
+
+    // A5: the warning that a reading past the last one shown is left out, or null when no other follows. When the look
+    // for one reaches the limit of steps, it is not known, and the warning says that there can be more.
+    private static Message? MoreReadings(
+        IEnumerator<(SearchRequest Request, IReadOnlyList<Message> Messages, IReadOnlyList<ParsedCriterion> Criteria)> parse,
+        Dictionary<SearchRequest, int> shown,
+        FhirDefinitions definitions)
+    {
+        string text;
+        try
+        {
+            while (true)
+            {
+                if (!parse.MoveNext())
+                {
+                    return null;
+                }
+
+                var (request, _, criteria) = parse.Current;
+                if (!shown.ContainsKey(request) && !Problems(request, criteria, definitions).Exists(m => m.Severity == Severity.Error))
+                {
+                    text = $"The text has more readings than the {MaxReadings} shown.";
+                    break;
+                }
+            }
+        }
+        catch (TooComplexException)
+        {
+            text = $"The text can have more readings than the {MaxReadings} shown.";
+        }
+
+        return new Message(Severity.Warning, MessageCodes.MoreReadings, text + " Say more, or put parts in brackets, to leave fewer.", 0, 0, []);
     }
 
     // The validator's messages, at their places in the text. The conditions in a filter that an "or" gave are checked as the

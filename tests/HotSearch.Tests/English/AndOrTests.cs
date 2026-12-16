@@ -226,6 +226,9 @@ public class AndOrTests
     [InlineData("patients born before 1980 and after 1990", "Patient?birthdate=lt1980&birthdate=gt1990")]
     [InlineData("patients aged between 65 and 18", "Patient?birthdate=le1961-12-15&birthdate=gt2007-12-15")]
     [InlineData("patients with active true and active false", "Patient?active=true&active=false")]
+
+    // A8: an encounter has one patient.
+    [InlineData("encounters for patients with gender male and gender female", "Encounter?patient.gender=male&patient.gender=female")]
     public void A_condition_that_can_never_match_warns(string text, string query)
     {
         var result = Success(text);

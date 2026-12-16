@@ -103,12 +103,31 @@ internal sealed partial class EnglishParser
                 {
                     result = result.Add(WordAsId(draft, parameter, clauseStart, position, nameEnd, value));
                 }
+                else if (value.Warning == ValueWarning.WordAsText && value.Modifier is null && !value.Negated)
+                {
+                    // The suggestion names the coded value: "value concept positive".
+                    result = result.Add(WordAsText(
+                        parameter.Code,
+                        position,
+                        value.To,
+                        [Original(position, nameEnd) + " concept" + _text[_tokens[nameEnd - 1].End.._tokens[value.To - 1].End]]));
+                }
 
                 var reader = new ItemReader(parameter, value.Negated ? null : value.Modifier, value.Negated) { IdentifierSystem = system };
                 yield return (Criterion(result, parameter.Code, value, clauseStart, position, nameEnd, reader), value.Next);
             }
         }
     }
+
+    // R215: "value positive" searches the text with value-string, and not the codes of a coded value. The text names no word
+    // of the value.
+    private Message WordAsText(string group, int from, int to, IReadOnlyList<string> suggestions) => Message(
+        Severity.Warning,
+        MessageCodes.ValueAsText,
+        $"A word with no quotes is searched as text here, with {group}-string, and not as a code: {group}-concept searches the codes of a coded value. To search those, write \"{group} concept\".",
+        from,
+        to,
+        suggestions);
 
     // "with GP Smith": the warning that Smith is an id, with the text that searches by name (R62) when a resource that
     // the parameter refers to has a name.

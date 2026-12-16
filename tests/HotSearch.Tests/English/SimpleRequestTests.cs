@@ -669,6 +669,56 @@ public class SimpleRequestTests
         var result = SearchTranslator.Choose(parses, FhirDefinitions.For(FhirVersion.R4), () => throw new InvalidOperationException());
         Assert.Equal(Outcome.Ambiguous, result.Outcome);
         Assert.Equal(32, result.Readings.Count);
+        var more = Assert.Single(result.Messages);
+        Assert.Equal(("more-readings", Severity.Warning), (more.Code, more.Severity));
+        Assert.Contains("more readings than", more.Text, StringComparison.Ordinal);
+    }
+
+    // A5: the warning is given only when another reading is left out.
+    [Theory]
+    [InlineData(32, 0)]
+    [InlineData(32, 8)]
+    [InlineData(20, 0)]
+    public void All_readings_shown_have_no_warning(int distinct, int repeated)
+    {
+        var parses = Enumerable.Range(0, distinct).Concat(Enumerable.Range(0, repeated)).Select(i => (
+            new SearchRequest(FhirVersion.R4, new TypeScope("Patient"), [new ParameterCriterion([], "name", null, [new TextValue($"n{i}")])], [], new ResultOptions()),
+            (IReadOnlyList<Message>)[],
+            (IReadOnlyList<ParsedCriterion>)[]));
+        var result = SearchTranslator.Choose(parses, FhirDefinitions.For(FhirVersion.R4), () => throw new InvalidOperationException());
+        Assert.Equal(distinct, result.Readings.Count);
+        Assert.Empty(result.Messages);
+    }
+
+    // Past the 32nd, the look for one more can reach the limit of steps: the readings are shown, with the warning.
+    [Fact]
+    public void Readings_that_reach_the_limit_after_32_still_warn()
+    {
+        var result = SearchTranslator.Choose(Parses(), FhirDefinitions.For(FhirVersion.R4), () => throw new InvalidOperationException());
+        Assert.Equal(32, result.Readings.Count);
+        Assert.Equal("more-readings", Assert.Single(result.Messages).Code);
+
+        static IEnumerable<(SearchRequest, IReadOnlyList<Message>, IReadOnlyList<ParsedCriterion>)> Parses()
+        {
+            for (var i = 0; i < 32; i++)
+            {
+                yield return (
+                    new SearchRequest(FhirVersion.R4, new TypeScope("Patient"), [new ParameterCriterion([], "name", null, [new TextValue($"n{i}")])], [], new ResultOptions()),
+                    [],
+                    []);
+            }
+
+            throw new TooComplexException();
+        }
+    }
+
+    [Fact]
+    public void A_text_with_more_than_32_readings_warns()
+    {
+        var text = "patients with " + string.Join(" and with ", Enumerable.Range(0, 6).Select(i => $"an observation with code C{i} and status final"));
+        var result = Translate(text);
+        Assert.Equal(32, result.Readings.Count);
+        Assert.Contains(result.Messages, m => m.Code == "more-readings" && m.Severity == Severity.Warning);
     }
 
     [Fact]

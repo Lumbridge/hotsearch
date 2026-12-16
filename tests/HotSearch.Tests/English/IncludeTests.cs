@@ -517,6 +517,66 @@ public class IncludeTests
         Assert.Contains("a patient", warning.Text, StringComparison.Ordinal);
     }
 
+    // A6: an :iterate is for every resource of the result, also those searched, so a reverse one also brings in what
+    // refers to those. "via" cannot help, so there is no suggestion.
+    [Theory]
+    [InlineData(
+        "care plans including the performer then including their observations via focus",
+        "CarePlan?_include=CarePlan:performer&_revinclude:iterate=Observation:focus",
+        "Observation:focus",
+        "a care plan")]
+    [InlineData(
+        "patients including their GP, then including their observations via performer",
+        "Patient?_include=Patient:general-practitioner&_revinclude:iterate=Observation:performer",
+        "Observation:performer",
+        "a patient")]
+    public void A_reverse_include_after_then_warns_that_it_is_for_the_whole_result(string text, string query, string include, string whose)
+    {
+        var result = Success(text);
+        Assert.Equal(query, result.Query!.Readable);
+        var warning = Assert.Single(result.Messages, m => m.Severity == Severity.Warning);
+        Assert.Equal("include-brings-in-more", warning.Code);
+        Assert.Contains(include + " also brings in", warning.Text, StringComparison.Ordinal);
+        Assert.Contains("whose " + include.Split(':')[1] + " is " + whose, warning.Text, StringComparison.Ordinal);
+        Assert.Contains("every resource of the result", warning.Text, StringComparison.Ordinal);
+        Assert.Empty(warning.Suggestions);
+    }
+
+    [Theory]
+    [InlineData("medication requests including the medication, then including their manufacturer")]
+    [InlineData("encounters including the patient, then including their observations")]
+    public void An_include_after_then_that_cannot_refer_to_the_rest_has_no_warning(string text) =>
+        Assert.DoesNotContain(Success(text).Messages, m => m.Code == "include-brings-in-more");
+
+    // A7: a count returns no records, so an include brings in nothing.
+    [Theory]
+    [InlineData("how many patients including their observations", "Patient?_revinclude=Observation:patient&_summary=count")]
+    [InlineData("patients including their observations, count only", "Patient?_revinclude=Observation:patient&_summary=count")]
+    [InlineData("how many observations including the encounter", "Observation?_include=Observation:encounter&_summary=count")]
+    public void An_include_with_a_count_warns(string text, string query)
+    {
+        var result = Success(text);
+        Assert.Equal(query, result.Query!.Readable);
+        var warning = Assert.Single(result.Messages, m => m.Severity == Severity.Warning);
+        Assert.Equal("include-with-count", warning.Code);
+        Assert.Contains("count", warning.Text, StringComparison.Ordinal);
+    }
+
+    // A5: past 16 combinations of links, the readings that are left out are said.
+    [Fact]
+    public void Too_many_combinations_of_links_warn()
+    {
+        var result = Translate("care plans including the activity reference, then including their practitioners");
+        Assert.Equal(Outcome.Ambiguous, result.Outcome);
+        Assert.Contains(result.Messages, m => m.Code == "more-readings" && m.Severity == Severity.Warning);
+    }
+
+    [Fact]
+    public void A_few_combinations_of_links_have_no_warning() =>
+        Assert.DoesNotContain(
+            Translate("observations including the performer, then including their organization").Readings.SelectMany(r => r.Messages),
+            m => m.Code == "more-readings");
+
     // An _include names its source type, so it brings in nothing more; nor does one link that every type shares.
     [Theory]
     [InlineData("observations and conditions including the encounter")]

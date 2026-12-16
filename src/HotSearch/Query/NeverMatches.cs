@@ -5,8 +5,9 @@ namespace HotSearch.Query;
 
 /// <summary>
 /// Finds criteria of one parameter that together can never match (R45): the parameter does not repeat on the type and
-/// has no chain or <c>_has</c> before it, and the criteria want different codes, texts or references, or an empty range.
-/// It warns only when that is certain, so most pairs are left alone.
+/// has no <c>_has</c> before it, and the criteria want different codes, texts or references, or an empty range. Criteria
+/// through the same chain are about one resource when no link of it repeats (A8). It warns only when that is certain, so
+/// most pairs are left alone.
 /// </summary>
 internal static class NeverMatches
 {
@@ -26,22 +27,27 @@ internal static class NeverMatches
         ["Quantity", "Age", "Duration", "Count", "Distance", "SimpleQuantity", "Money", "MoneyQuantity"];
 
     /// <summary>
-    /// For each parameter whose criteria can never match together, the index of the criterion that makes it so, and
-    /// the parameter code. At most one for each parameter.
+    /// For each parameter whose criteria can never match together, the index of the criterion that makes it so, the
+    /// chain before it, and the parameter code. At most one for each chain and parameter.
     /// </summary>
     /// <param name="criteria">The criteria of the request.</param>
-    /// <param name="find">The parameter of a code on every type of the search, when none of them repeats it; else null.</param>
-    public static List<(int Index, string Code)> Find(IReadOnlyList<Criterion> criteria, Func<string, ParameterDefinition?> find)
+    /// <param name="find">
+    /// The parameter of a code at the end of a chain, or on the types of the search with no chain, when none of the types
+    /// there repeats it and no link of the chain repeats; else null.
+    /// </param>
+    public static List<(int Index, IReadOnlyList<PathStep> Steps, string Code)> Find(
+        IReadOnlyList<Criterion> criteria, Func<IReadOnlyList<PathStep>, string, ParameterDefinition?> find)
     {
-        var found = new List<(int, string)>();
+        var found = new List<(int, IReadOnlyList<PathStep>, string)>();
         var groups = criteria
             .Select((c, i) => (Criterion: c as ParameterCriterion, Index: i))
-            .Where(c => c.Criterion is { Steps.Count: 0 })
-            .GroupBy(c => c.Criterion!.Code, StringComparer.Ordinal);
+            .Where(c => c.Criterion is not null && c.Criterion.Steps.All(s => s is ChainStep))
+            .GroupBy(c => (Chain: string.Join('|', c.Criterion!.Steps.Select(s => s is ChainStep chain ? $"{chain.Code}:{chain.TargetType}" : string.Empty)), c.Criterion!.Code));
         foreach (var group in groups)
         {
             var items = group.Select(c => (c.Criterion!, c.Index)).ToList();
-            if (items.Count < 2 || find(group.Key) is not { Repeats: false } parameter)
+            var steps = items[0].Item1.Steps;
+            if (items.Count < 2 || find(steps, group.Key.Code) is not { Repeats: false } parameter)
             {
                 continue;
             }
@@ -54,7 +60,7 @@ internal static class NeverMatches
             };
             if (index is { } i)
             {
-                found.Add((i, group.Key));
+                found.Add((i, steps, group.Key.Code));
             }
         }
 

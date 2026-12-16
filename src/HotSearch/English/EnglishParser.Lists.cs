@@ -477,18 +477,23 @@ internal sealed partial class EnglishParser
         }
     }
 
-    // The draft with the warning that a value of a list is a word used as a code, or as an id.
-    private Draft WithValueWarning(Draft draft, string code, ValueParse value) =>
-        value.Warning == ValueWarning.None
+    // The draft with the warning that a value of a list is a word used as a code, or as an id, or one about the text of a
+    // value unless the list has had it.
+    private Draft WithValueWarning(Draft draft, string code, ValueParse value) => value.Warning switch
+    {
+        ValueWarning.None => draft,
+        ValueWarning.WordAsText => draft.MessagesInOrder().Any(m => m.Code == MessageCodes.ValueAsText)
             ? draft
-            : draft.Add(Message(
-                Severity.Warning,
-                value.Warning == ValueWarning.WordAsCode ? MessageCodes.WordUsedAsCode : MessageCodes.WordUsedAsId,
-                value.Warning == ValueWarning.WordAsCode
-                    ? $"\"{_tokens[value.From].Text}\" is used as a code of {code}. A code is not a word: give the code, such as LOINC 1234-5, or search the text of the code."
-                    : $"\"{_tokens[value.From].Text}\" is read as the id of a resource, not as its name.",
-                value.From,
-                value.To));
+            : draft.Add(WordAsText(code[..code.LastIndexOf('-')], value.From, value.To, [])),
+        _ => draft.Add(Message(
+            Severity.Warning,
+            value.Warning == ValueWarning.WordAsCode ? MessageCodes.WordUsedAsCode : MessageCodes.WordUsedAsId,
+            value.Warning == ValueWarning.WordAsCode
+                ? $"\"{_tokens[value.From].Text}\" is used as a code of {code}. A code is not a word: give the code, such as LOINC 1234-5, or search the text of the code."
+                : $"\"{_tokens[value.From].Text}\" is read as the id of a resource, not as its name.",
+            value.From,
+            value.To)),
+    };
 
     // The code that the values of the list are given to, unless a value has its own.
     private static string NamedCode(ListState list) => list.Reader.LinkType is null ? list.Reader.Parameter.Code : list.Code;

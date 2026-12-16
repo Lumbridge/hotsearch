@@ -124,7 +124,7 @@ internal sealed partial class EnglishParser
             {
                 Step();
                 var first = separator < 0;
-                var nouns = IncludeNoun(sources, iterate, at, !first);
+                var nouns = IncludeNoun(sources, iterate, at, !first, iterate ? OtherResultTypes(draft, sources) : null);
                 if (nouns.Count == 0 && !iterate)
                 {
                     OnlyInnerHas(draft, position, at, separator);
@@ -201,9 +201,10 @@ internal sealed partial class EnglishParser
     }
 
     // One noun of an include, from each source type. Without "then", every type of the subject must have the link
-    // (R79); after "then", each included type that has it gives one :iterate (R78).
+    // (R79); after "then", each included type that has it gives one :iterate (R78), and outside holds the types of the
+    // result that the include before did not bring in (A6).
     private List<(List<Include> Includes, IReadOnlyList<string>? Brought, List<Message> Notes, int Next)> IncludeNoun(
-        IReadOnlyList<string> sources, bool iterate, int position, bool quiet)
+        IReadOnlyList<string> sources, bool iterate, int position, bool quiet, IReadOnlyList<string>? outside = null)
     {
         var nounStart = position;
         var at = AfterDeterminers(position);
@@ -234,7 +235,7 @@ internal sealed partial class EnglishParser
 
         if (iterate)
         {
-            IterateReadings(sources, bySource, nounStart, results);
+            IterateReadings(sources, outside ?? [], bySource, nounStart, results);
             return results;
         }
 
@@ -257,7 +258,8 @@ internal sealed partial class EnglishParser
                 continue;
             }
 
-            results.AddRange(Combinations(choices).Select(c => Reading(sources, [.. c.Select((links, source) => (source, links))], nounStart, end)));
+            var (combinations, cut) = Combinations(choices);
+            results.AddRange(combinations.Select(c => WithMore(Reading(sources, [], [.. c.Select((links, source) => (source, links))], nounStart, end), cut, nounStart)));
         }
 
         if (results.Count == 0 && lacking is not null)
@@ -274,17 +276,62 @@ internal sealed partial class EnglishParser
 
     private int AfterDeterminers(int position) => Determiners.Match(_tokens, position).Select(d => d.Next).Append(position).Max();
 
-    // One item of each list, in every combination, up to a limit.
-    private static List<List<T>> Combinations<T>(IEnumerable<List<T>> choices)
+    // One item of each list, in every combination, up to a limit, and true when some were left out (A5).
+    private static (List<List<T>> Combinations, bool Cut) Combinations<T>(IEnumerable<List<T>> choices)
     {
         const int MostReadings = 16;
         var combinations = new List<List<T>> { new() };
+        var cut = false;
         foreach (var items in choices.Where(c => c.Count > 0))
         {
+            var all = combinations.Count * items.Count;
             combinations = [.. combinations.SelectMany(c => items.Select(item => (List<T>)[.. c, item])).Take(MostReadings)];
+            cut |= all > MostReadings;
         }
 
-        return combinations;
+        return (combinations, cut);
+    }
+
+    // The reading of an include, with the warning that more readings were left out when the combinations of links were cut.
+    private (List<Include> Includes, IReadOnlyList<string>? Brought, List<Message> Notes, int Next) WithMore(
+        (List<Include> Includes, IReadOnlyList<string>? Brought, List<Message> Notes, int Next) reading, bool cut, int nounStart)
+    {
+        if (cut)
+        {
+            reading.Notes.Add(Message(
+                Severity.Warning,
+                MessageCodes.MoreReadings,
+                "The include can have more readings than are shown: the links of the types are too many to try them all. Name the link with \"via\" to choose one.",
+                nounStart,
+                reading.Next));
+        }
+
+        return reading;
+    }
+
+    // A6: the types of the result that the include before "then" did not bring in: those searched and those of the other
+    // includes. A :iterate is for them too. An include that can bring in almost any type adds none.
+    private List<string> OtherResultTypes(Draft draft, IReadOnlyList<string> sources)
+    {
+        var types = new SortedSet<string>(draft.Types, StringComparer.Ordinal);
+        foreach (var include in Chain<Include>.InOrder(draft.Includes))
+        {
+            switch (include)
+            {
+                case { Reverse: true, SourceType: { } source }:
+                    types.Add(source);
+                    break;
+                case { Reverse: false, TargetType: { } target }:
+                    types.Add(target);
+                    break;
+                case { Reverse: false, SourceType: { } from } when _vocabulary.Definitions.Find(from, include.Code) is { } parameter && !AnyTarget(parameter):
+                    types.UnionWith(Targets(parameter));
+                    break;
+            }
+        }
+
+        types.ExceptWith(sources);
+        return [.. types];
     }
 
     // "including the active conditions": an include brings in every linked resource, so FHIR cannot say an adjective
@@ -316,6 +363,7 @@ internal sealed partial class EnglishParser
     // other type has a link, the self links alone.
     private void IterateReadings(
         IReadOnlyList<string> sources,
+        IReadOnlyList<string> outside,
         List<List<(string Key, Include Include, IReadOnlyList<string>? Brought, Message? Note, int Next)>> bySource,
         int nounStart,
         List<(List<Include> Includes, IReadOnlyList<string>? Brought, List<Message> Notes, int Next)> results)
@@ -332,17 +380,18 @@ internal sealed partial class EnglishParser
                 choices.Add([.. groups.Where(g => !IsSelfLink(g.Key, source)).Select(g => (i, g))]);
             }
 
-            var others = Combinations(choices).Where(c => c.Count > 0).ToList();
+            var (combinations, cut) = Combinations(choices);
+            var others = combinations.Where(c => c.Count > 0).ToList();
             foreach (var combination in others)
             {
-                results.Add(Reading(sources, combination, nounStart, end));
+                results.Add(WithMore(Reading(sources, outside, combination, nounStart, end), cut, nounStart));
             }
 
             foreach (var self in selfLinks)
             {
                 foreach (var combination in others.Count > 0 ? others : [[]])
                 {
-                    results.Add(Reading(sources, [.. combination, self], nounStart, end));
+                    results.Add(WithMore(Reading(sources, outside, [.. combination, self], nounStart, end), cut, nounStart));
                 }
             }
         }
@@ -355,8 +404,9 @@ internal sealed partial class EnglishParser
     // One reading of the links chosen for the source types (by their index), with the notes that depend on the links
     // of the other types: the note about other links leaves out a link that is in the query, and a _revinclude chosen
     // for one type that can also refer to another type of the search, by a link not chosen for it, brings in more (R168).
+    // After "then", so does one that can refer to a type of the result outside the sources (A6).
     private (List<Include> Includes, IReadOnlyList<string>? Brought, List<Message> Notes, int Next) Reading(
-        IReadOnlyList<string> sources, IReadOnlyList<(int Source, IGrouping<string, (string Key, Include Include, IReadOnlyList<string>? Brought, Message? Note, int Next)> Links)> chosen, int nounStart, int end)
+        IReadOnlyList<string> sources, IReadOnlyList<string> outside, IReadOnlyList<(int Source, IGrouping<string, (string Key, Include Include, IReadOnlyList<string>? Brought, Message? Note, int Next)> Links)> chosen, int nounStart, int end)
     {
         var (includes, brought) = Together([.. chosen.SelectMany(c => c.Links)]);
         var notes = new List<Message>();
@@ -391,9 +441,12 @@ internal sealed partial class EnglishParser
                     && (AnyTarget(parameter) || Targets(parameter).Contains(type)))
                 .Distinct(StringComparer.Ordinal)
                 .ToList();
-            if (others.Count > 0)
+            var beyond = include.Iterate
+                ? outside.Where(type => AnyTarget(parameter) || Targets(parameter).Contains(type)).ToList()
+                : [];
+            if (others.Count > 0 || beyond.Count > 0)
             {
-                notes.Add(BringsInMore(sources, include, others, nounStart, end));
+                notes.Add(BringsInMore(sources, include, [.. others, .. beyond], beyond.Count > 0, nounStart, end));
             }
         }
 
@@ -402,14 +455,17 @@ internal sealed partial class EnglishParser
 
     // R168: the warning that a _revinclude also brings in what refers to other types of the search. When the
     // parameter links every type searched, and only by a reverse link, the suggestion names it with "via".
-    private Message BringsInMore(IReadOnlyList<string> sources, Include include, List<string> others, int nounStart, int end)
+    // When the result has more than the sources, a :iterate is for those too, and no "via" helps (A6).
+    private Message BringsInMore(IReadOnlyList<string> sources, Include include, List<string> others, bool beyond, int nounStart, int end)
     {
         var type = include.SourceType!;
         var code = include.Code;
         var noun = Original(nounStart, end);
-        var every = !Enumerable.Range(nounStart, end - nounStart).Any(i => IsWord(i, "via")) && LinksOnlyBack(sources, type, code);
+        var every = !beyond && !Enumerable.Range(nounStart, end - nounStart).Any(i => IsWord(i, "via")) && LinksOnlyBack(sources, type, code);
         var whose = string.Join(" or ", others.Select(o => ResourceNames.WithArticle(o)));
-        var why = include.Iterate ? "an include that goes back is for every type that the include before it brought in" : "an include that goes back is for every type searched";
+        var why = beyond ? "an include that goes back with :iterate is for every resource of the result, those searched too"
+            : include.Iterate ? "an include that goes back is for every type that the include before it brought in"
+            : "an include that goes back is for every type searched";
         return Message(
             Severity.Warning,
             MessageCodes.IncludeBringsInMore,
