@@ -245,7 +245,10 @@ public sealed class SearchTranslator
         // The messages that every reading has.
         var each = readings.Select(r => r.Messages.Select(RecordGrouping.WithoutQuery).ToHashSet(MessageComparer.Instance)).ToList();
         var shared = readings[0].Messages.Select(RecordGrouping.WithoutQuery).Where(m => each.TrueForAll(e => e.Contains(m))).ToList();
-        var all = readings.Select(r => new Reading(string.Empty, r.Request, QueryWriter.Write(r.Request), [])).ToList();
+        var inAll = shared.ToHashSet(MessageComparer.Instance);
+        var all = readings
+            .Select(r => new Reading(string.Empty, r.Request, QueryWriter.Write(r.Request), [.. r.Messages.Where(m => !inAll.Contains(RecordGrouping.WithoutQuery(m)))]))
+            .ToList();
         return new Translation(Outcome.Ambiguous, null, null, all.AsReadOnly(), shared.AsReadOnly());
 
         static int Warnings(List<Message> messages) => messages.Count(m => m.Severity == Severity.Warning);

@@ -17,7 +17,10 @@ public enum Outcome
 /// <param name="English">English that gives only this search. Empty when there is none, and then a message says why.</param>
 /// <param name="Request">The search.</param>
 /// <param name="Query">The search as a query.</param>
-/// <param name="Messages">Why there is no English.</param>
+/// <param name="Messages">
+/// The warnings and notes of this reading that not every reading has. With those of <see cref="Translation.Messages"/> they are
+/// everything about it.
+/// </param>
 public sealed record Reading(string English, SearchRequest Request, SearchQuery Query, IReadOnlyList<Message> Messages);
 
 /// <summary>A query in English.</summary>

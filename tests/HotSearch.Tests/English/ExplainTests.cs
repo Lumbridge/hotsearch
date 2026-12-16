@@ -306,4 +306,31 @@ public class ExplainTests
             Assert.Equal($"Observation?{option}", translator.Translate(fixedText).Query?.Readable);
         }
     }
+
+    // R181: what only one reading has is with that reading.
+    [Theory]
+    [InlineData("observations for patients with an observation with code K1 and status final", "may-match-different-records", null)]
+    [InlineData("male patients named Jones and with gender female or with gender female", "never-matches", "Patient?gender=male&name=Jones&gender=female")]
+    [InlineData("observations with value over 5 mg and status final or code X", "filter-quantity", null)]
+    public void A_reading_has_its_own_messages(string text, string code, string? query)
+    {
+        var translation = R4.Translate(text);
+        Assert.Equal(Outcome.Ambiguous, translation.Outcome);
+        Assert.DoesNotContain(translation.Messages, m => m.Code == code);
+        var having = translation.Readings.Where(r => r.Messages.Any(m => m.Code == code)).ToList();
+        Assert.NotEmpty(having);
+        Assert.True(having.Count < translation.Readings.Count);
+        if (query is not null)
+        {
+            Assert.Contains(having, r => r.Query.Readable == query);
+        }
+    }
+
+    [Fact]
+    public void A_single_reading_has_no_messages_of_its_own()
+    {
+        var translation = R4.Translate("observations for patients named Smith");
+        Assert.NotEmpty(translation.Messages);
+        Assert.Empty(Assert.Single(translation.Readings).Messages);
+    }
 }
