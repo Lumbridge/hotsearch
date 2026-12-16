@@ -32,13 +32,18 @@ public sealed class CommandLineTests
         private static string[] Lines(string text) => text.Length == 0 ? [] : text.TrimEnd('\r', '\n').Split(["\r\n", "\n"], StringSplitOptions.None);
     }
 
-    private static Ran Run(string[] args, string input = "", bool showPrompt = false)
+    private static Ran Run(string[] args, string input = "", bool showPrompt = false) => Run(args, new StringReader(input), showPrompt);
+
+    private static Ran Run(string[] args, TextReader input, bool showPrompt = false, string newLine = "\n")
     {
-        var output = new StringWriter();
-        var error = new StringWriter();
-        var code = Program.Run(args, new StringReader(input), output, error, showPrompt);
+        var output = new StringWriter { NewLine = newLine };
+        var error = new StringWriter { NewLine = newLine };
+        var code = Program.Run(args, input, output, error, showPrompt);
         return new Ran(code, output.ToString(), error.ToString());
     }
+
+    /// <summary>The line under the shown text: the carets of the last message that has them.</summary>
+    private static string Carets(Ran result) => result.ErrLines.Last(l => l.Contains('^', StringComparison.Ordinal));
 
     /// <summary>A new folder, deleted afterwards, for a test that needs a file.</summary>
     private sealed class TempFolder : IDisposable
@@ -134,6 +139,51 @@ public sealed class CommandLineTests
         Assert.Equal(["Patient?name=Sm%01th"], result.OutLines);
     }
 
+    [Fact]
+    public void Carets_stay_under_the_words_after_crlf()
+    {
+        // CR and LF are one text element, but they are shown as two spaces.
+        var crlf = Run(["patients\r\nnamed Smith zzz"]);
+        var spaces = Run(["patients  named Smith zzz"]);
+
+        Assert.Contains("  patients  named Smith zzz", crlf.ErrLines);
+        Assert.Equal(Carets(spaces), Carets(crlf));
+    }
+
+    [Fact]
+    public void Carets_stay_under_the_words_after_a_control_character_and_an_accent()
+    {
+        // The bell and the accent are two text elements, but the space that shows the bell takes the accent.
+        var bell = Run(["patients named \"a\u0007́b\" zzz"]);
+        var space = Run(["patients named \"a ́b\" zzz"]);
+
+        Assert.Equal(Carets(space), Carets(bell));
+    }
+
+    [Theory]
+    [InlineData('‪')]
+    [InlineData('‫')]
+    [InlineData('‬')]
+    [InlineData('‭')]
+    [InlineData('‮')]
+    [InlineData('⁦')]
+    [InlineData('⁧')]
+    [InlineData('⁨')]
+    [InlineData('⁩')]
+    [InlineData('‎')]
+    [InlineData('‏')]
+    [InlineData('؜')]
+    public void Bidi_controls_are_shown_as_spaces_and_percent_encoded_in_a_query(char bidi)
+    {
+        var failed = Run([$"patients named Smith zzz{bidi}"]);
+        var query = Run([$"patients named \"Sm{bidi}ith\""]);
+
+        Assert.DoesNotContain(bidi.ToString(), failed.Err, StringComparison.Ordinal);
+        Assert.Contains("  patients named Smith zzz ", failed.ErrLines);
+        var encoded = Uri.EscapeDataString(bidi.ToString());
+        Assert.Equal([$"Patient?name=Sm{encoded}ith"], query.OutLines);
+    }
+
     // Ambiguous: exit code 2.
 
     [Fact]
@@ -167,10 +217,13 @@ public sealed class CommandLineTests
     [InlineData("Stu3")]
     public void Fhir_takes_each_version_in_any_case(string version)
     {
-        var result = Run(["--fhir", version, "patients named Smith"]);
+        var result = Run(["--fhir", version, "params", "Patient"]);
+        var sameInLowerCase = Run(["--fhir", version.ToLowerInvariant(), "params", "Patient"]);
+        var r4 = Run(["params", "Patient"]);
 
         Assert.Equal(0, result.Code);
-        Assert.Equal(["Patient?name=Smith"], result.OutLines);
+        Assert.Equal(sameInLowerCase.Out, result.Out);
+        Assert.Equal(version.Equals("r4", StringComparison.OrdinalIgnoreCase), result.Out == r4.Out);
     }
 
     [Fact]
@@ -276,10 +329,88 @@ public sealed class CommandLineTests
         using var folder = new TempFolder();
         var path = folder.Write("google", PatientNameOnly);
 
-        var result = Run(["--server", path, "patients born after 1980"]);
+        var file = Run(["--server", path, "patients born after 1980"]);
+        var builtIn = Run(["--server", "google", "patients born after 1980"]);
+
+        // The file has only name, so it warns about birthdate; the built-in profile does not.
+        Assert.Equal(0, file.Code);
+        Assert.Contains(file.ErrLines, l => l.StartsWith("server warning: ", StringComparison.Ordinal) && l.Contains("birthdate", StringComparison.Ordinal));
+        Assert.Equal(0, builtIn.Code);
+        Assert.Equal("", builtIn.Err);
+    }
+
+    [Fact]
+    public void Server_applies_to_every_line_of_the_prompt()
+    {
+        using var folder = new TempFolder();
+        var path = folder.Write("metadata.json", PatientNameOnly);
+
+        var result = Run(["--server", path], "patients born after 1980\npatients named Smith\npatients born before 2000\n");
 
         Assert.Equal(0, result.Code);
-        Assert.Contains("birthdate", result.Err);
+        Assert.Equal(["Patient?birthdate=gt1980", "Patient?name=Smith", "Patient?birthdate=lt2000"], result.OutLines);
+        Assert.Equal(2, result.ErrLines.Count(l => l.StartsWith("server warning: ", StringComparison.Ordinal)));
+    }
+
+    [Fact]
+    public void A_text_given_as_the_server_is_read_as_a_file_and_returns_1()
+    {
+        var result = Run(["--server", "patients named Smith"]);
+
+        Assert.Equal(1, result.Code);
+        Assert.Equal("", result.Out);
+        Assert.Contains(result.ErrLines, l => l.StartsWith("error: ", StringComparison.Ordinal) && l.Contains("patients named Smith", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void A_folder_given_as_the_server_returns_1()
+    {
+        using var folder = new TempFolder();
+        var path = folder.Write("metadata.json", PatientNameOnly);
+        var parent = Path.GetDirectoryName(path)!;
+
+        var result = Run(["--server", parent, "patients"]);
+
+        Assert.Equal(1, result.Code);
+        Assert.Equal("", result.Out);
+        Assert.Contains("folder", result.Err);
+    }
+
+    [Fact]
+    public void Server_messages_do_not_name_a_parameter_of_the_code()
+    {
+        using var folder = new TempFolder();
+        var notJson = folder.Write("bad.json", "this is not json");
+
+        var result = Run(["--server", notJson, "patients"]);
+
+        Assert.Equal(1, result.Code);
+        Assert.Contains("JSON", result.Err);
+        Assert.DoesNotContain("Parameter", result.Err);
+        Assert.DoesNotContain("'json'", result.Err);
+    }
+
+    [Fact]
+    public void Params_checks_the_server_files_too()
+    {
+        using var folder = new TempFolder();
+        var notJson = folder.Write("bad.json", "this is not json");
+        var good = folder.Write("metadata.json", PatientNameOnly);
+
+        var missing = Run(["params", "Patient", "--server", folder.PathOf("none.json")]);
+        var bad = Run(["--server", notJson, "params", "Patient"]);
+        var aFolder = Run(["--server", Path.GetDirectoryName(good)!, "params", "Patient"]);
+        var fine = Run(["--server", good, "params", "Patient"]);
+
+        foreach (var result in new[] { missing, bad, aFolder })
+        {
+            Assert.Equal(1, result.Code);
+            Assert.Equal("", result.Out);
+            Assert.Contains("server", result.Err);
+        }
+
+        Assert.Equal(0, fine.Code);
+        Assert.Equal(Run(["params", "Patient"]).Out, fine.Out);
     }
 
     [Fact]
@@ -331,7 +462,21 @@ public sealed class CommandLineTests
         Assert.Equal(1, result.Code);
         Assert.Equal("", result.Out);
         Assert.Contains("--nonsense", result.Err);
-        Assert.Contains("--", result.Err);
+        Assert.Contains(" -- ", result.Err);
+    }
+
+    [Theory]
+    [InlineData("patients named Smith", "")]
+    [InlineData("", "patients named Smith")]
+    [InlineData("patients named Smith", " ")]
+    public void Two_arguments_when_one_is_empty_say_that_one_is_empty(string first, string second)
+    {
+        var result = Run([first, second]);
+
+        Assert.Equal(1, result.Code);
+        Assert.Equal("", result.Out);
+        Assert.Contains("empty", result.Err);
+        Assert.DoesNotContain("quotes", result.Err);
     }
 
     [Theory]
@@ -358,6 +503,18 @@ public sealed class CommandLineTests
         Assert.Contains("params", result.Out);
     }
 
+    [Theory]
+    [InlineData("\n")]
+    [InlineData("\r\n")]
+    public void Help_has_one_kind_of_line_ending(string newLine)
+    {
+        var result = Run(["--help"], TextReader.Null, newLine: newLine);
+
+        var lines = result.Out.Split(newLine);
+        Assert.True(lines.Length > 10);
+        Assert.DoesNotContain(lines, l => l.Contains('\r', StringComparison.Ordinal) || l.Contains('\n', StringComparison.Ordinal));
+    }
+
     // The prompt.
 
     [Fact]
@@ -367,6 +524,58 @@ public sealed class CommandLineTests
 
         Assert.Equal(0, result.Code);
         Assert.Equal(["Patient?name=Smith", "Observation?code=headache"], result.OutLines);
+    }
+
+    [Theory]
+    [InlineData("EXIT")]
+    [InlineData("Exit")]
+    [InlineData("  exit  ")]
+    public void Exit_is_read_in_any_case_and_with_spaces(string exit)
+    {
+        var result = Run([], $"patients named Smith\n{exit}\npatients named Never\n");
+
+        Assert.Equal(0, result.Code);
+        Assert.Equal(["Patient?name=Smith"], result.OutLines);
+        Assert.Equal("", result.Err);
+    }
+
+    [Fact]
+    public void Lines_that_end_with_crlf_are_read_until_exit()
+    {
+        var result = Run([], "patients named Smith\r\nexit\r\npatients named Never\r\n");
+
+        Assert.Equal(0, result.Code);
+        Assert.Equal(["Patient?name=Smith"], result.OutLines);
+        Assert.Equal("", result.Err);
+    }
+
+    [Theory]
+    [InlineData("utf-8")]
+    [InlineData("utf-16")]
+    [InlineData("utf-16BE")]
+    [InlineData("utf-32")]
+    public void Piped_input_with_a_byte_order_mark_is_read_in_its_encoding(string name)
+    {
+        var encoding = System.Text.Encoding.GetEncoding(name);
+        byte[] bytes = [.. encoding.GetPreamble(), .. encoding.GetBytes("patients named Zoë\r\nexit\r\n")];
+
+        using var input = Program.OpenInput(new MemoryStream(bytes));
+        var result = Run([], input);
+
+        Assert.Equal(0, result.Code);
+        Assert.Equal(["Patient?name=Zoë"], result.OutLines);
+        Assert.Equal("", result.Err);
+    }
+
+    [Fact]
+    public void Piped_input_without_a_byte_order_mark_is_read_as_utf8()
+    {
+        var bytes = new System.Text.UTF8Encoding(false).GetBytes("patients named Zoë\n");
+
+        using var input = Program.OpenInput(new MemoryStream(bytes));
+        var result = Run([], input);
+
+        Assert.Equal(["Patient?name=Zoë"], result.OutLines);
     }
 
     [Fact]

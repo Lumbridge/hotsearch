@@ -5,33 +5,76 @@ namespace HotSearch.Cli;
 /// <summary>What one run translates with: the translator, the server check and how the query is shown.</summary>
 internal sealed class Session(SearchTranslator translator, ServerProfile? server, bool encoded, bool post)
 {
-    /// <summary>
-    /// Makes the session of the options. Reads each <c>--server</c> file: a path to a capability statement, or
-    /// <c>google</c> for the built-in profile of the FHIR version. A file named google is given as <c>./google</c>.
-    /// </summary>
+    /// <summary>Makes the session of the options.</summary>
     /// <param name="options">The options.</param>
     /// <param name="error">Where the reason goes when a server cannot be used.</param>
     /// <returns>The session, or null when a server cannot be used.</returns>
-    public static Session? Create(Options options, TextWriter error)
+    public static Session? Create(Options options, TextWriter error) =>
+        TryLoadServers(options, error, out var server)
+            ? new Session(new SearchTranslator(options.Version), server, options.Encoded, options.Post)
+            : null;
+
+    /// <summary>
+    /// Reads each <c>--server</c>: a path to a capability statement, or <c>google</c> for the built-in profile of the
+    /// FHIR version. A file named google is given as <c>./google</c>. Several are joined into one.
+    /// </summary>
+    /// <param name="options">The options.</param>
+    /// <param name="error">Where the reason goes when a server cannot be used.</param>
+    /// <param name="server">The servers joined, or null when there are none.</param>
+    /// <returns>False when a server cannot be used.</returns>
+    public static bool TryLoadServers(Options options, TextWriter error, out ServerProfile? server)
     {
-        ServerProfile? server = null;
+        server = null;
         foreach (var name in options.Servers)
         {
+            string? problem = null;
             try
             {
-                var next = name == "google"
-                    ? ServerProfile.GoogleCloudHealthcare(options.Version)
-                    : ServerProfile.FromCapabilityStatement(File.ReadAllText(name));
-                server = server?.With(next) ?? next;
+                if (name == "google")
+                {
+                    var google = ServerProfile.GoogleCloudHealthcare(options.Version);
+                    server = server?.With(google) ?? google;
+                }
+                else if (Directory.Exists(name))
+                {
+                    problem = "It is a folder. Give the file of a capability statement.";
+                }
+                else if (!File.Exists(name))
+                {
+                    problem = "There is no such file.";
+                }
+                else
+                {
+                    var next = ServerProfile.FromCapabilityStatement(File.ReadAllText(name));
+                    server = server?.With(next) ?? next;
+                }
             }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+            catch (ArgumentException e)
             {
-                error.WriteLine($"error: Cannot use the server \"{Display.Clean(name)}\": {Display.Clean(e.Message)}");
-                return null;
+                problem = WithoutParameterName(e);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or NotSupportedException)
+            {
+                problem = e.Message;
+            }
+
+            if (problem is not null)
+            {
+                error.WriteLine($"error: Cannot use the server \"{Display.Clean(name)}\": {Display.Clean(problem)}");
+                server = null;
+                return false;
             }
         }
 
-        return new Session(new SearchTranslator(options.Version), server, options.Encoded, options.Post);
+        return true;
+    }
+
+    /// <summary>The message of an exception, without the name of the parameter, which means nothing to a user.</summary>
+    private static string WithoutParameterName(ArgumentException e)
+    {
+        // The runtime adds the name in its own words, so they are made the same way to be found.
+        var added = e.ParamName is null ? "" : new ArgumentException("", e.ParamName).Message;
+        return added.Length > 0 && e.Message.EndsWith(added, StringComparison.Ordinal) ? e.Message[..^added.Length] : e.Message;
     }
 
     /// <summary>Translates one text and writes the result.</summary>

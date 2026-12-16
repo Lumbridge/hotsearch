@@ -8,6 +8,9 @@
     <Description>Turns plain English into search queries, from the command line.</Description>
   </PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="HotSearch.Tests" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="../HotSearch/HotSearch.csproj" />
   </ItemGroup>
 </Project>

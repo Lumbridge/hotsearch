@@ -41,8 +41,15 @@ public static class Program
         var utf8 = new UTF8Encoding(false);
         Console.OutputEncoding = utf8;
         Console.InputEncoding = utf8;
-        return Run(args, Console.In, Console.Out, Console.Error, !Console.IsInputRedirected);
+        var input = Console.IsInputRedirected ? OpenInput(Console.OpenStandardInput()) : Console.In;
+        return Run(args, input, Console.Out, Console.Error, !Console.IsInputRedirected);
     }
+
+    /// <summary>
+    /// The reader of piped standard input. A byte order mark says the encoding, such as the UTF-16 that Windows
+    /// PowerShell 5.1 writes, and is not read as text. Without one, the input is UTF-8.
+    /// </summary>
+    internal static TextReader OpenInput(Stream stream) => new StreamReader(stream, new UTF8Encoding(false), detectEncodingFromByteOrderMarks: true);
 
     /// <summary>Runs the command line.</summary>
     /// <param name="args">The arguments.</param>
@@ -66,13 +73,23 @@ public static class Program
 
         if (options.Help)
         {
-            output.WriteLine(Usage);
+            // The text has the line endings of this source file, so each line is written with those of the output.
+            foreach (var line in Usage.Split('\n'))
+            {
+                output.WriteLine(line.TrimEnd('\r'));
+            }
+
             return 0;
         }
 
         if (options.Words.Count > 0 && Commands.TryGetValue(options.Words[0], out var command))
         {
             return command(options, output, error);
+        }
+
+        if (options.Words.Count > 1 && options.Words.Any(string.IsNullOrWhiteSpace))
+        {
+            return Fail(error, $"There are {options.Words.Count} arguments and one of them is empty. Give only the text.");
         }
 
         if (options.Words.Count > 1)
@@ -107,6 +124,12 @@ public static class Program
         if (options.Words.Count != 2)
         {
             return Fail(error, "params takes one resource type, such as: hotsearch params Patient.");
+        }
+
+        // The parameters are not checked against a server, but a server that cannot be used is still an error.
+        if (!Session.TryLoadServers(options, error, out _))
+        {
+            return 1;
         }
 
         var definitions = FhirDefinitions.For(options.Version);
