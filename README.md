@@ -1,15 +1,166 @@
 # Hotsearch
 
-Plain English to FHIR search queries, and back. Like `cdecl`, but for FHIR search.
+Hotsearch turns plain English into FHIR search queries. You write `patients named Smith born after 1980`, and it
+gives `Patient?name=Smith&birthdate=gt1980`. It is for people who know what they want from a FHIR server, but not
+the search syntax. It is a .NET library and a command line.
+
+Hotsearch only writes the query. It does not send it.
+
+## Install from source
+
+There is no published package yet. You need the .NET 10 SDK.
 
 ```
-patients named Smith born after 1980
-  Patient?name=Smith&birthdate=gt1980
+git clone <this repository>
+cd hotsearch
+dotnet pack src/HotSearch.Cli -c Release -o artifacts
+dotnet tool install --global HotSearch.Cli --add-source artifacts
 ```
 
-Status: design. There is no code yet.
+To try it without installing, use `dotnet run --project src/HotSearch.Cli -- "patients named Smith"`.
+
+## Use from the command line
+
+```
+hotsearch "patients named Smith"     prints the query
+hotsearch                            asks for one text on each line, until exit
+hotsearch params Patient             lists the search parameters of a type
+hotsearch --help                     shows all the options
+```
+
+Put the whole text in quotes. Options:
+
+- `--fhir stu3`, `--fhir r4` or `--fhir r5` chooses the FHIR version. The default is R4.
+- `--encoded` prints the query percent-encoded, ready to send.
+- `--post` prints a POST `_search`: the path, then the form body.
+- `--server metadata.json` checks the query against the capability statement of a server.
+  `--server google` checks it against the Google Cloud Healthcare API.
+
+The query goes to standard output. Messages go to standard error. The exit code is 0 for a query, 1 when the text
+is not understood, and 2 when it has more than one meaning.
+
+## Use from C#
+
+Add a project reference to `src/HotSearch/HotSearch.csproj`. Then:
+
+```csharp
+using HotSearch;
+
+var translator = new SearchTranslator(FhirVersion.R4);
+var result = translator.Translate("patients named Smith born after 1980");
+if (result.Outcome == Outcome.Success)
+{
+    Console.WriteLine(result.Query!.Readable);  // Patient?name=Smith&birthdate=gt1980
+    Console.WriteLine(result.Query.Encoded);    // the same, percent-encoded
+}
+
+foreach (var message in result.Messages)
+{
+    Console.WriteLine($"{message.Severity}: {message.Text}");
+}
+```
+
+When the outcome is `Ambiguous`, `result.Readings` has each query that the text can mean.
+
+## Examples
+
+| English | Query |
+|---|---|
+| `patients named Smith born after 1980` | `Patient?name=Smith&birthdate=gt1980` |
+| `patients named "Smith, John"` | `Patient?name=Smith\, John` |
+| `conditions with code SNOMED 44054006` | `Condition?code=http://snomed.info/sct\|44054006` |
+| `patients with an observation with code LOINC 8867-4 and value over 100` | `Patient?_has:Observation:patient:code-value-quantity=http://loinc.org\|8867-4$gt100` |
+| `observations for patient 23 sorted by date descending` | `Observation?patient=23&_sort=-date` |
+| `diagnostic reports for patient 23 with status final including the performer` | `DiagnosticReport?patient=23&status=final&_include=DiagnosticReport:performer` |
+| `medication requests with status active or completed, 10 per page` | `MedicationRequest?status=active,completed&_count=10` |
+| `encounters for patient 23 from 2024-01-01 to 2024-06-30` | `Encounter?patient=23&date=ge2024-01-01&date=le2024-06-30` |
+| `patients without a gender` | `Patient?gender:missing=true` |
+| `patients with gender male or born after 1980` | `Patient?_filter=gender eq male or birthdate gt 1980` |
+
+Some of these also give a note or a warning. The next section shows what they look like.
+
+## Messages
+
+A message says what is wrong or worth knowing, and shows the words it is about. There are three kinds.
+
+An **error** means there is no query. It often suggests other words.
+
+```
+$ hotsearch "pateints named Smith"
+error: "pateints" is not a resource type. Start with what to find, such as patients or observations.
+  pateints named Smith
+  ^^^^^^^^
+  Suggestion: patients
+```
+
+A **warning** means the query can find something other than what you meant, or a server can reject it.
+
+```
+$ hotsearch "patients with gender male or born after 1980"
+warning: This needs the _filter parameter, which many servers do not support. A server that does not know it can return an error, or ignore it and find too much.
+  patients with gender male or born after 1980
+                            ^^
+Patient?_filter=gender eq male or birthdate gt 1980
+```
+
+A **note** is for information. The query is what you asked for.
+
+```
+$ hotsearch "patients whose gender is not male"
+note: "not" also finds patients with no gender. To leave them out, add "with any gender".
+  patients whose gender is not male
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  Suggestion: whose gender is not male and with any gender
+Patient?gender:not=male
+```
+
+**Ambiguous** means the text has more than one meaning. Hotsearch does not choose. It lists each query, and you say
+which one you mean.
+
+```
+$ hotsearch "patients born after 01/02/1980"
+ambiguous: The text has 2 readings. Say which is meant:
+  1. Patient?birthdate=gt1980-02-01
+  2. Patient?birthdate=gt1980-01-02
+```
+
+## The rules
+
+Hotsearch follows nine rules, so that a query never asks a different question than the text without saying so.
+
+1. Nothing is added: no code system or unit that the text does not name.
+2. When two types are linked in more than one way and none is the clear choice, each link is a reading.
+3. When a condition can belong to two records, each is a reading. A comma or brackets say which one.
+4. `an observation with code X and value over 100` means one observation. Where FHIR cannot say that, a warning does.
+5. `or` between two parameters needs `_filter`, with a warning.
+6. Dates such as `in the last 7 days` use your clock, and the query holds the real date.
+7. `not male` also finds records with no gender, and a note says so.
+8. `newest first` uses the type's only date, or the one named `date`. Otherwise each date is a reading.
+9. What FHIR cannot search for is an error, not a near match.
+
+The [design](docs/superpowers/specs/2026-12-15-hotsearch-design.md) has each rule in full.
+
+## Limits
+
+- Words are not turned into codes. "diabetes" does not become a SNOMED code. Give the code.
+
+  ```
+  $ hotsearch "diabetic patients"
+  error: "diabetic" is not a code that can describe patients. Words are not turned into codes: give a parameter and a code, such as "with code SNOMED 123".
+    diabetic patients
+    ^^^^^^^^
+  ```
+
+- Most servers do not support `_filter`. Hotsearch uses it only when nothing else can say the text, and warns.
+- R4 is the version that is tested against every example of the FHIR search page. STU3 and R5 are read the same
+  way, but they are not tested as far.
+- A text can be at most 5,000 characters long.
+- There is no network access. Nothing is saved: no history, no log.
+
+## More
 
 - [Design](docs/superpowers/specs/2026-12-15-hotsearch-design.md)
 - [Build plan](docs/superpowers/plans/2026-12-15-hotsearch.md)
+- [R4 coverage](docs/r4-coverage.md): which test covers each part of the FHIR search page
 
 FHIR is a registered trademark of HL7. HL7 does not endorse this project.
