@@ -75,17 +75,88 @@ h1, h2, p, ul, fieldset {
     color: var(--carbon);
 }
 
-.masthead > * {
-    padding-top: clamp(2rem, 5vw, 4rem);
-    padding-bottom: 2rem;
+/* The bar. Its content lines up with the English column, which ends at the middle of the page. */
+.bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: .25rem 2.25rem;
+    padding: .85rem var(--edge) .75rem max(var(--edge), calc(50% - 44rem + var(--edge)));
+    border-bottom: 2px solid var(--ink);
+    background: var(--paper);
+    font: 1rem/1.5 var(--form);
 }
 
-h1 {
-    font-size: clamp(2.75rem, 6vw, 4.25rem);
+.bar ul {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .25rem 1.5rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.bar a {
+    color: var(--ink);
+    text-decoration: none;
+}
+
+.bar ul a {
+    padding-bottom: .15rem;
+    border-bottom: 3px solid transparent;
+}
+
+.bar ul a:hover {
+    border-bottom-color: var(--ink-soft);
+}
+
+.bar ul a[aria-current="page"] {
+    border-bottom-color: var(--ink);
+    font-weight: 600;
+}
+
+.wordmark {
+    font-size: 1.625rem;
     font-weight: 700;
     font-stretch: 75%;
     line-height: 1;
     letter-spacing: -.01em;
+}
+
+.away {
+    margin-left: .15em;
+    font-size: .875em;
+}
+
+/* The introduction is on white across the whole page. The two sheets start under it, with the translator. */
+.intro {
+    padding: clamp(1.75rem, 4vw, 3.25rem) 0 clamp(1.5rem, 3vw, 2.5rem);
+}
+
+.intro .about {
+    grid-column: 2;
+    grid-row: 1;
+    width: min(100%, 44rem);
+    padding: .5rem var(--edge);
+    color: var(--ink-soft);
+}
+
+.intro .about p {
+    max-width: 34em;
+}
+
+.intro .about p + p {
+    margin-top: .75rem;
+}
+
+h1 {
+    max-width: 14em;
+    font-size: clamp(2rem, 4.25vw, 3.25rem);
+    font-weight: 700;
+    font-stretch: 75%;
+    line-height: 1.05;
+    letter-spacing: -.01em;
+    text-wrap: balance;
 }
 
 .lead {
@@ -93,20 +164,6 @@ h1 {
     margin-top: 1rem;
     font-size: 1.25rem;
     line-height: 1.4;
-}
-
-.masthead .query p {
-    max-width: 34em;
-}
-
-.masthead a {
-    color: inherit;
-    font-weight: 600;
-    text-underline-offset: .2em;
-}
-
-.masthead .query p + p {
-    margin-top: .75rem;
 }
 
 h2 {
@@ -542,7 +599,7 @@ footer {
         display: block;
     }
 
-    .english, .query {
+    .english, .query, .intro .about {
         width: 100%;
     }
 
@@ -550,9 +607,26 @@ footer {
         background: var(--copy);
     }
 
-    .masthead > * {
-        padding-top: 1.5rem;
-        padding-bottom: 1.5rem;
+    .bar {
+        gap: .35rem 1.5rem;
+        padding-top: .7rem;
+        padding-bottom: .6rem;
+    }
+
+    .bar ul {
+        gap: .25rem 1.1rem;
+    }
+
+    .intro {
+        padding: 1.25rem 0 1rem;
+    }
+
+    .intro .about {
+        font-size: 1rem;
+    }
+
+    .intro .about p + p {
+        margin-top: .5rem;
     }
 
     .translator {
