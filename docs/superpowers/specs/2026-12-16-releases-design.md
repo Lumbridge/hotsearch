@@ -23,7 +23,7 @@ Hotsearch is public and MIT licensed. The owner wants each version shipped to Nu
   - winget: `Lumbridge.Hotsearch`, a portable package made from those zips, with the command `hotsearch`.
 - `hotsearch --version` prints `hotsearch <version>`.
 - A release is built with the newest .NET 10 SDK, and warnings are errors, so a runtime with a known advisory stops
-  it. This computer's SDK has runtime 10.0.13, which has one.
+  it.
 - The owner does what only an account holder can, once: a nuget.org account with a trusted publishing policy for
   this repository and workflow (no stored API key), the first winget submission, and a token for later winget
   updates. Until each is set up, its step of the release is skipped and the rest still runs.
