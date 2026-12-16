@@ -42,10 +42,11 @@ internal static class Display
     /// <param name="message">The message.</param>
     /// <param name="text">The text that the message's position is in.</param>
     /// <param name="source">What the message comes from, before its severity, such as <c>server</c>; or empty.</param>
-    public static void WriteMessage(TextWriter error, Message message, string text, string source = "")
+    /// <param name="indent">Spaces before each line, for a message under a reading.</param>
+    public static void WriteMessage(TextWriter error, Message message, string text, string source = "", string indent = "")
     {
         var label = message.Severity.ToString().ToLowerInvariant();
-        error.WriteLine($"{(source.Length == 0 ? "" : source + " ")}{label}: {Clean(message.Text)}");
+        error.WriteLine($"{indent}{(source.Length == 0 ? "" : source + " ")}{label}: {Clean(message.Text)}");
         if (message.Length > 0 && message.Start >= 0 && message.Start < text.Length)
         {
             var shown = Clean(text);
@@ -55,19 +56,19 @@ internal static class Display
             var end = Math.Min(message.Start + message.Length, shown.Length);
             var first = ElementAt(starts, message.Start);
             var last = ElementAt(starts, end - 1);
-            error.WriteLine("  " + shown);
-            error.WriteLine("  " + new string(' ', first) + new string('^', last - first + 1));
+            error.WriteLine(indent + "  " + shown);
+            error.WriteLine(indent + "  " + new string(' ', first) + new string('^', last - first + 1));
         }
 
         foreach (var suggestion in message.Suggestions)
         {
-            error.WriteLine($"  Suggestion: {Clean(suggestion)}");
+            error.WriteLine($"{indent}  Suggestion: {Clean(suggestion)}");
         }
     }
 
     /// <summary>True for a control character, or a bidi control (from Unicode's list of them).</summary>
     private static bool IsControl(char c) =>
-        char.IsControl(c) || c is '؜' or '‎' or '‏' or (>= '‪' and <= '‮') or (>= '⁦' and <= '⁩');
+        char.IsControl(c) || c is '\u061C' or '\u200E' or '\u200F' or (>= '\u202A' and <= '\u202E') or (>= '\u2066' and <= '\u2069');
 
     /// <summary>The number of the text element that holds the UTF-16 unit at a position.</summary>
     private static int ElementAt(int[] starts, int position)

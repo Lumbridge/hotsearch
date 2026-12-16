@@ -10,11 +10,13 @@ public static class Program
         Turns plain English into FHIR search queries.
 
         Usage:
-          hotsearch [options] "patients named Smith"   Prints the query.
-          hotsearch [options]                          Asks for one text on each line, until exit.
-          hotsearch [options] params Patient           Lists the search parameters of a resource type.
+          hotsearch [options] "patients named Smith"         Prints the query.
+          hotsearch [options]                                Asks for one text on each line, until exit.
+          hotsearch [options] explain "Patient?name=Smith"   Prints the query in English.
+          hotsearch [options] params Patient                 Lists the search parameters of a resource type.
 
         Put the whole text in quotes. Put -- before a text that starts with a dash.
+        At the prompt, a line explain <query> prints the query in English.
 
         Options:
           --fhir stu3|r4|r5   The FHIR version. The default is r4.
@@ -31,6 +33,7 @@ public static class Program
     // To add a command, add its name and the method that runs it. A command is the first word that is not an option.
     private static readonly Dictionary<string, Func<Options, TextWriter, TextWriter, int>> Commands = new(StringComparer.Ordinal)
     {
+        ["explain"] = Explain,
         ["params"] = Parameters,
     };
 
@@ -117,6 +120,18 @@ public static class Program
     {
         error.WriteLine("error: " + problem);
         return 1;
+    }
+
+    private static int Explain(Options options, TextWriter output, TextWriter error)
+    {
+        if (options.Words.Count != 2)
+        {
+            // R118: the shell removes quotes, so the query is exactly one argument.
+            return Fail(error, "explain takes one query, in quotes, such as: hotsearch explain \"Patient?name=Smith\".");
+        }
+
+        var session = Session.Create(options, error);
+        return session is null ? 1 : session.Explain(options.Words[1], output, error);
     }
 
     private static int Parameters(Options options, TextWriter output, TextWriter error)

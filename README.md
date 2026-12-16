@@ -1,7 +1,7 @@
 # Hotsearch
 
 Hotsearch turns plain English into FHIR search queries. You write `patients named Smith born after 1980`, and it
-gives `Patient?name=Smith&birthdate=gt1980`. It is for people who know what they want from a FHIR server, but not
+gives `Patient?name=Smith&birthdate=gt1980`. It also explains a query in English. It is for people who know what they want from a FHIR server, but not
 the search syntax. It is a .NET library and a command line.
 
 Hotsearch only writes the query. It does not send it.
@@ -22,10 +22,18 @@ To try it without installing, use `dotnet run --project src/HotSearch.Cli -- "pa
 ## Use from the command line
 
 ```
-hotsearch "patients named Smith"     prints the query
-hotsearch                            asks for one text on each line, until exit
-hotsearch params Patient             lists the search parameters of a type
-hotsearch --help                     shows all the options
+hotsearch "patients named Smith"           prints the query
+hotsearch explain "Patient?name=Smith"     prints the query in English
+hotsearch                                  asks for one text on each line, until exit
+hotsearch params Patient                   lists the search parameters of a type
+hotsearch --help                           shows all the options
+```
+
+At the prompt, a line `explain <query>` explains that query.
+
+```
+$ hotsearch explain "Patient?_has:Observation:patient:code-value-quantity=http://loinc.org|8867-4$gt100"
+patients with an observation with code LOINC 8867-4 and value over 100
 ```
 
 Put the whole text in quotes. Options:
@@ -60,7 +68,17 @@ foreach (var message in result.Messages)
 }
 ```
 
-When the outcome is `Ambiguous`, `result.Readings` has each query that the text can mean.
+When the outcome is `Ambiguous`, `result.Readings` has each query that the text can mean, with English that gives
+only that query.
+
+To explain a query:
+
+```csharp
+var explanation = translator.Explain("Observation?patient=23&_sort=-date");
+Console.WriteLine(explanation.English);  // observations for patient 23, newest first
+```
+
+`English` is null when the query has an error, or when no English gives exactly that query. `Messages` says why.
 
 ## Examples
 
@@ -114,14 +132,22 @@ note: "not" also finds patients with no gender. To leave them out, add "with any
 Patient?gender:not=male
 ```
 
-**Ambiguous** means the text has more than one meaning. Hotsearch does not choose. It lists each query, and you say
-which one you mean.
+**Ambiguous** means the text has more than one meaning. Hotsearch does not choose. It lists each query with English
+that gives only that query, and the messages of that reading. Say which one you mean, or use its English.
 
 ```
 $ hotsearch "patients born after 01/02/1980"
 ambiguous: The text has 2 readings. Say which is meant:
   1. Patient?birthdate=gt1980-02-01
+     patients born after 1980-02-01
+     note: 01/02/1980 is read as 1 February 1980.
+       patients born after 01/02/1980
+                           ^^^^^^^^^^
   2. Patient?birthdate=gt1980-01-02
+     patients born after 1980-01-02
+     note: 01/02/1980 is read as 2 January 1980.
+       patients born after 01/02/1980
+                           ^^^^^^^^^^
 ```
 
 ## The rules
@@ -151,7 +177,7 @@ The [design](docs/superpowers/specs/2026-12-15-hotsearch-design.md) has each rul
     ^^^^^^^^
   ```
 
-- Most servers do not support `_filter`. Hotsearch uses it only when nothing else can say the text, and warns.
+- Many servers do not support `_filter`. Hotsearch uses it only when nothing else can say the text, and warns.
 - R4 is the version that is tested against every example of the FHIR search page. STU3 and R5 are read the same
   way, but they are not tested as far.
 - A text can be at most 5,000 characters long.

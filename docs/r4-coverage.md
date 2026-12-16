@@ -58,7 +58,7 @@ as a valid query, with no message, for a value the page did not mean; the form w
 | 3.1.1.4.14 Searching Hierarchies | `Spec/R4SearchPageTests` (3.1.1.4.14) | |
 | 3.1.1.4.15 Chained parameters | `Spec/R4SearchPageTests` (3.1.1.4.15), `English/LinkTests`, `English/SameRecordTests` | When the type of a chain is not named and several types fit, Hotsearch warns. When two chains are said of one record, it warns that they can match two records, as the page explains. |
 | 3.1.1.4.16 Reverse Chaining | `Spec/R4SearchPageTests` (3.1.1.4.16), `English/LinkTests`, `English/InnerNounTests` | |
-| 3.1.1.4.17 Composite Search Parameters | `Spec/R4SearchPageTests` (3.1.1.4.17), `English/AndOrTests`, `English/SameRecordTests` | `characteristic-value=gender$mixed,owner$Eve` reads and writes back, but English cannot say it: "or" between two pairs gives a `_filter` instead. |
+| 3.1.1.4.17 Composite Search Parameters | `Spec/R4SearchPageTests` (3.1.1.4.17), `English/AndOrTests`, `English/SameRecordTests` | `characteristic-value=gender$mixed,owner$Eve` reads and writes back, but English cannot say it: "or" between two pairs gives a `_filter` instead. Hotsearch explains it with `raw`: `groups raw "characteristic-value=gender$mixed,owner$Eve"`, which gives the query back (`Cli/CommandLineTests`). |
 | 3.1.1.4.18 Handling Missing Data | `Spec/R4SearchPageTests` (3.1.1.4.18), `Query/RequestValidatorTests` | A value and `:missing=true` together match nothing, and Hotsearch warns. |
 | 3.1.1.4.19 Escaping Search Parameters | `Spec/R4SearchPageTests` (3.1.1.4.19), `Query/ValueEscapingTests` | |
 | 3.1.1.4.20 Text Search Parameters | `Spec/R4SearchPageTests` (3.1.1.4.20), `English/CommonParameterTests` | |
@@ -71,10 +71,10 @@ as a valid query, with no message, for a value the page did not mean; the form w
 | 3.1.1.5.2 Total number of matching resources | `Spec/R4SearchPageTests` (3.1.1.5.2), `English/ResultOptionTests` | |
 | 3.1.1.5.3 Page Count | `Spec/R4SearchPageTests` (3.1.1.5.3), `English/ResultOptionTests` | `_count=0` is the same search as `_summary=count`. Hotsearch notes that `_count` is a page size, not a limit. |
 | 3.1.1.5.4 Including other resources | `Spec/R4SearchPageTests` (3.1.1.5.4), `English/IncludeTests`, `English/ConditionAfterIncludeTests` | |
-| 3.1.1.5.5 Contained Resources | `Spec/R4SearchPageTests` (3.1.1.5.5), `English/ResultOptionTests` | `_contained=false` is the default, so the English says nothing; the query reads and writes back. |
+| 3.1.1.5.5 Contained Resources | `Spec/R4SearchPageTests` (3.1.1.5.5), `English/ResultOptionTests` | `_contained=false` is the default, so the English says nothing; the query reads and writes back. Hotsearch explains it with `raw`: `medications raw "_contained=false"`, which gives the query back (`Cli/CommandLineTests`). |
 | 3.1.1.5.6 External References | | What a server includes; not for a client. |
 | 3.1.1.5.7 Paging | | What a server returns; not for a client. |
-| 3.1.1.5.8 Summary | `Spec/R4SearchPageTests` (3.1.1.5.8), `English/ResultOptionTests`, `Query/RequestValidatorTests` | `_summary=false` is the default, so the English says nothing; the query reads and writes back. Includes with `_summary=text` are an error. |
+| 3.1.1.5.8 Summary | `Spec/R4SearchPageTests` (3.1.1.5.8), `English/ResultOptionTests`, `Query/RequestValidatorTests` | `_summary=false` is the default, so the English says nothing; the query reads and writes back. Hotsearch explains it with `raw`: `value sets raw "_summary=false"`, which gives the query back (`Cli/CommandLineTests`, `English/ExplainTests`). Includes with `_summary=text` are an error. |
 | 3.1.1.5.9 Elements | `Spec/R4SearchPageTests` (3.1.1.5.9), `English/ResultOptionTests`, `Query/RequestValidatorTests` | Element names are checked against the resource. |
 | 3.1.1.5.10 Relevance | `Spec/R4SearchPageTests` (3.1.1.5.1) | The score is in the server's answer. A sort by relevance (`_sort=_score`, from 3.1.1.5.1) is tested. |
 | 3.1.1.6 Server Conformance | `Spec/R4SearchPageTests` (3.1.1.6), `Servers/ServerProfileTests` | What a server returns is not for a client. Hotsearch checks a query against a server's capability statement. |

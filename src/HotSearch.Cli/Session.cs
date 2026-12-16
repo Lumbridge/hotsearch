@@ -14,6 +14,38 @@ internal sealed class Session(SearchTranslator translator, ServerProfile? server
             ? new Session(new SearchTranslator(options.Version), server, options.Encoded, options.Post)
             : null;
 
+    /// <summary>Explains one query in English and writes the English.</summary>
+    /// <returns>0 for English, 1 for an error, or a query that no English gives.</returns>
+    public int Explain(string query, TextWriter output, TextWriter error)
+    {
+        if (encoded || post)
+        {
+            // There is no query to print, so these options mean nothing here, and saying so is better than ignoring them.
+            error.WriteLine($"error: explain prints English, not a query, so {(encoded ? "--encoded" : "--post")} cannot be used with it.");
+            return 1;
+        }
+
+        var result = translator.Explain(query);
+        foreach (var message in result.Messages)
+        {
+            Display.WriteMessage(error, message, query);
+        }
+
+        if (string.IsNullOrEmpty(result.English) || result.Request is null)
+        {
+            // The library gives an error, or a warning that there is no English, which says why.
+            return 1;
+        }
+
+        output.WriteLine(Display.Clean(result.English));
+        foreach (var message in server?.Check(result.Request, false) ?? [])
+        {
+            Display.WriteMessage(error, message, query, "server");
+        }
+
+        return 0;
+    }
+
     /// <summary>
     /// Reads each <c>--server</c>: a path to a capability statement, or <c>google</c> for the built-in profile of the
     /// FHIR version. A file named google is given as <c>./google</c>. Several are joined into one.
@@ -119,6 +151,12 @@ internal sealed class Session(SearchTranslator translator, ServerProfile? server
                     if (reading.English.Length > 0)
                     {
                         error.WriteLine($"     {Display.Clean(reading.English)}");
+                    }
+
+                    // The messages that every reading has were written once, before the list (R181).
+                    foreach (var message in reading.Messages)
+                    {
+                        Display.WriteMessage(error, message, text, indent: "     ");
                     }
                 }
 

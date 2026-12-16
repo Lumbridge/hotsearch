@@ -2,7 +2,7 @@ using HotSearch.Cli;
 
 namespace HotSearch.Tests.Cli;
 
-public sealed class CommandLineTests
+public sealed partial class CommandLineTests
 {
     // A small statement: Patient with name only.
     private const string PatientNameOnly = """
@@ -154,25 +154,25 @@ public sealed class CommandLineTests
     public void Carets_stay_under_the_words_after_a_control_character_and_an_accent()
     {
         // The bell and the accent are two text elements, but the space that shows the bell takes the accent.
-        var bell = Run(["patients named \"a\u0007́b\" zzz"]);
-        var space = Run(["patients named \"a ́b\" zzz"]);
+        var bell = Run(["patients named \"a\u0007\u0301b\" zzz"]);
+        var space = Run(["patients named \"a \u0301b\" zzz"]);
 
         Assert.Equal(Carets(space), Carets(bell));
     }
 
     [Theory]
-    [InlineData('‪')]
-    [InlineData('‫')]
-    [InlineData('‬')]
-    [InlineData('‭')]
-    [InlineData('‮')]
-    [InlineData('⁦')]
-    [InlineData('⁧')]
-    [InlineData('⁨')]
-    [InlineData('⁩')]
-    [InlineData('‎')]
-    [InlineData('‏')]
-    [InlineData('؜')]
+    [InlineData('\u202A')]
+    [InlineData('\u202B')]
+    [InlineData('\u202C')]
+    [InlineData('\u202D')]
+    [InlineData('\u202E')]
+    [InlineData('\u2066')]
+    [InlineData('\u2067')]
+    [InlineData('\u2068')]
+    [InlineData('\u2069')]
+    [InlineData('\u200E')]
+    [InlineData('\u200F')]
+    [InlineData('\u061C')]
     public void Bidi_controls_are_shown_as_spaces_and_percent_encoded_in_a_query(char bidi)
     {
         var failed = Run([$"patients named Smith zzz{bidi}"]);
@@ -197,6 +197,193 @@ public sealed class CommandLineTests
         Assert.Contains("Patient?birthdate=gt1980-01-02", result.Err);
         Assert.Contains(result.ErrLines, l => l.StartsWith("  1. ", StringComparison.Ordinal));
         Assert.Contains(result.ErrLines, l => l.StartsWith("  2. ", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Each_reading_shows_its_english_and_its_own_messages_and_shared_messages_come_once()
+    {
+        var result = Run(["conditions for patient 23 newest first"]);
+
+        Assert.Equal(2, result.Code);
+        var lines = result.ErrLines;
+        var first = Array.IndexOf(lines, "  1. Condition?patient=23&_sort=-abatement-date");
+        Assert.True(first > 0);
+        Assert.Equal("     conditions for patient 23, sorted by abatement date descending", lines[first + 1]);
+        Assert.StartsWith("     note: ", lines[first + 2], StringComparison.Ordinal);
+
+        // The note about other links is shared, so it comes once, before the list.
+        Assert.Single(lines, l => l.StartsWith("note: ", StringComparison.Ordinal));
+        Assert.True(Array.FindIndex(lines, l => l.StartsWith("note: ", StringComparison.Ordinal)) < Array.FindIndex(lines, l => l.StartsWith("ambiguous: ", StringComparison.Ordinal)));
+        Assert.Equal(3, lines.Count(l => l.StartsWith("     note: ", StringComparison.Ordinal)));
+    }
+
+    [Theory]
+    [InlineData("patients born after 01/02/1980")]
+    [InlineData("conditions for patient 23 newest first")]
+    [InlineData("observations for patients named Smith with identifier X")]
+    [InlineData("encounters with a condition")]
+    public void The_english_of_each_reading_gives_that_reading(string text)
+    {
+        var result = Run([text]);
+
+        Assert.Equal(2, result.Code);
+        var lines = result.ErrLines;
+        var readings = 0;
+        for (var i = 0; i < lines.Length; i++)
+        {
+            var reading = ReadingLine().Match(lines[i]);
+            if (!reading.Success)
+            {
+                continue;
+            }
+
+            readings++;
+            var english = lines[i + 1].Trim();
+            var again = Run([english]);
+            Assert.Equal(0, again.Code);
+            Assert.Equal([reading.Groups[1].Value], again.OutLines);
+        }
+
+        Assert.True(readings >= 2);
+    }
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"^  \d+\. (.+)$")]
+    private static partial System.Text.RegularExpressions.Regex ReadingLine();
+
+    // explain.
+
+    [Fact]
+    public void Explain_prints_only_the_english_on_standard_output()
+    {
+        var result = Run(["explain", "Patient?name=Smith"]);
+
+        Assert.Equal(0, result.Code);
+        Assert.Equal(["patients named Smith"], result.OutLines);
+        Assert.Equal("", result.Err);
+    }
+
+    [Fact]
+    public void Explain_shows_a_warning_on_standard_error_with_carets_under_the_query()
+    {
+        var result = Run(["explain", "Patient?nmae=Smith"]);
+
+        Assert.Equal(0, result.Code);
+        Assert.Equal(["patients raw \"nmae=Smith\""], result.OutLines);
+        Assert.Contains(result.ErrLines, l => l.StartsWith("warning: ", StringComparison.Ordinal) && l.Contains("nmae", StringComparison.Ordinal));
+        Assert.Contains("  Patient?nmae=Smith", result.ErrLines);
+        Assert.Contains("          ^^^^^^^^^^", result.ErrLines);
+    }
+
+    [Fact]
+    public void Explain_of_a_query_with_an_error_prints_nothing_and_returns_1()
+    {
+        var result = Run(["explain", "Patient?birthdate=foo"]);
+
+        Assert.Equal(1, result.Code);
+        Assert.Equal("", result.Out);
+        Assert.Contains(result.ErrLines, l => l.StartsWith("error: ", StringComparison.Ordinal) && l.Contains("foo", StringComparison.Ordinal));
+        Assert.Contains("  Patient?birthdate=foo", result.ErrLines);
+        Assert.Contains("          ^^^^^^^^^^^^^", result.ErrLines);
+    }
+
+    [Fact]
+    public void Explain_of_a_query_with_no_english_prints_nothing_and_returns_1()
+    {
+        // A raw parameter cannot hold a &, so this query has no English.
+        var result = Run(["explain", "Patient?name=Smith&x=a%20b%26c"]);
+
+        Assert.Equal(1, result.Code);
+        Assert.Equal("", result.Out);
+        Assert.Contains("English", result.Err);
+    }
+
+    [Theory]
+    [InlineData("explain")]
+    [InlineData("explain|Patient?name=Smith|Patient?name=Jones")]
+    public void Explain_takes_exactly_one_query(string args)
+    {
+        var result = Run(args.Split('|'));
+
+        Assert.Equal(1, result.Code);
+        Assert.Equal("", result.Out);
+        Assert.Contains("explain", result.Err);
+    }
+
+    [Theory]
+    [InlineData("--encoded")]
+    [InlineData("--post")]
+    public void Explain_with_an_option_that_prints_a_query_returns_1(string option)
+    {
+        var result = Run([option, "explain", "Patient?name=Smith"]);
+
+        Assert.Equal(1, result.Code);
+        Assert.Equal("", result.Out);
+        Assert.Contains(option, result.Err);
+    }
+
+    [Fact]
+    public void Explain_uses_the_fhir_version()
+    {
+        // _source is in R4 and not in STU3.
+        var r4 = Run(["explain", "Patient?_source=http://example.org"]);
+        var stu3 = Run(["--fhir", "stu3", "explain", "Patient?_source=http://example.org"]);
+
+        Assert.Equal(0, r4.Code);
+        Assert.Equal("", r4.Err);
+        Assert.Equal(0, stu3.Code);
+        Assert.Contains(stu3.ErrLines, l => l.StartsWith("warning: ", StringComparison.Ordinal) && l.Contains("_source", StringComparison.Ordinal));
+        Assert.NotEqual(r4.Out, stu3.Out);
+    }
+
+    [Fact]
+    public void Explain_checks_the_server()
+    {
+        using var folder = new TempFolder();
+        var path = folder.Write("metadata.json", PatientNameOnly);
+
+        var result = Run(["--server", path, "explain", "Patient?birthdate=gt1980"]);
+        var missing = Run(["--server", folder.PathOf("none.json"), "explain", "Patient?birthdate=gt1980"]);
+
+        Assert.Equal(0, result.Code);
+        Assert.Equal(["patients born after 1980"], result.OutLines);
+        Assert.Contains(result.ErrLines, l => l.StartsWith("server warning: ", StringComparison.Ordinal) && l.Contains("birthdate", StringComparison.Ordinal));
+        Assert.Equal(1, missing.Code);
+        Assert.Equal("", missing.Out);
+    }
+
+    [Fact]
+    public void At_the_prompt_a_line_explain_explains_its_query()
+    {
+        var result = Run([], "explain Patient?name=Smith\nEXPLAIN \"Patient?birthdate=gt1980\"\npatients named Jones\nexplain Patient?birthdate=foo\n");
+
+        Assert.Equal(0, result.Code);
+        Assert.Equal(["patients named Smith", "patients born after 1980", "Patient?name=Jones"], result.OutLines);
+        Assert.Contains("  Patient?birthdate=foo", result.ErrLines);
+    }
+
+    [Fact]
+    public void At_the_prompt_explain_with_post_is_an_error_for_that_line()
+    {
+        var result = Run(["--post"], "explain Patient?name=Smith\npatients named Jones\n");
+
+        Assert.Equal(0, result.Code);
+        Assert.Equal(["POST Patient/_search", "name=Jones"], result.OutLines);
+        Assert.Contains("--post", result.Err);
+    }
+
+    [Theory]
+    [InlineData("Group?characteristic-value=gender$mixed,owner$Eve")]
+    [InlineData("Medication?_contained=false")]
+    [InlineData("ValueSet?_summary=false")]
+    public void Search_page_examples_that_english_cannot_say_are_explained_with_raw(string query)
+    {
+        // The rows of 3.1.1.4.17, 3.1.1.5.5 and 3.1.1.5.8 in docs/r4-coverage.md.
+        var explained = Run(["explain", query]);
+
+        Assert.Equal(0, explained.Code);
+        var english = Assert.Single(explained.OutLines);
+        Assert.Contains(" raw \"", english, StringComparison.Ordinal);
+        Assert.Equal([query], Run([english]).OutLines);
     }
 
     [Fact]
@@ -501,6 +688,10 @@ public sealed class CommandLineTests
         Assert.Contains("hotsearch", result.Out);
         Assert.Contains("--post", result.Out);
         Assert.Contains("params", result.Out);
+        Assert.Contains("hotsearch [options] explain ", result.Out);
+
+        // The prompt takes explain too.
+        Assert.Contains(result.OutLines, l => l.Contains("explain <query>", StringComparison.Ordinal));
     }
 
     [Theory]
@@ -557,25 +748,25 @@ public sealed class CommandLineTests
     public void Piped_input_with_a_byte_order_mark_is_read_in_its_encoding(string name)
     {
         var encoding = System.Text.Encoding.GetEncoding(name);
-        byte[] bytes = [.. encoding.GetPreamble(), .. encoding.GetBytes("patients named Zoë\r\nexit\r\n")];
+        byte[] bytes = [.. encoding.GetPreamble(), .. encoding.GetBytes("patients named Zo\u00EB\r\nexit\r\n")];
 
         using var input = Program.OpenInput(new MemoryStream(bytes));
         var result = Run([], input);
 
         Assert.Equal(0, result.Code);
-        Assert.Equal(["Patient?name=Zoë"], result.OutLines);
+        Assert.Equal(["Patient?name=Zo\u00EB"], result.OutLines);
         Assert.Equal("", result.Err);
     }
 
     [Fact]
     public void Piped_input_without_a_byte_order_mark_is_read_as_utf8()
     {
-        var bytes = new System.Text.UTF8Encoding(false).GetBytes("patients named Zoë\n");
+        var bytes = new System.Text.UTF8Encoding(false).GetBytes("patients named Zo\u00EB\n");
 
         using var input = Program.OpenInput(new MemoryStream(bytes));
         var result = Run([], input);
 
-        Assert.Equal(["Patient?name=Zoë"], result.OutLines);
+        Assert.Equal(["Patient?name=Zo\u00EB"], result.OutLines);
     }
 
     [Fact]
