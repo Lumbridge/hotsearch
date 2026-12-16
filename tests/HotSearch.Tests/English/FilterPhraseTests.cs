@@ -1254,6 +1254,47 @@ public class FilterPhraseTests
     [InlineData("patients with an organization named Acme or with language FR, or named Smith", "Patient?_filter=organization.name sw \"Acme\" or language eq FR or name sw \"Smith\"")]
     public void A_condition_said_again_after_a_comma_is_about_the_subject(string text, string query) => Assert.Equal(query, Filtered(text));
 
+    // The same where the subject cannot have the condition: then it is about a noun around the one that the comma ends.
+    [Theory]
+    [InlineData("observations for patients with an organization named Acme, or named Smith", "Observation?_filter=patient.organization.name sw \"Acme\" or patient.name sw \"Smith\"")]
+    [InlineData("observations for patients with an organization named Acme, or with name Smith", "Observation?_filter=patient.organization.name sw \"Acme\" or patient.name sw \"Smith\"")]
+    [InlineData("observations for patients with an organization named Acme, or whose name is Smith", "Observation?_filter=patient.organization.name sw \"Acme\" or patient.name sw \"Smith\"")]
+    [InlineData("observations for patients whose organization is named Acme, or named Smith", "Observation?_filter=patient.organization.name sw \"Acme\" or patient.name sw \"Smith\"")]
+    [InlineData("observations for patients whose organization's name is Acme, or named Smith", "Observation?_filter=patient.organization.name sw \"Acme\" or patient.name sw \"Smith\"")]
+    [InlineData("observations for patients whose organization's name is Acme, or whose name is Smith", "Observation?_filter=patient.organization.name sw \"Acme\" or patient.name sw \"Smith\"")]
+    [InlineData("observations for patients either with an organization named Acme, or named Smith", "Observation?_filter=patient.organization.name sw \"Acme\" or patient.name sw \"Smith\"")]
+    [InlineData("encounters for patients with an organization named Acme, or named Smith", "Encounter?_filter=patient.organization.name sw \"Acme\" or patient.name sw \"Smith\"")]
+    [InlineData(
+        "encounters for active patients with an active organization named Acme, or named Smith",
+        "Encounter?patient.active=true&_filter=(patient.organization.active eq true and patient.organization.name sw \"Acme\") or patient.name sw \"Smith\"")]
+    [InlineData(
+        "observations for patients with an organization named Acme, or named Smith, or named Jones",
+        "Observation?_filter=patient.organization.name sw \"Acme\" or patient.name sw \"Smith\" or patient.name sw \"Jones\"")]
+    [InlineData(
+        "claims for encounters for patients with an organization named Acme, or named Smith",
+        "Claim?_filter=encounter.patient.organization.name sw \"Acme\" or encounter.patient.name sw \"Smith\"")]
+    [InlineData(
+        "claims for encounters for patients with an organization named Acme, or whose name is Smith",
+        "Claim?_filter=encounter.patient.organization.name sw \"Acme\" or encounter.patient.name sw \"Smith\"")]
+    public void A_comma_before_or_ends_the_innermost_linked_record(string text, string query) => Assert.Equal(query, Filtered(text));
+
+    // With no comma, with only a value, and where no noun around it can have the condition, it is about the innermost noun.
+    [Theory]
+    [InlineData("observations for patients with an organization named Acme or named Smith", "Observation?patient.organization.name=Acme,Smith")]
+    [InlineData("observations for patients with an organization named Acme, or Smith", "Observation?patient.organization.name=Acme,Smith")]
+    [InlineData("observations for patients with an encounter with status finished, or with status planned", "Observation?patient._has:Encounter:patient:status=finished,planned")]
+    public void A_condition_that_only_the_innermost_record_can_have_stays_about_it(string text, string query) => Assert.Equal(query, Query(text));
+
+    // With "and" or only a comma, the comma ends every linked record (R59).
+    [Theory]
+    [InlineData("observations for patients with an organization named Acme, and named Smith")]
+    [InlineData("observations for patients with an organization named Acme, named Smith")]
+    [InlineData("observations for patients with an organization named Acme, and whose name is Smith")]
+    [InlineData("claims for encounters for patients with an organization named Acme, and named Smith")]
+    [InlineData("claims for encounters for patients with an organization named Acme, named Smith")]
+    public void A_comma_with_no_or_is_about_the_subject_only(string text) =>
+        Assert.StartsWith("The comma ends the part about the organization", FailedWith(text, "unknown-parameter").Text, StringComparison.Ordinal);
+
     // A value after "or" is one more value of the condition, and where nothing is near, a condition said again is too.
     [Theory]
     [InlineData("patients with gender male or female with address city Boston", "Patient?gender=male,female&address-city=Boston")]

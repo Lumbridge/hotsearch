@@ -240,16 +240,22 @@ internal sealed partial class EnglishParser
             joinerAt + 1);
     }
 
-    // After ", or" a clause is about the subject, or the noun of the bracket, when that has it, as after ", and".
+    // After ", or" a clause is about the subject, or the noun of the bracket, when that has it, as after ", and"; else about
+    // another noun around the innermost one, which the comma ends. Only a clause that none of them has is about the innermost.
     private List<(Draft Draft, int Next)> AfterComma(Draft basis, int joinerAt, int itemStart, List<(Draft Draft, int Next)> clauses)
     {
-        if (OrAt(joinerAt) != JointKind.CommaOr || ReferenceEquals(basis.Noun, Floor(basis)) || CloseTo(basis, Floor(basis), itemStart) is not { } closed)
+        if (OrAt(joinerAt) != JointKind.CommaOr || IsFloor(basis) || CloseTo(basis, Floor(basis), itemStart) is not { } closed)
         {
             return clauses;
         }
 
         var outer = new List<(Draft Draft, int Next)>();
         Clauses(closed, itemStart, true, outer);
+        if (outer.Count == 0 && CloseNoun(basis, itemStart) is { } around && !IsFloor(around))
+        {
+            Clauses(around, itemStart, true, outer);
+        }
+
         return outer.Count > 0 ? outer : clauses;
     }
 
