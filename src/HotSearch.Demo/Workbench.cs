@@ -75,6 +75,12 @@ public sealed record Result(
 {
     /// <summary>What <see cref="Workbench.Turn"/> puts in the other side, or null when there is nothing to turn.</summary>
     internal string? Other { get; init; }
+
+    /// <summary>The query in all its forms, when English gave one.</summary>
+    public SearchQuery? Search { get; init; }
+
+    /// <summary>The resource type that the search is for, or of its first meaning, or null when there is none.</summary>
+    public string? ResourceType { get; init; }
 }
 
 /// <summary>
@@ -103,6 +109,9 @@ public sealed class Workbench(TimeProvider? clock = null)
 
     /// <summary>True to check the query against the Google Cloud Healthcare API.</summary>
     public bool CheckGoogle { get; set => Set(ref field, value); }
+
+    /// <summary>A server to check the query against, from its capability statement, or null.</summary>
+    public ServerProfile? Server { get; set => Set(ref field, value); }
 
     /// <summary>The result of the text. It is worked out when it is first read after a change.</summary>
     public Result Result => _result ??= Work();
@@ -203,11 +212,16 @@ public sealed class Workbench(TimeProvider? clock = null)
                 return new Result(ResultKind.Done, Write(query), SaysTheSame(english) ? null : english, Shown(translation.Messages), [], marks, isChecked, found)
                 {
                     Other = Reads(query.Readable, query) ? query.Readable : query.Encoded,
+                    Search = query,
+                    ResourceType = TypeOf(translation.Request!),
                 };
 
             case Outcome.Ambiguous:
                 var readings = translation.Readings.Select(r => new ShownReading(r.English, Write(r.Query), Shown(r.Messages)));
-                return new Result(ResultKind.Ambiguous, null, null, Shown(translation.Messages), [.. readings], marks, false, []);
+                return new Result(ResultKind.Ambiguous, null, null, Shown(translation.Messages), [.. readings], marks, false, [])
+                {
+                    ResourceType = TypeOf(translation.Readings[0].Request),
+                };
 
             default:
                 return new Result(ResultKind.Failed, null, null, Shown(translation.Messages), [], marks, false, []);
@@ -225,7 +239,11 @@ public sealed class Workbench(TimeProvider? clock = null)
         }
 
         var (isChecked, found) = Check(explanation.Request, false);
-        return new Result(ResultKind.Done, null, explanation.English, messages, [], marks, isChecked, found) { Other = explanation.English };
+        return new Result(ResultKind.Done, null, explanation.English, messages, [], marks, isChecked, found)
+        {
+            Other = explanation.English,
+            ResourceType = TypeOf(explanation.Request),
+        };
     }
 
     // The query is explained without the spaces around it, so the positions are moved back to the text as written.
@@ -235,8 +253,24 @@ public sealed class Workbench(TimeProvider? clock = null)
         return messages.Select(m => m.Length > 0 ? m with { Start = m.Start + spaces } : m);
     }
 
-    private (bool IsChecked, IReadOnlyList<Message> Found) Check(SearchRequest request, bool asPost) =>
-        CheckGoogle ? (true, ServerProfile.GoogleCloudHealthcare(Version).Check(request, asPost)) : (false, []);
+    private (bool IsChecked, IReadOnlyList<Message> Found) Check(SearchRequest request, bool asPost)
+    {
+        var profile = Server;
+        if (CheckGoogle)
+        {
+            var google = ServerProfile.GoogleCloudHealthcare(Version);
+            profile = profile?.With(google) ?? google;
+        }
+
+        return profile is null ? (false, []) : (true, profile.Check(request, asPost));
+    }
+
+    private static string? TypeOf(SearchRequest request) => request.Scope switch
+    {
+        TypeScope type => type.ResourceType,
+        CompartmentScope compartment => compartment.ResourceType,
+        _ => null,
+    };
 
     private IReadOnlyList<ShownMessage> Shown(IEnumerable<Message> messages) =>
         [.. messages.OrderByDescending(m => m.Severity).Select(m => new ShownMessage(m, QuoteOf(m), FixesOf(m)))];

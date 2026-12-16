@@ -1,0 +1,96 @@
+using System.Text.Json;
+using HotSearch.Servers;
+
+namespace HotSearch.Demo.Tool;
+
+/// <summary>
+/// A server's capability statement: the profile that the library checks a search against, and what the page shows of it.
+/// </summary>
+public sealed class ServerStatement
+{
+    // Null when the statement does not list resource types. A type's set is null when it does not list its parameters.
+    private readonly Dictionary<string, HashSet<string>?>? _resources;
+    private readonly HashSet<string> _common;
+
+    private ServerStatement(
+        ServerProfile profile, string name, string? fhirVersion, Dictionary<string, HashSet<string>?>? resources, HashSet<string> common)
+    {
+        Profile = profile;
+        Name = name;
+        FhirVersion = fhirVersion;
+        _resources = resources;
+        _common = common;
+    }
+
+    /// <summary>The profile, for <see cref="Workbench.Server"/>.</summary>
+    public ServerProfile Profile { get; }
+
+    /// <summary>The name of the server's software, or of the statement, or "your server".</summary>
+    public string Name { get; }
+
+    /// <summary>The statement's <c>fhirVersion</c>, as it is written, or null.</summary>
+    public string? FhirVersion { get; }
+
+    /// <summary>Reads a statement, the JSON of a server's <c>metadata</c>.</summary>
+    /// <exception cref="ArgumentException">The text is not a statement. The message says why, and does not contain the text.</exception>
+    public static ServerStatement Read(string json)
+    {
+        // The library checks the text first, so that what follows can read it without checks.
+        var profile = ServerProfile.FromCapabilityStatement(json);
+        using var document = JsonDocument.Parse(json);
+        var root = document.RootElement;
+        var rest = root.GetProperty("rest").EnumerateArray()
+            .First(r => r.ValueKind == JsonValueKind.Object && String(r, "mode") == "server");
+
+        Dictionary<string, HashSet<string>?>? resources = null;
+        if (rest.TryGetProperty("resource", out var list) && list.ValueKind == JsonValueKind.Array)
+        {
+            resources = new(StringComparer.Ordinal);
+            foreach (var resource in list.EnumerateArray().Where(r => r.ValueKind == JsonValueKind.Object))
+            {
+                if (String(resource, "type") is { } type)
+                {
+                    resources.TryAdd(type, Names(resource));
+                }
+            }
+        }
+
+        var name = Child(root, "software", "name") ?? String(root, "name") ?? String(root, "title")
+            ?? Child(root, "implementation", "description") ?? "your server";
+        return new ServerStatement(profile, name, String(root, "fhirVersion"), resources, Names(rest) ?? []);
+    }
+
+    /// <summary>
+    /// True when the statement lists the parameter for the type, or for every type. False when it lists the type's
+    /// parameters without it, or lists resource types without this one. Null when it does not say.
+    /// </summary>
+    public bool? Supports(string resourceType, string code)
+    {
+        ArgumentNullException.ThrowIfNull(resourceType);
+        ArgumentNullException.ThrowIfNull(code);
+        if (_resources is not null && !_resources.ContainsKey(resourceType))
+        {
+            return false;
+        }
+
+        if (_common.Contains(code))
+        {
+            return true;
+        }
+
+        return _resources?.GetValueOrDefault(resourceType) is { } names ? names.Contains(code) : null;
+    }
+
+    private static string? String(JsonElement e, string name) =>
+        e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String && v.GetString() is { Length: > 0 } s ? s.Trim() : null;
+
+    private static string? Child(JsonElement e, string name, string child) =>
+        e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Object ? String(v, child) : null;
+
+    private static HashSet<string>? Names(JsonElement e) =>
+        e.TryGetProperty("searchParam", out var v) && v.ValueKind == JsonValueKind.Array
+            ? new HashSet<string>(
+                v.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.Object).Select(x => String(x, "name")).OfType<string>(),
+                StringComparer.Ordinal)
+            : null;
+}

@@ -207,4 +207,49 @@ public class WorkbenchTests
 
         Assert.Equal(text, string.Concat(result.Marks.Select(m => m.Text)));
     }
+    [Fact]
+    public void The_server_check_uses_the_statement()
+    {
+        var workbench = With("patients with gender male");
+        workbench.Server = Tool.ServerStatement.Read(ServerStatementTests.Statement).Profile;
+
+        Assert.True(workbench.Result.ServerChecked);
+        Assert.Contains(workbench.Result.ServerMessages, m => m.Text.Contains("gender", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void The_server_check_also_uses_google_when_it_is_on()
+    {
+        var google = With("patients in list 42");
+        google.CheckGoogle = true;
+        var both = With("patients in list 42");
+        both.CheckGoogle = true;
+        both.Server = Tool.ServerStatement.Read(ServerStatementTests.Statement).Profile;
+
+        Assert.NotEmpty(google.Result.ServerMessages);
+        Assert.All(google.Result.ServerMessages, m => Assert.Contains(m, both.Result.ServerMessages));
+        Assert.Contains(both.Result.ServerMessages, m => m.Text.Contains("capability statement", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void A_statement_of_another_version_warns()
+    {
+        var workbench = With("patients named Smith");
+        workbench.Version = FhirVersion.R5;
+        workbench.Server = Tool.ServerStatement.Read(ServerStatementTests.Statement).Profile;
+
+        Assert.Contains(workbench.Result.ServerMessages, m => m.Severity == Severity.Warning && m.Text.Contains("(R4)", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void A_result_has_the_query_and_its_type()
+    {
+        var result = With("patients named Smith").Result;
+
+        Assert.Equal("Patient?name=Smith", result.Search!.Readable);
+        Assert.Equal("Patient", result.ResourceType);
+        Assert.Equal("Observation", With("Observation?patient=23", Direction.ToEnglish).Result.ResourceType);
+        Assert.Equal("Patient", With("patients born after 01/02/1980").Result.ResourceType);
+        Assert.Null(With("pateints named Smith").Result.ResourceType);
+    }
 }
