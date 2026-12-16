@@ -273,21 +273,35 @@ internal sealed partial class EnglishParser
     // "patients named Smith or patient for practitioner 5": the word before a clause is a resource. Before "with" the
     // clause can be about another noun, as in "title Consent or Contract with status active", so there it is one only when
     // an open noun has that type. "nor" does not start a clause: it goes on with the list.
-    private bool IsDescribed(Draft draft, string type, int next) =>
-        IsWord(next, "with") ? OpenNouns(draft).Any(n => n.Types.Contains(type))
-        : next < _tokens.Count && !_tokens[next].Quoted && !IsWord(next, "nor") && Vocabulary.IsClauseStart(_tokens[next].Text);
+    private bool IsDescribed(Draft draft, string type, int next)
+    {
+        var start = SkipClauseOpening(next);
+        return IsWord(start, "with") ? OpenNouns(draft).Any(n => n.Types.Contains(type))
+            : start < _tokens.Count && !_tokens[start].Quoted && !IsWord(start, "nor") && Vocabulary.IsClauseStart(_tokens[start].Text);
+    }
+
+    // The position after the brackets and "either" that can be before a clause. A value has neither before it.
+    private int SkipClauseOpening(int position)
+    {
+        while (IsWord(position, "(") || IsWord(position, "either"))
+        {
+            position++;
+        }
+
+        return position;
+    }
 
     // True when the list is of a parameter that can have any word as a value, so the name of a type in quotes is one.
     private static bool TakesAnyWord(ListState list) =>
         list is { TakesValues: true, Reader: { LinkType: null, Parameter: { Type: ParameterType.String or ParameterType.Uri or ParameterType.Token } parameter } }
         && !HasFixedCodes(parameter);
 
-    // The value, with a warning when it is a type word that is not read as a noun before "with" (R180), or before a comma
-    // and a clause (R183). A fixed code has none, and neither has a word after a modifier or a code system.
+    // The value, with a warning when it is a type word that is not read as a noun before "with" or a bracket (R180), or
+    // before a comma and a clause (R183). A fixed code has none, and neither has a word after a modifier or a code system.
     private ValueParse TypeAsValue(Draft draft, ListState list, int from, ValueParse value)
     {
         var to = value.To;
-        if (value.From != from || value.Next != to || !(IsWord(to, "with") || ClauseAfterComma(draft, to)) || HasFixedCodes(list.Reader.Parameter)
+        if (value.From != from || value.Next != to || !(IsWord(to, "with") || SkipClauseOpening(to) > to || ClauseAfterComma(draft, to)) || HasFixedCodes(list.Reader.Parameter)
             || !_vocabulary.Resources.Match(_tokens, from).Any(m => m.Next == to))
         {
             return value;
@@ -315,6 +329,12 @@ internal sealed partial class EnglishParser
         if (!IsWord(position, ",") || Connector(position) is not { } next || next == _tokens.Count || _tokens[next].Quoted)
         {
             return false;
+        }
+
+        // ", (active or born after 1980)"
+        if (SkipClauseOpening(next) > next)
+        {
+            return true;
         }
 
         // A parameter name or a number with nothing of its own after it is another value. After a comma, a name is of the

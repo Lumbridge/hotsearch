@@ -722,9 +722,7 @@ public class FilterPhraseTests
     [InlineData("patients only name or gender", "Patient?_elements=name,gender")]
     [InlineData("patients only name, gender or birth date", "Patient?_elements=name,gender,birthDate")]
     [InlineData("patients only name, gender, or birth date", "Patient?_elements=name,gender,birthDate")]
-    [InlineData("patients with gender male only name or active", "Patient?gender=male&_elements=name,active")]
     [InlineData("patients sorted by name or birthdate", "Patient?_sort=name,birthdate")]
-    [InlineData("patients with gender male sorted by name or active", "Patient?gender=male&_sort=name,active")]
     [InlineData("patients including the GP or the organization", "Patient?_include=Patient:general-practitioner&_include=Patient:organization")]
     [InlineData("patients named Smith including the GP or the organization", "Patient?name=Smith&_include=Patient:general-practitioner&_include=Patient:organization")]
     public void Or_in_the_list_of_an_option_is_an_error(string text, string query)
@@ -733,6 +731,18 @@ public class FilterPhraseTests
         Assert.Equal("or", At(text, message));
         Assert.Equal(["and"], message.Suggestions);
         Assert.Equal(query, Query(Replace(text, message)));
+    }
+
+    // With "and", a true or false word can be a condition too (R127).
+    [Theory]
+    [InlineData("patients with gender male only name or active", "Patient?gender=male&_elements=name,active", "Patient?gender=male&active=true&_elements=name")]
+    [InlineData("patients with gender male sorted by name or active", "Patient?gender=male&_sort=name,active", "Patient?gender=male&active=true&_sort=name")]
+    public void Or_before_a_true_or_false_word_in_the_list_of_an_option_is_an_error(string text, params string[] readings)
+    {
+        var message = FailedWith(text, "unknown-word");
+        Assert.Equal("or", At(text, message));
+        Assert.Equal(["and"], message.Suggestions);
+        Assert.Equal(readings.Order(StringComparer.Ordinal), Readings(Replace(text, message)));
     }
 
     // A word after "or" that can go on with the list is not the start of a condition without a word (R115, R127).
@@ -762,14 +772,196 @@ public class FilterPhraseTests
     [InlineData("patients only active, or born after 1980")]
     public void An_element_is_no_side_of_an_or(string text) => Assert.Equal("Patient?_filter=active eq true or birthdate gt 1980", Filtered(text));
 
-    // A true or false word after "and" goes on with the list of an option, as it does with no "or" in the text.
+    // R127: a true or false word after "and" or a comma can go on with the list of an option, and can be a condition.
     [Theory]
-    [InlineData("patients only name and active", "Patient?_elements=name,active")]
-    [InlineData("patients with language FR sorted by name and active", "Patient?language=FR&_sort=name,active")]
-    [InlineData("patients with language FR only name, gender and active", "Patient?language=FR&_elements=name,gender,active")]
+    [InlineData("patients only name and active", "Patient?_elements=name,active", "Patient?active=true&_elements=name")]
+    [InlineData("patients only name, active", "Patient?_elements=name,active", "Patient?active=true&_elements=name")]
+    [InlineData("patients sorted by name and active", "Patient?_sort=name,active", "Patient?active=true&_sort=name")]
+    [InlineData("patients with language FR sorted by name and active", "Patient?language=FR&_sort=name,active", "Patient?language=FR&active=true&_sort=name")]
+    [InlineData("patients with language FR only name, gender and active", "Patient?language=FR&_elements=name,gender,active", "Patient?language=FR&active=true&_elements=name,gender")]
+    [InlineData("patients only name and active and born after 1980", "Patient?birthdate=gt1980&_elements=name,active", "Patient?active=true&birthdate=gt1980&_elements=name")]
+    [InlineData(
+        "patients with language FR or born after 1980 only name and active",
+        "Patient?_filter=language eq FR or (birthdate gt 1980 and active eq true)&_elements=name",
+        "Patient?_filter=language eq FR or birthdate gt 1980&_elements=name,active",
+        "Patient?_filter=language eq FR or birthdate gt 1980&active=true&_elements=name")]
+    public void A_true_or_false_word_after_the_list_of_an_option_can_be_a_condition(string text, params string[] readings) =>
+        Assert.Equal(readings.Order(StringComparer.Ordinal), Readings(text));
+
+    [Theory]
     [InlineData("patients with language FR first 10 and active", "Patient?language=FR&active=true&_count=10")]
-    [InlineData("patients with language FR or born after 1980 only name and active", "Patient?_filter=language eq FR or birthdate gt 1980&_elements=name,active")]
-    public void A_true_or_false_word_goes_on_with_the_list_of_an_option(string text, string query) => Assert.Equal(query, Query(text));
+    [InlineData("patients only name, with active true", "Patient?active=true&_elements=name")]
+    [InlineData("patients only active and name", "Patient?_elements=active,name")]
+    public void A_true_or_false_word_that_can_be_one_thing_has_one_reading(string text, string query) => Assert.Equal(query, Query(text));
+
+    // The condition is never a result alone: where the list has the word already, and where the "or" needs a condition before it.
+    [Theory]
+    [InlineData("patients sorted by active, name and active", "Patient?active=true&_sort=active,name")]
+    [InlineData("patients only name and active or born after 1980", "Patient?_filter=active eq true or birthdate gt 1980&_elements=name")]
+    public void A_true_or_false_word_that_can_only_be_a_condition_after_a_list_is_an_error(string text, string query) =>
+        Assert.Equal(query, Query(Replace(text, FailedWith(text, "condition-in-list"))));
+
+    // R203: "and" and "or" between a date key or element and a date with no name say no more than no word between.
+    [Theory]
+    [InlineData("diagnostic reports sorted by issued and after 2024", "DiagnosticReport?date=gt2024&_sort=issued", "DiagnosticReport?issued=gt2024&_sort=issued")]
+    [InlineData(
+        "diagnostic reports with status final sorted by issued and after 2024",
+        "DiagnosticReport?status=final&date=gt2024&_sort=issued", "DiagnosticReport?status=final&issued=gt2024&_sort=issued")]
+    [InlineData(
+        "diagnostic reports with status final sorted by issued or after 2024",
+        "DiagnosticReport?_filter=status eq final or date gt 2024&_sort=issued", "DiagnosticReport?_filter=status eq final or issued gt 2024&_sort=issued")]
+    [InlineData(
+        "diagnostic reports with status final sorted by code then issued and in 2024",
+        "DiagnosticReport?status=final&date=2024&_sort=code,issued", "DiagnosticReport?status=final&issued=2024&_sort=code,issued")]
+    [InlineData(
+        "diagnostic reports with status final only issued or after 2024",
+        "DiagnosticReport?_filter=status eq final or date gt 2024&_elements=issued", "DiagnosticReport?_filter=status eq final or issued gt 2024&_elements=issued")]
+    [InlineData(
+        "diagnostic reports only code and issued and after 2024",
+        "DiagnosticReport?date=gt2024&_elements=code,issued", "DiagnosticReport?issued=gt2024&_elements=code,issued")]
+    [InlineData(
+        "observations with code X sorted by last updated or after 2020",
+        "Observation?_filter=code eq X or _lastUpdated gt 2020&_sort=_lastUpdated", "Observation?_filter=code eq X or date gt 2020&_sort=_lastUpdated")]
+    [InlineData(
+        "diagnostic reports for patients named Smith sorted by issued and after 2024",
+        "DiagnosticReport?patient.name=Smith&date=gt2024&_sort=issued", "DiagnosticReport?patient.name=Smith&issued=gt2024&_sort=issued")]
+    [InlineData("diagnostic reports sorted by issued (after 2024)", "DiagnosticReport?date=gt2024&_sort=issued", "DiagnosticReport?issued=gt2024&_sort=issued")]
+    [InlineData(
+        "diagnostic reports sorted by issued and (after 2024 or with status final)",
+        "DiagnosticReport?_filter=date gt 2024 or status eq final&_sort=issued", "DiagnosticReport?_filter=issued gt 2024 or status eq final&_sort=issued")]
+    [InlineData(
+        "diagnostic reports sorted by issued and either after 2024 or with status final",
+        "DiagnosticReport?_filter=date gt 2024 or status eq final&_sort=issued", "DiagnosticReport?_filter=issued gt 2024 or status eq final&_sort=issued")]
+    public void A_date_after_a_date_key_and_a_joining_word_is_ambiguous(string text, string first, string second) => Assert.Equal([first, second], Readings(text));
+
+    // The key is the main date, a comma ends the list, or a direction ends the key.
+    [Theory]
+    [InlineData("observations with code X sorted by date or after 2020", "Observation?_filter=code eq X or date gt 2020&_sort=date")]
+    [InlineData("diagnostic reports with status final sorted by issued, or after 2024", "DiagnosticReport?_filter=status eq final or date gt 2024&_sort=issued")]
+    [InlineData("diagnostic reports with status final sorted by issued descending or after 2024", "DiagnosticReport?_filter=status eq final or date gt 2024&_sort=-issued")]
+    [InlineData("observations with code X only issued, or after 2020", "Observation?_filter=code eq X or date gt 2020&_elements=issued")]
+    public void A_date_after_a_key_of_the_main_date_or_a_comma_has_one_reading(string text, string query) => Assert.Equal(query, Filtered(text));
+
+    [Theory]
+    [InlineData("observations with code X only issued or after 2020", ", or with date after 2020", "Observation?_filter=code eq X or date gt 2020&_elements=issued")]
+    [InlineData("observations with code X only issued and after 2020", ", with date after 2020", "Observation?code=X&date=gt2020&_elements=issued")]
+    [InlineData("observations only code and issued and after 2020", ", with date after 2020", "Observation?date=gt2020&_elements=code,issued")]
+    [InlineData("observations only issued (after 2020)", ", with (date after 2020)", "Observation?date=gt2020&_elements=issued")]
+    [InlineData("observations only issued and (after 2020 or with code X)", ", with (date after 2020 or with code X)", "Observation?_filter=date gt 2020 or code eq X&_elements=issued")]
+    [InlineData("observations only issued and either after 2020 or with code X", ", with either date after 2020 or with code X", "Observation?_filter=date gt 2020 or code eq X&_elements=issued")]
+    public void A_date_after_an_element_with_no_parameter_and_a_joining_word_is_an_error(string text, string ending, string query)
+    {
+        var message = FailedWith(text, "condition-in-list");
+        Assert.Contains("issued cannot be searched by date", message.Text, StringComparison.Ordinal);
+        var named = Replace(text, message);
+        Assert.EndsWith("issued" + ending, named, StringComparison.Ordinal);
+        Assert.Equal(query, Query(named));
+    }
+
+    [Theory]
+    [InlineData("conditions with code X only note or after 2024")]
+    [InlineData("conditions only note and after 2024")]
+    public void A_date_after_an_element_with_no_parameter_on_a_type_with_no_main_date_has_no_suggestion(string text) =>
+        Assert.Empty(FailedWith(text, "condition-in-list").Suggestions);
+
+    // R180 and R183 behind a bracket: the type word is a value, with a warning, before "with", a name or a comma.
+    [Theory]
+    [InlineData("claims for (patients named Smith or practitioner, (gender male))", "practitioner", "Claim?patient.name=Smith,practitioner&patient.gender=male")]
+    [InlineData("claims for (patients named Smith or practitioner, ((gender male)))", "practitioner", "Claim?patient.name=Smith,practitioner&patient.gender=male")]
+    [InlineData("claims for (patients named Smith or practitioner (with gender male))", "practitioner", "Claim?patient.name=Smith,practitioner&patient.gender=male")]
+    [InlineData("claims for (patients named Smith or practitioner (gender male))", "practitioner", "Claim?patient.name=Smith,practitioner&patient.gender=male")]
+    [InlineData("observations for (patients with family name Person or Group, (gender male))", "Group", "Observation?patient.family=Person,Group&patient.gender=male")]
+    [InlineData(
+        "observations for (patients named Smith or Group, (born after 1980 or active))", "Group",
+        "Observation?patient.name=Smith,Group&_filter=patient.birthdate gt 1980 or patient.active eq true")]
+    [InlineData(
+        "observations for (patients named Smith or Group, (active or born after 1980))", "Group",
+        "Observation?patient.name=Smith,Group&_filter=patient.active eq true or patient.birthdate gt 1980")]
+    [InlineData("patients named Smith or practitioner, and (active or born after 1980)", "practitioner", "Patient?name=Smith,practitioner&_filter=active eq true or birthdate gt 1980")]
+    [InlineData("patients named Smith or practitioner, either active or born after 1980", "practitioner", "Patient?name=Smith,practitioner&_filter=active eq true or birthdate gt 1980")]
+    [InlineData("observations with category vital-signs or procedure, (with status final)", "procedure", "Observation?category=vital-signs,procedure&status=final")]
+    [InlineData("observations with category vital-signs or procedure (with status final)", "procedure", "Observation?category=vital-signs,procedure&status=final")]
+    [InlineData("observations with category vital-signs or procedure, (for patients named Smith)", "procedure", "Observation?category=vital-signs,procedure&patient.name=Smith")]
+    [InlineData("observations with code X and not procedure (with status final)", "procedure", "Observation?code=X&code:not=procedure&status=final")]
+    public void A_type_word_before_a_bracket_is_a_value_with_a_warning(string text, string word, string query)
+    {
+        var result = Success(text);
+        Assert.Equal(query, result.Query!.Readable);
+        var warning = Assert.Single(result.Messages, m => m.Code == "type-used-as-value");
+        Assert.Equal(word, At(text, warning));
+        var quoted = Success(Replace(text, warning));
+        Assert.Equal(query, quoted.Query!.Readable);
+        Assert.DoesNotContain(quoted.Messages, m => m.Code == "type-used-as-value");
+    }
+
+    // Before any other word that starts a clause it is a noun, in a bracket as with none.
+    [Theory]
+    [InlineData("observations with category vital-signs or procedure (for patients named Smith)", "procedure")]
+    [InlineData("observations with category vital-signs or procedure ((for patients named Smith))", "procedure")]
+    [InlineData("patients named Smith or practitioner (born after 1980)", "practitioner")]
+    [InlineData("patients named Smith or practitioner either born after 1980 or active", "practitioner")]
+    public void A_type_word_before_a_bracket_and_a_clause_word_is_a_noun(string text, string word)
+    {
+        var message = FailedWith(text, "or-needs-filter");
+        Assert.Equal(word, At(text, message));
+        Assert.Equal([$"\"{word}\""], message.Suggestions);
+        Assert.Equal(Outcome.Success, Translate(Replace(text, message)).Outcome);
+    }
+
+    [Theory]
+    [InlineData("groups with type person or practitioner, (with code X)", "Group?type=person,practitioner&code=X")]
+    [InlineData("patients (named Smith or practitioner)", "Patient?name=Smith,practitioner")]
+    [InlineData("patients (named Smith or practitioner) and active", "Patient?name=Smith,practitioner&active=true")]
+    public void A_type_word_that_is_plainly_a_value_next_to_a_bracket_has_no_warning(string text, string query)
+    {
+        var result = Success(text);
+        Assert.Equal(query, result.Query!.Readable);
+        Assert.DoesNotContain(result.Messages, m => m.Code == "type-used-as-value");
+    }
+
+    // One reading makes the second noun one that the first refers to, which _filter cannot say. A comma ends the first.
+    [Theory]
+    [InlineData("appointments with a patient named Smith or with a practitioner named Jones", "Appointment?_filter=patient.name sw \"Smith\" or practitioner.name sw \"Jones\"")]
+    [InlineData(
+        "appointments with status booked or with a patient named Smith or with a practitioner named Jones",
+        "Appointment?_filter=status eq booked or patient.name sw \"Smith\" or practitioner.name sw \"Jones\"")]
+    [InlineData("encounters (with a patient named Smith or with a practitioner named Jones)", "Encounter?_filter=patient.name sw \"Smith\" or practitioner.name sw \"Jones\"")]
+
+    // In the bracket of a noun, the comma ends the noun in it and not the one of the bracket.
+    [InlineData(
+        "claims for (encounters with a patient named Smith or with a practitioner named Jones)",
+        "Claim?_filter=encounter.patient.name sw \"Smith\" or encounter.practitioner.name sw \"Jones\"")]
+    [InlineData("observations for patients named Smith or with identifier not X", "Observation?_filter=patient.name sw \"Smith\" or not (identifier eq X)")]
+    public void A_refusal_that_a_comma_solves_suggests_it(string text, string query)
+    {
+        var message = FailedWith(text, "or-needs-filter");
+        Assert.Equal("or", At(text, message));
+        Assert.Equal([", or"], message.Suggestions);
+        Assert.StartsWith("What is after this \"or\" can be about the patient", message.Text, StringComparison.Ordinal);
+        Assert.EndsWith("ends what is said about the patient.", message.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain("general-practitioner", message.Text, StringComparison.Ordinal);
+        Assert.Equal(query, Filtered(Replace(text, message)));
+    }
+
+    // Here an observation's status is never the patient's: what _filter cannot say is "not male, or final" alone.
+    [Fact]
+    public void A_refusal_that_a_comma_solves_says_only_what_is_so()
+    {
+        const string text = "observations for patients named Smith with gender not male or status final";
+        var message = FailedWith(text, "or-needs-filter");
+        Assert.DoesNotContain("can be about the patient", message.Text, StringComparison.Ordinal);
+        Assert.EndsWith("ends what is said about the patient.", message.Text, StringComparison.Ordinal);
+        Assert.Equal("Observation?_filter=(patient.name sw \"Smith\" and not (patient.gender eq male)) or status eq final", Filtered(Replace(text, message)));
+    }
+
+    // With the comma it would be refused too, or there is nothing that a comma could end.
+    [Theory]
+    [InlineData("observations for patients named Smith or for practitioners named Jones")]
+    [InlineData("observations for patients named Smith, or for practitioners named Jones")]
+    [InlineData("appointments with (a patient named Smith or with a practitioner named Jones)")]
+    [InlineData("patients with name exactly Smith or born after 1980")]
+    public void A_refusal_that_a_comma_does_not_solve_has_no_suggestion(string text) =>
+        Assert.Empty(FailedWith(text, "or-needs-filter").Suggestions);
 
     // Whom a clause is about is the same inside a part of an "or", and so are the warnings (R189 to R192).
     [Theory]
@@ -967,7 +1159,9 @@ public class FilterPhraseTests
         "Patient?active=true&_filter=(gender eq female and name sw \"Smith\") or gender eq male")]
     [InlineData(
         "active female patients or patients named Smith",
-        "Patient?_filter=(active eq true and gender eq female) or name sw \"Smith\"", "Patient?active=true&_filter=gender eq female or name sw \"Smith\"")]
+        "Patient?_filter=(active eq true and gender eq female) or name sw \"Smith\"",
+        "Patient?active=true&_filter=gender eq female or name sw \"Smith\"",
+        "Patient?gender=female&_filter=active eq true or name sw \"Smith\"")]
     [InlineData(
         "active female patients or male patients or patients named Smith",
         "Patient?_filter=(active eq true and (gender eq female or gender eq male)) or name sw \"Smith\"",
@@ -977,7 +1171,28 @@ public class FilterPhraseTests
         "active deceased female patients or male patients",
         "Patient?_filter=(active eq true and deceased eq true and gender eq female) or gender eq male",
         "Patient?active=true&_filter=(deceased eq true and gender eq female) or gender eq male",
+        "Patient?deceased=true&_filter=(active eq true and gender eq female) or gender eq male",
         "Patient?active=true&deceased=true&gender=female,male")]
+
+    // The order of the words does not matter.
+    [InlineData(
+        "female active patients or male patients",
+        "Patient?_filter=(gender eq female and active eq true) or gender eq male", "Patient?active=true&gender=female,male")]
+    [InlineData(
+        "female active patients named Smith or male patients",
+        "Patient?_filter=(gender eq female and active eq true and name sw \"Smith\") or gender eq male",
+        "Patient?active=true&_filter=(gender eq female and name sw \"Smith\") or gender eq male")]
+    [InlineData(
+        "active female deceased patients or male patients",
+        "Patient?_filter=(active eq true and gender eq female and deceased eq true) or gender eq male",
+        "Patient?active=true&_filter=(gender eq female and deceased eq true) or gender eq male",
+        "Patient?deceased=true&_filter=(active eq true and gender eq female) or gender eq male",
+        "Patient?active=true&deceased=true&gender=female,male")]
+    [InlineData(
+        "female active patients or male patients or patients named Smith",
+        "Patient?_filter=(active eq true and (gender eq female or gender eq male)) or name sw \"Smith\"",
+        "Patient?_filter=(gender eq female and active eq true) or gender eq male or name sw \"Smith\"",
+        "Patient?active=true&_filter=gender eq female or gender eq male or name sw \"Smith\"")]
     public void A_word_before_the_first_subject_can_be_about_each_side(string text, params string[] readings) =>
         Assert.Equal(readings.Order(StringComparer.Ordinal), Readings(text));
 
@@ -986,7 +1201,8 @@ public class FilterPhraseTests
     [InlineData("female patients named Smith or male patients", "Patient?_filter=(gender eq female and name sw \"Smith\") or gender eq male")]
     [InlineData("female patients named Smith or patients with gender male", "Patient?_filter=(gender eq female and name sw \"Smith\") or gender eq male")]
     [InlineData("active female patients or active male patients", "Patient?_filter=(active eq true and gender eq female) or (active eq true and gender eq male)")]
-    [InlineData("female active patients or male patients", "Patient?_filter=(gender eq female and active eq true) or gender eq male")]
+    [InlineData("female active patients or active male patients", "Patient?_filter=(gender eq female and active eq true) or (active eq true and gender eq male)")]
+    [InlineData("female active patients, or male patients", "Patient?_filter=(gender eq female and active eq true) or gender eq male")]
     [InlineData("active female patients, or male patients", "Patient?_filter=(active eq true and gender eq female) or gender eq male")]
     public void A_word_of_a_parameter_that_both_sides_say_is_about_one(string text, string query) => Assert.Equal(query, Filtered(text));
 

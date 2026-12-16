@@ -279,8 +279,9 @@ internal sealed partial class EnglishParser
 
         // R175: straight after an element of "only" that no parameter searches, such as Observation.issued, the date
         // can be about that element, which FHIR cannot search.
-        if (draft.NamedDates is { Dates.Count: 0, Element: { } element } unsearched && unsearched.End == position
-            && UnsearchedDate(draft with { Noun = subject }, element, unsearched.ListStart, position, DefaultDates(draft with { Noun = subject }), day))
+        if (draft.NamedDates is { Dates.Count: 0, Element: { } element } unsearched && IsStraightAfter(unsearched.End, position)
+            && UnsearchedDate(
+                draft with { Noun = subject }, element, unsearched.ListStart, unsearched.End, position, DefaultDates(draft with { Noun = subject }), day))
         {
             return results;
         }
@@ -290,7 +291,7 @@ internal sealed partial class EnglishParser
         // R169: straight after a sort key or an element that is a date, the date can be that one, which is of the
         // subject. The main date of the subject is another reading, when the type has one, and so is the date of an
         // open noun.
-        if (draft.NamedDates is { Dates.Count: > 0 } named && named.End == position && CloseTo(draft, subject, position) is { } outer)
+        if (draft.NamedDates is { Dates.Count: > 0 } named && IsStraightAfter(named.End, position) && CloseTo(draft, subject, position) is { } outer)
         {
             var main = dates.Where(d => ReferenceEquals(d.Draft.Noun, subject)).ToList();
             if (main.Count != 1 || named.Dates.Any(n => n.Code == main[0].Parameter.Code))
@@ -332,9 +333,16 @@ internal sealed partial class EnglishParser
         return results;
     }
 
+    // True when nothing but "and" or "or", brackets and "either" is between two positions: they do not say what a date with no
+    // name is about (R203). A comma ends what is before it.
+    private bool IsStraightAfter(int end, int position) =>
+        end <= position && SkipClauseOpening(SkipJoiner(end)) >= position;
+
+    private int SkipJoiner(int position) => IsWord(position, "and") || IsWord(position, "or") ? position + 1 : position;
+
     // The error of R175, with the main date named before the date as the suggestion when the type has a main date. False
     // when no date of the type reads the words, which then get the error of a date with no name.
-    private bool UnsearchedDate(Draft draft, string element, int listStart, int position, List<ParameterDefinition> dates, bool day)
+    private bool UnsearchedDate(Draft draft, string element, int listStart, int listEnd, int position, List<ParameterDefinition> dates, bool day)
     {
         var mode = day ? new ReadMode(Quiet: true) : new ReadMode(NeedPhrase: true, DateWordsOnly: true, Quiet: true);
         var ends = dates.SelectMany(d => ComparisonValues(draft, d, position, mode)).Select(v => v.Next).ToList();
@@ -345,11 +353,14 @@ internal sealed partial class EnglishParser
 
         var to = ends.Max();
         var main = dates.Count == 1 ? dates[0] : null;
-        var suggestion = main is null ? null : $"{Original(listStart, position)}, with {main.Code} {Original(position, to)}";
+        var or = IsWord(listEnd, "or") ? "or " : string.Empty;
+        var opening = SkipJoiner(listEnd);
+        var opened = opening == position ? string.Empty : Original(opening, position) + (IsWord(position - 1, "(") ? string.Empty : " ");
+        var suggestion = main is null ? null : $"{Original(listStart, listEnd)}, {or}with {opened}{main.Code} {Original(position, to)}";
         Fail(to, Decisive, Error(
             MessageCodes.ConditionInList,
             $"{element} cannot be searched by date: FHIR has no search parameter for it, so the date after it cannot be about it."
-                + (main is null ? " Name the date to compare, with \"with\" before it." : $" To compare {main.Code} instead, write \", with {main.Code}\" before the date."),
+                + (main is null ? " Name the date to compare, with \"with\" before it." : $" To compare {main.Code} instead, write \", {or}with {main.Code}\" before the date."),
             listStart,
             to,
             suggestion is null ? null : [suggestion]));

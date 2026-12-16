@@ -43,9 +43,9 @@ internal sealed record ParsedCriterion(Criterion Criterion, int Start, int Lengt
 
     /// <summary>
     /// The errors to give in place of <see cref="Refused"/> when their suggestion translates: each names one link between two
-    /// types that are linked in both directions.
+    /// types that are linked in both directions, or suggests a comma that ends what is said about a linked noun.
     /// </summary>
-    public IReadOnlyList<Message> RefusedWithLink { get; init; } = [];
+    public IReadOnlyList<Message> RefusedWithSuggestion { get; init; } = [];
 }
 
 /// <summary>How a comparison clause compared, so that a comparison with no name after it can repeat it.</summary>
@@ -203,10 +203,10 @@ internal sealed record Draft(
     public Message? ListCondition { get; init; }
 
     /// <summary>
-    /// The token of the word after <c>and</c>, a comma or <c>or</c> that can go on with the list of the option or include
-    /// before it, or -1. A true-or-false word there, as in <c>only name and active</c>, is not a condition.
+    /// The token of the word after <c>or</c> that can be in the list of the option before it, or -1. A true-or-false word
+    /// there, as in <c>only name or active</c>, is not a condition: the list goes on with <c>and</c>.
     /// </summary>
-    public int ListItemAt { get; init; } = -1;
+    public int OrItemAt { get; init; } = -1;
 
     /// <summary>
     /// The dates that a sort key with no direction, or the last element after <c>only</c>, names, with the token after

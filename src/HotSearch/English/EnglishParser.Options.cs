@@ -621,10 +621,10 @@ internal sealed partial class EnglishParser
                     if (separator >= 0)
                     {
                         // R127: the reading that ends before "and" would start a condition with this key.
-                        readings[before] = EndsBeforeItem(readings[before], ConditionInListError(clauseStart, separator, at, end).Error, at);
+                        readings[before] = EndsBeforeItem(readings[before], ConditionInListError(draft, clauseStart, separator, at, end).Error);
                         if (ValueAfterListItem(end))
                         {
-                            ConditionInList(clauseStart, separator, at, end);
+                            ConditionInList(draft, clauseStart, separator, at, end);
                             continue;
                         }
                     }
@@ -774,14 +774,14 @@ internal sealed partial class EnglishParser
 
     // R115: in a list, a word after "and", a comma or "then" that is also a list item goes on with the list, so a value
     // after it does not start a condition. The error suggests a comma and "with".
-    private void ConditionInList(int listStart, int separator, int item, int end)
+    private void ConditionInList(Draft draft, int listStart, int separator, int item, int end)
     {
-        var (error, to) = ConditionInListError(listStart, separator, item, end);
+        var (error, to) = ConditionInListError(draft, listStart, separator, item, end);
         Fail(to, Decisive, error);
     }
 
     // The error of R115, and the position after the value.
-    private (Message Error, int To) ConditionInListError(int listStart, int separator, int item, int end, string joiner = "")
+    private (Message Error, int To) ConditionInListError(Draft draft, int listStart, int separator, int item, int end, string joiner = "")
     {
         var to = end;
         while (to < Math.Min(end + 4, _tokens.Count) && ValueAfterListItem(to))
@@ -789,8 +789,10 @@ internal sealed partial class EnglishParser
             to++;
         }
 
+        // After "with", a true-or-false word needs its value.
         var condition = Original(item, to);
-        var suggestion = $"{Original(listStart, separator)}, {joiner}with {condition}";
+        var value = to == end && Names(draft, item).Any(n => n.Next == end && IsBoolean(n.Parameter)) ? " true" : string.Empty;
+        var suggestion = $"{Original(listStart, separator)}, {joiner}with {condition}{value}";
         return (Error(
             MessageCodes.ConditionInList,
             $"\"{_tokens[item].Text}\" goes on with the list, so \"{condition}\" is not a condition. To add a condition, start it with \"with\", as in \"{suggestion}\".",
@@ -801,8 +803,8 @@ internal sealed partial class EnglishParser
 
     // R127: the reading that ends a list before "and" or a comma and a list item would start a condition with the item.
     // It is kept, so that the text is ambiguous, but alone it is the error of R115.
-    private static (Draft Draft, int Next)? EndsBeforeItem((Draft Draft, int Next)? reading, Message error, int item) =>
-        reading is { } r ? (r.Draft with { ListCondition = r.Draft.ListCondition ?? error, ListItemAt = item }, r.Next) : reading;
+    private static (Draft Draft, int Next)? EndsBeforeItem((Draft Draft, int Next)? reading, Message error) =>
+        reading is { } r ? (r.Draft with { ListCondition = r.Draft.ListCondition ?? error }, r.Next) : reading;
 
     // "only name or gender": a list goes on with "and". A condition can start with the word after "or", but that reading too is
     // not a result alone (R127).
@@ -825,8 +827,9 @@ internal sealed partial class EnglishParser
 
         Fail(to, Decisive, OrAfterOption(or, suggest: true));
         var item = IsWord(or + 1, "the") ? or + 2 : or + 1;
-        var (error, _) = ConditionInListError(listStart, end, item, to, "or ");
-        return EndsBeforeItem(reading, error, item)!.Value;
+        var (error, _) = ConditionInListError(reading.Draft, listStart, end, item, to, "or ");
+        var (draft, next) = EndsBeforeItem(reading, error)!.Value;
+        return (draft with { OrItemAt = item }, next);
     }
 
     private Message OrAfterOption(int or, bool suggest = false) =>
@@ -867,10 +870,10 @@ internal sealed partial class EnglishParser
                     if (found.Count > 0 && separator >= 0)
                     {
                         // R127: the readings that end before "and" would start a condition with this element.
-                        var error = ConditionInListError(position, separator, item, found[0].Next).Error;
+                        var error = ConditionInListError(draft, position, separator, item, found[0].Next).Error;
                         foreach (var index in before)
                         {
-                            readings[index] = EndsBeforeItem(readings[index], error, item);
+                            readings[index] = EndsBeforeItem(readings[index], error);
                         }
                     }
 
@@ -884,7 +887,7 @@ internal sealed partial class EnglishParser
                     {
                         if (separator >= 0 && ValueAfterListItem(end))
                         {
-                            ConditionInList(position, separator, item, end);
+                            ConditionInList(draft, position, separator, item, end);
                             continue;
                         }
 
@@ -927,7 +930,7 @@ internal sealed partial class EnglishParser
                                 var thenItem = IsWord(after, "the") ? after + 1 : after;
                                 foreach (var (_, thenEnd) in then.Where(t => ValueAfterListItem(t.Next)))
                                 {
-                                    ConditionInList(position, end, thenItem, thenEnd);
+                                    ConditionInList(draft, position, end, thenItem, thenEnd);
                                 }
                             }
                         }

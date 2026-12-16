@@ -139,9 +139,9 @@ public sealed class SearchTranslator
 
             // An "or" that cannot be said is the result, also when the text has another reading: that one could be a search for
             // something else (R143).
-            if (criteria.FirstOrDefault(c => c.Refused is not null) is { Refused: { } refused, RefusedWithLink: var withLink })
+            if (criteria.FirstOrDefault(c => c.Refused is not null) is { Refused: { } refused, RefusedWithSuggestion: var suggested })
             {
-                return Failed(translates is null ? refused : withLink.FirstOrDefault(translates) ?? refused);
+                return Failed(translates is null ? refused : suggested.FirstOrDefault(translates) ?? refused);
             }
 
             var messages = parserMessages.Concat(problems).Distinct(MessageComparer.Instance).ToList();

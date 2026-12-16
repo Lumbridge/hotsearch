@@ -215,8 +215,48 @@ internal sealed partial class EnglishParser
         {
             Conditions = either,
             Refused = Error(MessageCodes.OrNeedsFilter, $"{text} {advice}", at, at + 1),
-            RefusedWithLink = builder.RefusedReverse is { } link ? [.. OtherDirection(link, text)] : [],
+            RefusedWithSuggestion = [.. builder.RefusedReverse is { } link ? OtherDirection(link, text) : [], .. WithComma(either, joints).Take(Suggestions.Limit)],
         };
+    }
+
+    // "with a patient named Smith or with a practitioner named Jones": the practitioner can be the patient's, or the subject's. For
+    // each "or" after a linked noun, the error that suggests a comma before it, which ends what is said about that noun.
+    private IEnumerable<Message> WithComma(Condition either, List<Joint> joints)
+    {
+        var criteria = either.Criteria().OrderBy(c => c.Start).ToList();
+        foreach (var at in joints.Where(j => j.Kind == JointKind.Or).Select(j => j.At))
+        {
+            var next = criteria.FindIndex(c => c.Start > _tokens[at].Start);
+            if (next <= 0 || NounsAround(criteria[next - 1].Noun).LastOrDefault(n => n.From > OpenBracket(joints, at)) is not { } noun)
+            {
+                continue;
+            }
+
+            var reason = NounsAround(criteria[next].Noun).Contains(noun)
+                ? $"What is after this \"or\" can be about {NounWords(noun)}, which _filter cannot say."
+                : "There is a way to read this \"or\" that _filter cannot say.";
+            yield return Error(
+                MessageCodes.OrNeedsFilter, $"{reason} Write a comma before \"or\": it ends what is said about {NounWords(noun)}.", at, at + 1, [", or"]);
+        }
+    }
+
+    // The innermost bracket around a token, or -1. A comma does not end the noun of that bracket, which starts before it.
+    private static int OpenBracket(List<Joint> joints, int at)
+    {
+        var open = new Stack<int>([-1]);
+        foreach (var joint in joints.Where(j => j.At < at && j.Kind is JointKind.Open or JointKind.Close))
+        {
+            if (joint.Kind == JointKind.Open)
+            {
+                open.Push(joint.At);
+            }
+            else
+            {
+                open.Pop();
+            }
+        }
+
+        return open.Peek();
     }
 
     // True where the condition after an "or" is the one before it with another value, as in "with gender male or with gender

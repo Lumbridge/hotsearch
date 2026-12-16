@@ -46,8 +46,9 @@ internal enum ArrangeProblem
 /// was not there (R186).
 /// </para>
 /// <para>
-/// Where the subject is said again after <c>or</c>, a word before the first one can be about both: <c>active female patients or
-/// male patients</c> has a reading where the men are active too (R199). But <c>female</c> is about the first side only.
+/// Where the subject is said again after <c>or</c>, each word before the first one can be about both: <c>active female patients
+/// or male patients</c> has a reading where the men are active too, and so has <c>female active patients or male patients</c>
+/// (R199). But <c>female</c> is about the first side only.
 /// </para>
 /// </remarks>
 internal sealed class EitherOr
@@ -59,6 +60,10 @@ internal sealed class EitherOr
     // items with both "and" and "or" between them and no comma. Past either there are more than MaxReadings.
     private const int MaxShapes = 200;
     private const int MaxMixed = 34;
+
+    // The most words before the first subject that can be about both sides of an "or": with one more, each choice of them gives
+    // about MaxReadings.
+    private const int MaxWords = 4;
 
     private readonly IReadOnlyList<Token> _tokens;
     private readonly Action _step;
@@ -223,7 +228,19 @@ internal sealed class EitherOr
             return ArrangeProblem.None;
         }
 
-        var words = ReferenceEquals(items[0], start) ? SplitWords(items) : 0;
+        var words = 0;
+        List<int[]> orders = [[]];
+        if (ReferenceEquals(items[0], start))
+        {
+            (words, var about) = SplitWords(items);
+            if (about.Count > MaxWords)
+            {
+                return ArrangeProblem.Unclear;
+            }
+
+            orders = [.. Orders(about).Select(o => (int[])[.. o, .. Enumerable.Range(0, words).Except(o)])];
+        }
+
         var eithers = new List<int>();
         foreach (var (item, at) in level.Eithers)
         {
@@ -243,12 +260,19 @@ internal sealed class EitherOr
         }
 
         // A comma before an option can be the option's own, or end the part before it: both are readings.
-        if (Shapes(items, false) is not { } shapes || (items.Exists(i => i.AfterComma) ? Shapes(items, true) : []) is not { } ended)
+        var shapes = new List<Shape>();
+        foreach (var order in orders)
         {
-            return ArrangeProblem.Unclear;
+            List<Item> ordered = [.. order.Select(i => items[i]), .. items.Skip(order.Length)];
+            if (Shapes(ordered, false) is not { } found || (items.Exists(i => i.AfterComma) ? Shapes(ordered, true) : []) is not { } ended)
+            {
+                return ArrangeProblem.Unclear;
+            }
+
+            shapes.AddRange(found.Concat(ended).Select(s => s.InTextOrder(order)));
         }
 
-        shapes = [.. shapes.Concat(ended).DistinctBy(s => s.Key)];
+        shapes = [.. shapes.DistinctBy(s => s.Key)];
         if (shapes.FindAll(s => !IsAboutBothInVain(s, words, items)) is { Count: > 0 } sensible)
         {
             shapes = sensible;
@@ -278,35 +302,41 @@ internal sealed class EitherOr
 
     private static bool IsOr(JointKind kind) => kind is JointKind.Or or JointKind.CommaOr;
 
-    // "active female patients or male patients": makes an item of each word before the first subject that can be about the side
-    // after the "or" too, and one of the words from the first that cannot, because that side says the same parameter (R199).
-    // Gives the number of items with these words, or 0 where a comma is before the "or": the words are then about one side.
-    private static int SplitWords(List<Item> items)
+    // "active female patients or male patients": makes an item of each word before the first subject when one of them can be about
+    // the side after the "or" too, because that side does not say the same parameter (R199). Gives the number of items with these
+    // words, and those of the words that can be about both; or 0 where a comma is before the "or": the words are then about one
+    // side.
+    private static (int Words, List<int> About) SplitWords(List<Item> items)
     {
         var or = items.FindIndex(i => IsOr(i.Joined));
         if (or < 0 || items.Take(or + 1).Any(i => i.Joined is JointKind.Comma or JointKind.CommaAnd or JointKind.CommaOr))
         {
-            return 0;
+            return (0, []);
         }
 
         var end = items.FindIndex(or + 1, i => IsOr(i.Joined));
         var side = items.GetRange(or, (end < 0 ? items.Count : end) - or);
         var first = items[0];
-        var words = 1;
-        while (first.Criteria.Count > 1 && !side.Exists(i => i.Says(first.Criteria[0])))
+        var words = first.Criteria;
+        var about = Enumerable.Range(0, words.Count).Where(w => !side.Exists(i => i.Says(words[w]))).ToList();
+        if (words.Count < 2 || about.Count == 0)
         {
-            var word = new Item(first.Start) { End = first.Criteria[1].Start };
-            word.Criteria.Add(first.Criteria[0]);
-            var rest = new Item(word.End) { End = first.End };
-            rest.Criteria.AddRange(first.Criteria.Skip(1));
-            items[words - 1] = word;
-            items.Insert(words, rest);
-            first = rest;
-            words++;
+            return (1, []);
         }
 
-        return words;
+        items.RemoveAt(0);
+        items.InsertRange(0, words.Select((word, w) =>
+        {
+            var item = new Item(w == 0 ? first.Start : word.Start) { End = w + 1 < words.Count ? words[w + 1].Start : first.End };
+            item.Criteria.Add(word);
+            return item;
+        }));
+        return (words.Count, about);
     }
+
+    // Every order of the numbers.
+    private static IEnumerable<int[]> Orders(List<int> numbers) =>
+        numbers.Count == 0 ? [[]] : numbers.SelectMany(n => Orders([.. numbers.Where(m => m != n)]), (n, rest) => (int[])[n, .. rest]);
 
     // True when a word before the first subject is also about a side that says the same parameter, as "female" is in "female,
     // and named Smith or male".
@@ -777,6 +807,15 @@ internal sealed class EitherOr
             var parts = shapes.SelectMany(s => s.Kind == kind ? s.Parts : [s]).ToList();
             return parts.Count == 1 ? parts[0] : new Shape(kind, -1, parts);
         }
+
+        /// <summary>
+        /// The shape with the numbers of the items in the text, from one whose first items are in another order. Of the parts that
+        /// must all match, those items come first, in the order of the text.
+        /// </summary>
+        public Shape InTextOrder(int[] order) =>
+            order.Length < 2 ? this
+            : Parts.Count == 0 ? One(First < order.Length ? order[First] : First)
+            : Join(Kind, [.. Parts.Select(p => p.InTextOrder(order)).OrderBy(p => Kind == ConditionKind.All && p.Parts.Count == 0 && p.First < order.Length ? p.First : order.Length)]);
 
         public IEnumerable<Shape> Nodes()
         {

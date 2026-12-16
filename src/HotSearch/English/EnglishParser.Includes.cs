@@ -136,10 +136,10 @@ internal sealed partial class EnglishParser
                     if (!first)
                     {
                         // R127: the reading that ends before "and" would start a condition with this noun.
-                        results[before] = EndsBeforeItem(results[before], ConditionInListError(position, separator, at, next).Error, at);
+                        results[before] = EndsBeforeItem(results[before], ConditionInListError(draft, position, separator, at, next).Error);
                         if (ValueAfterListItem(next))
                         {
-                            ConditionInList(position, separator, at, next);
+                            ConditionInList(draft, position, separator, at, next);
                             continue;
                         }
                     }

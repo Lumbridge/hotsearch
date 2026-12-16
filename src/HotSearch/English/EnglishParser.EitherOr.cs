@@ -133,7 +133,7 @@ internal sealed partial class EnglishParser
     private List<(Draft Draft, int Next)> BooleanClause(Draft draft, int position, bool afterConnector)
     {
         var results = new List<(Draft Draft, int Next)>();
-        if (!afterConnector || draft.ListItemAt == position)
+        if (!afterConnector || draft.OrItemAt == position)
         {
             return results;
         }
