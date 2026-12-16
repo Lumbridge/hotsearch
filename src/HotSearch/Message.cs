@@ -341,7 +341,8 @@ public static class MessageCodes
     /// <summary>
     /// Warning: <c>named</c> or <c>whose ... is</c> after a resource that cannot be searched by that, as in <c>patients
     /// with an observation named Smith</c> and <c>patients with an observation whose gender is male</c>, is read as that of
-    /// one before it. The suggestion says that plainly, with a comma.
+    /// one before it. So are these words, <c>born</c> and an age after an include, as in <c>patients including their
+    /// encounters born after 1980</c>. The suggestion says that plainly, with a comma.
     /// </summary>
     public const string ClauseOfOuter = "clause-of-outer";
 
@@ -394,6 +395,20 @@ public static class MessageCodes
     /// every linked resource, so FHIR cannot say it. The suggestion is the noun alone.
     /// </summary>
     public const string AdjectiveOnInclude = "adjective-on-include";
+
+    /// <summary>
+    /// Error: words straight after an include that describe what it brings in, as in <c>patients including the GP named
+    /// Smith</c>. An include brings in every linked resource, so FHIR cannot say it. The suggestion, when it translates,
+    /// is the words after a comma, which are about the resource searched for.
+    /// </summary>
+    public const string ConditionOnInclude = "condition-on-include";
+
+    /// <summary>
+    /// Warning: a condition straight after an include that what it brings in could have too, as in <c>observations
+    /// including the encounter with status final</c>, is read as about the resource before the include. The suggestion says
+    /// that plainly, with a comma.
+    /// </summary>
+    public const string ConditionAfterInclude = "condition-after-include";
 
     /// <summary>
     /// Note: a linked resource with nothing said about it, as in <c>practitioners with a task</c>, is searched for with

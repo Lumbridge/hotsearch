@@ -113,6 +113,12 @@ internal sealed record Draft(
     /// <summary>The noun of the last <c>with</c> clause since <see cref="LastNoun"/> was opened, or null.</summary>
     public Noun? With { get; init; }
 
+    /// <summary>
+    /// The noun that the last <c>whose</c> is about, while only names after <c>and</c> follow it, as in <c>whose status is
+    /// final and code is X</c>; or null.
+    /// </summary>
+    public Noun? Whose { get; init; }
+
     /// <summary>The innermost open bracket, or null.</summary>
     public NounGroup? Group { get; init; }
 
@@ -208,7 +214,7 @@ internal sealed record Draft(
             criteria = new(all[i], criteria);
         }
 
-        return this with { Noun = subject, Criteria = criteria, LastNoun = null, With = null, List = null };
+        return this with { Noun = subject, Criteria = criteria, LastNoun = null, With = null, Whose = null, List = null };
     }
 
     /// <summary>The draft with one more criterion.</summary>
@@ -263,10 +269,12 @@ internal sealed record ItemReader(ParameterDefinition Parameter, Modifier? Modif
     public bool IsAge { get; init; }
 }
 
-/// <summary>A clause that is about a noun around the one it follows.</summary>
-/// <param name="Text">The text of the warning.</param>
+/// <summary>The warning for a clause that is about a noun around the one it follows, or around what an include brings in.</summary>
+/// <param name="Code">The code of the warning.</param>
+/// <param name="Words">The words that the text quotes, or null for the whole clause.</param>
+/// <param name="Text">The text after those words.</param>
 /// <param name="AfterComma">True when the clause would be about the same noun after a comma, which the warning suggests.</param>
-internal sealed record OuterClause(string Text, bool AfterComma);
+internal sealed record OuterClause(string Code, string? Words, string Text, bool AfterComma);
 
 /// <summary>
 /// The values of the clause just read, as a list that <c>or</c> can add to. The list's criteria are the newest of the
@@ -297,8 +305,9 @@ internal sealed record ListState(ItemReader Reader, string Code, int ClauseStart
     public ListNeeds Needs { get; init; }
 
     /// <summary>
-    /// For <c>named</c> or <c>whose</c> after a resource that cannot be searched by that: the clause is about an outer
-    /// noun, which a warning says when the list ends (R173, R189). Else null.
+    /// For a clause that can seem to be about the resource it follows, such as <c>named</c> after one that cannot be
+    /// searched by that (R173, R189), or a condition after an include (R190): the warning that it is about an outer noun,
+    /// which is given when the list ends. Else null.
     /// </summary>
     public OuterClause? Outer { get; init; }
 

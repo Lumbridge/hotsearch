@@ -71,7 +71,7 @@ internal sealed partial class EnglishParser
         // subject (R75).
         _wholeClauses =
         [
-            Unnamed, AndNounClause, ScopeClause, PassThroughClause,
+            AndNounClause, ScopeClause, PassThroughClause,
             (draft, position, afterConnector) => OfSubject(IncludeClause, draft, position, afterConnector),
             (draft, position, afterConnector) => OfSubject(OptionClause, draft, position, afterConnector),
         ];
@@ -210,8 +210,13 @@ internal sealed partial class EnglishParser
             }
 
             // Only a comparison clause keeps a comparison to repeat, and only a clause with values starts a list; any
-            // other clause clears them.
+            // other clause clears them. Every clause ends a "whose" before it, unless EachNoun keeps it.
             var read = result.Draft;
+            if (read.Whose is not null)
+            {
+                read = read with { Whose = null };
+            }
+
             if (read.LastComparison is not null && ReferenceEquals(read.LastComparison, draft.LastComparison))
             {
                 read = read with { LastComparison = null };

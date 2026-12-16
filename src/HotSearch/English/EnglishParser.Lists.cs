@@ -929,10 +929,7 @@ internal sealed partial class EnglishParser
         var result = draft with { List = null };
         if (list.Outer is { } outer)
         {
-            // The comma goes before "and".
-            var from = list.ClauseStart - (IsWord(list.ClauseStart - 1, "and") ? 1 : 0);
-            result = result.Add(Message(
-                Severity.Warning, MessageCodes.ClauseOfOuter, outer.Text, from, list.End, outer.AfterComma ? [", " + Original(from, list.End)] : []));
+            result = result.Add(OfOuter(outer, list.ClauseStart, list.End));
         }
 
         var parameter = FindParameter(draft, list.Code);

@@ -24,6 +24,20 @@ internal sealed partial class EnglishParser
     private void EachNoun(Draft draft, int position, bool afterConnector, List<(Draft Draft, int Next)> results)
     {
         _open = OpenNouns(draft);
+        _included = Included(draft, position);
+        if (_included is not null && DescribesIncluded(draft, _included, position))
+        {
+            return;
+        }
+
+        // A date with no name finds its noun itself.
+        var first = results.Count;
+        Read(Unnamed, draft, position, afterConnector, results);
+        for (var i = first; _included is not null && i < results.Count; i++)
+        {
+            results[i] = (AfterInclude(draft, results[i].Draft, results[i].Draft.Noun, position, results[i].Next, _included, date: true), results[i].Next);
+        }
+
         foreach (var parser in _wholeClauses)
         {
             Read(parser, draft, position, afterConnector, results);
@@ -32,6 +46,7 @@ internal sealed partial class EnglishParser
         var with = WithWords.Match(_tokens, position).Any();
         var isFor = IsWord(position, "for");
         var whose = IsWord(position, "whose");
+        var underWhose = !whose && afterConnector && IsWord(position - 1, "and") && !IsWord(position - 2, ",") ? draft.Whose : null;
         var straightAfter = !afterConnector && !isFor && draft.Noun.Parent is not null && position == draft.Noun.To;
         for (var focused = draft; ;)
         {
@@ -45,12 +60,18 @@ internal sealed partial class EnglishParser
             var opened = false;
             for (var i = before; i < results.Count; i++)
             {
-                if (whose)
+                var read = results[i].Draft;
+                if (whose || underWhose is not null)
                 {
-                    results[i] = (WhoseOfOuter(focused, position, results[i].Draft), results[i].Next);
+                    read = UnderWhose(focused, position, whose ? position + 1 : position, underWhose, read);
                 }
 
-                var read = results[i].Draft;
+                if (_included is not null)
+                {
+                    read = AfterInclude(focused, read, focused.Noun, position, results[i].Next, _included);
+                }
+
+                results[i] = (read, results[i].Next);
                 if (!ReferenceEquals(read.LastNoun, focused.LastNoun))
                 {
                     opened = true;
@@ -176,7 +197,7 @@ internal sealed partial class EnglishParser
             closed = outer;
         }
 
-        results.Add((closed with { Group = group.Outer, OpenValue = -1, LastComparison = null, List = NounList(group.Floor, position + 1) }, position + 1));
+        results.Add((closed with { Group = group.Outer, OpenValue = -1, LastComparison = null, Whose = null, List = NounList(group.Floor, position + 1) }, position + 1));
         return true;
     }
 

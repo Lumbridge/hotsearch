@@ -157,7 +157,7 @@ internal sealed partial class EnglishParser
             yield break;
         }
 
-        var outer = AboutOuter(draft, position, "named", "name", n => ParameterOf(n, "name") is not null);
+        var outer = AboutOuter(draft, draft.Noun, Described(draft), "named", "name", n => ParameterOf(n, "name") is not null);
         foreach (var value in ModifiedValues(draft, parameter, position, position + 1, null, IsForm.None))
         {
             var result = Criterion(draft, parameter.Code, value, position, -1, -1);
@@ -165,29 +165,80 @@ internal sealed partial class EnglishParser
         }
     }
 
-    // The warning for a clause about the draft's noun that follows a resource which does not have what the clause names
-    // (R173, R189): the resource that an id straight before gives, or the innermost open noun. Null when it has that.
-    // After a comma, the clause is about the subject or the noun of the bracket, so that form is suggested only when the
-    // clause is already about it.
-    private OuterClause? AboutOuter(Draft draft, int position, string words, string name, Func<Noun, bool> has)
+    // The resource that "named" or "whose" here would describe: what an include straight before brings in, or the innermost
+    // open noun. One that is given by its id, as in "an observation with id 5", needs no description (R191).
+    private Noun Described(Draft draft) =>
+        _included ?? _open.FirstOrDefault(n => !IsGivenById(draft, n)) ?? draft.Noun;
+
+    // True for a linked noun with its id straight after it.
+    private bool IsGivenById(Draft draft, Noun noun)
     {
-        var other = _open[0];
-        if (draft.Criteria?.Head is { LinkType: { } type } id && id.Start + id.Length == _tokens[position - 1].End
-            && new Noun(-1, [type]) is var linked && !has(linked))
+        if (noun.Parent is null)
         {
-            other = linked;
+            return false;
         }
-        else if (ReferenceEquals(other, draft.Noun) || has(other))
+
+        for (var node = draft.Criteria; node is not null && node.Count > noun.CriteriaBefore; node = node.Tail)
+        {
+            Step();
+            if (ReferenceEquals(node.Head.Noun, noun) && node.Head.Criterion is ParameterCriterion { Code: "_id", Modifier: null }
+                && node.Head.Start == _tokens[noun.To].Start)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // The warning for a clause about a noun around the one that it would describe, which does not have what the clause names
+    // (R173, R189, R190); else null. After a comma, the clause is about the subject or the noun of the bracket, so that
+    // form is suggested only when the clause is already about it.
+    private OuterClause? AboutOuter(Draft draft, Noun owner, Noun described, string words, string name, Func<Noun, bool> has)
+    {
+        var around = described.Parent;
+        while (around is not null && !ReferenceEquals(around, owner))
+        {
+            Step();
+            around = around.Parent;
+        }
+
+        if (around is null || Has(described, has))
         {
             return null;
         }
 
-        var owner = draft.Noun is { AnyType: false, Types: { Count: > 1 } types }
-            ? "the " + string.Join(" or ", types.Select(t => string.Join(' ', ResourceNames.Words(t))))
-            : NounWords(draft.Noun);
-        var without = other.Types.Count == 1 ? ResourceNames.WithArticle(other.Types[0]) : NounWords(other);
+        var without = described.Types.Count == 1 ? ResourceNames.WithArticle(described.Types[0])
+            : ReferenceEquals(described, _included) ? IncludedWords(described)
+            : NounWords(described);
         return new OuterClause(
-            $"\"{words}\" is read as the {name} of {owner}, because {without} cannot be searched by {name}.", ReferenceEquals(draft.Noun, Floor(draft)));
+            MessageCodes.ClauseOfOuter,
+            words,
+            $"is read as the {name} of {OwnerWords(owner)}, because {without} cannot be searched by {name}.",
+            ReferenceEquals(owner, Floor(draft)));
+    }
+
+    // True when the noun has something, or when one of the types that it can be has it. Types can have a parameter with
+    // one name and different values, which the noun as a whole cannot read.
+    private static bool Has(Noun noun, Func<Noun, bool> has) =>
+        noun.AnyType ? noun.Types.Any(t => has(new Noun(-1, [t]))) : has(noun);
+
+    private static string OwnerWords(Noun noun) =>
+        noun is { AnyType: false, Types: { Count: > 1 } types }
+            ? "the " + string.Join(" or ", types.Select(t => string.Join(' ', ResourceNames.Words(t))))
+            : NounWords(noun);
+
+    // The warning about the clause between two tokens. The comma goes before any "and".
+    private Message OfOuter(OuterClause outer, int clauseStart, int end)
+    {
+        var from = clauseStart - (IsWord(clauseStart - 1, "and") ? 1 : 0);
+        return Message(
+            Severity.Warning,
+            outer.Code,
+            $"\"{outer.Words ?? Original(clauseStart, end)}\" {outer.Text}",
+            from,
+            end,
+            outer.AfterComma ? [", " + Original(from, end)] : []);
     }
 
     // "with any LOINC code": any code of the system.

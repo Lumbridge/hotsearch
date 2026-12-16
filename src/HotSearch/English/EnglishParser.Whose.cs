@@ -62,29 +62,28 @@ internal sealed partial class EnglishParser
         return results;
     }
 
-    // A clause with "whose" that was read for the draft's noun, with the warning when it is about a noun around the one it
-    // follows (R189).
-    private Draft WhoseOfOuter(Draft draft, int position, Draft read)
+    // A clause that was read for the draft's noun with a name at a position: after "whose", or after "and" while the clauses
+    // are still under the "whose" of a noun, as in "whose status is final and gender is male". It has the warning when it
+    // is about a noun around the one that the "whose" is about (R189).
+    private Draft UnderWhose(Draft draft, int position, int start, Noun? noun, Draft read)
     {
-        if (read.List is not { } list || list.ClauseStart != position)
-        {
-            return read;
-        }
+        var list = read.List is { } given && given.ClauseStart == position ? given : null;
 
-        // The name after "whose": that of the value, or that of the link, which can end in a possessive.
-        var start = position + 1;
-        var end = list.NameFrom == start ? list.NameTo
+        // The name is that of the value, or that of the link, which can end in a possessive.
+        var end = list is null || start == _tokens.Count ? -1
+            : list.NameFrom == start ? list.NameTo
             : Names(draft, start).Select(n => n.Next).Concat(Possessives(draft, start).Select(p => p.Next)).Where(e => e <= list.End).DefaultIfEmpty(-1).Max();
         if (end < 0)
         {
-            return read;
+            return noun is null ? read with { Whose = draft.Noun } : read;
         }
 
         var name = Stem(start, end);
         var last = _tokens[end - 1];
         Token[] words = [.. _tokens.Skip(start).Take(end - 1 - start), Tokenizer.PossessiveStem(last) is { } stem ? last with { Text = stem } : last];
-        var outer = AboutOuter(draft, position, $"whose {name}", name, n => NamesOf(n, words, 0).Any(x => x.Next == words.Length));
-        return outer is null ? read : read with { List = list with { Outer = outer } };
+        var outer = AboutOuter(
+            draft, draft.Noun, noun ?? Described(draft), noun is null ? $"whose {name}" : name, name, n => NamesOf(n, words, 0).Any(x => x.Next == words.Length));
+        return read with { Whose = noun ?? draft.Noun, List = outer is null ? list : list! with { Outer = outer } };
     }
 
     // "P is a T", and "P is named ..." with no type.

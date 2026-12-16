@@ -348,9 +348,6 @@ public class AttachmentTests
     [InlineData("patients with an observation with code X and named Smith", "and named Smith", "patient", "an observation")]
     [InlineData("patients with an observation with code \"and\" named Smith", "named Smith", "patient", "an observation")]
     [InlineData("patients and practitioners with an observation via performer named Smith", "named Smith", "patient or practitioner", "an observation")]
-    [InlineData("patients for observation 5 named Smith", "named Smith", "patient", "an observation")]
-    [InlineData("patients for observation 5 or 6 named Smith", "named Smith", "patient", "an observation")]
-    [InlineData("patients for observation 5 via patient named Smith", "named Smith", "patient", "an observation")]
     public void A_name_after_a_noun_with_no_name_warns(string text, string at, string owner, string nameless)
     {
         var result = Success(text);
@@ -368,7 +365,6 @@ public class AttachmentTests
     [Theory]
     [InlineData("claims for patients named Smith with a care team named Jones", "a care team", "Claim?patient.name=Smith&patient._has:CareTeam:patient:_id:missing=false&patient.name=Jones")]
     [InlineData("claims for patients with a care team named Jones", "a care team", "Claim?patient._has:CareTeam:patient:_id:missing=false&patient.name=Jones")]
-    [InlineData("claims for patients for observation 5 named Jones", "an observation", "Claim?patient._has:Observation:patient:_id=5&patient.name=Jones")]
     public void A_name_that_a_comma_would_move_warns_with_no_suggestion(string text, string nameless, string query)
     {
         var result = Success(text);
@@ -420,7 +416,6 @@ public class AttachmentTests
     [InlineData("patients with an observation with code X and whose gender is male", "and whose gender is male", "gender", "patient", "an observation", "Patient?_has:Observation:patient:code=X&gender=male")]
     [InlineData("patients with an observation whose gender is male 10 per page", "whose gender is male", "gender", "patient", "an observation", "Patient?_has:Observation:patient:_id:missing=false&gender=male&_count=10")]
     [InlineData("claims for (patients with a care team whose gender is male)", "whose gender is male", "gender", "patient", "a care team", "Claim?patient._has:CareTeam:patient:_id:missing=false&patient.gender=male")]
-    [InlineData("encounters for patient 23 whose status is finished", "whose status is finished", "status", "encounter", "a patient", "Encounter?patient=23&status=finished")]
 
     // The clause opens a noun, so the warning is about the words that say whose it is.
     [InlineData("patients with an observation whose GP is a practitioner named Jones", "whose GP is a practitioner", "GP", "patient", "an observation", "Patient?_has:Observation:patient:_id:missing=false&general-practitioner:Practitioner.name=Jones")]
@@ -480,6 +475,102 @@ public class AttachmentTests
         Assert.Equal("\"whose gender\" is read as the gender of the patient, because a care team cannot be searched by gender.", message.Text);
         Assert.Empty(message.Suggestions);
     }
+
+    // A resource given by its id needs no description, so "named" and "whose" after it are about the one around it (R191).
+    [Theory]
+    [InlineData("patients for observation 5 named Smith", "Patient?_has:Observation:patient:_id=5&name=Smith")]
+    [InlineData("patients for observation 5 or 6 named Smith", "Patient?_has:Observation:patient:_id=5,6&name=Smith")]
+    [InlineData("patients for observation 5 via patient named Smith", "Patient?_has:Observation:patient:_id=5&name=Smith")]
+    [InlineData("claims for patients for observation 5 named Jones", "Claim?patient._has:Observation:patient:_id=5&patient.name=Jones")]
+    [InlineData("encounters for patient 23 whose status is finished", "Encounter?patient=23&status=finished")]
+    [InlineData("patients for observation 5 whose gender is male", "Patient?_has:Observation:patient:_id=5&gender=male")]
+    [InlineData("patients with an observation with id 5 with code X named Smith", "Patient?_has:Observation:patient:_id=5&_has:Observation:patient:code=X&name=Smith")]
+    [InlineData("claims for (patients for observation 5 named Jones)", "Claim?patient._has:Observation:patient:_id=5&patient.name=Jones")]
+
+    // The id can be that of the patient too, who then is the one named.
+    [InlineData("patients with an observation with id 5 named Smith", "Patient?_has:Observation:patient:_id:missing=false&_id=5&name=Smith", "Patient?_has:Observation:patient:_id=5&name=Smith")]
+    [InlineData("patients with an observation with id 5 or 6 named Smith", "Patient?_has:Observation:patient:_id:missing=false&_id=5,6&name=Smith", "Patient?_has:Observation:patient:_id=5,6&name=Smith")]
+    [InlineData("patients with an observation with id 5 whose gender is male", "Patient?_has:Observation:patient:_id:missing=false&_id=5&gender=male", "Patient?_has:Observation:patient:_id=5&gender=male")]
+    [InlineData("patients with an observation with id 5 and whose gender is male", "Patient?_has:Observation:patient:_id:missing=false&_id=5&gender=male", "Patient?_has:Observation:patient:_id=5&gender=male")]
+    [InlineData("encounters with a patient with id 5 whose status is finished", "Encounter?patient._id=5&status=finished", "Encounter?patient:missing=false&_id=5&status=finished")]
+    public void A_clause_after_a_resource_given_by_its_id_does_not_warn(string text, params string[] queries)
+    {
+        Assert.Equal(queries, queries.Length == 1 ? [Query(text)] : Readings(text));
+        Assert.DoesNotContain(ParseAll(text).SelectMany(d => d.MessagesInOrder()), m => m.Code == "clause-of-outer");
+    }
+
+    // An id that is not straight after the resource, or no id of its own, is one more condition on it.
+    [Theory]
+    [InlineData("patients with an observation with code X with id 5 named Smith")]
+    [InlineData("patients with an observation with any id named Smith")]
+    [InlineData("patients with an observation with id not 5 named Smith")]
+    public void A_clause_after_a_resource_with_another_condition_on_its_id_warns(string text) =>
+        Assert.Single(ParseAll(text).SelectMany(d => d.MessagesInOrder()), m => m.Code == "clause-of-outer");
+
+    // The resource around one given by its id is the one that a description would be about.
+    [Fact]
+    public void The_resource_around_one_given_by_its_id_can_lack_the_name()
+    {
+        var drafts = ParseAll("practitioners with an encounter with an observation with id 5 with code X named Jones");
+        Assert.NotEmpty(drafts);
+        Assert.All(drafts, d => Assert.Equal(
+            "\"named\" is read as the name of the practitioner, because an encounter cannot be searched by name.",
+            Assert.Single(d.MessagesInOrder(), m => m.Code == "clause-of-outer").Text));
+    }
+
+    // "and gender is male" after "whose status is final" is still under "whose" (R189).
+    [Theory]
+    [InlineData("patients with an observation whose status is final and gender is male", "and gender is male", "gender", "an observation", "Patient?_has:Observation:patient:status=final&gender=male")]
+    [InlineData("patients with an observation whose status is final and gender male", "and gender male", "gender", "an observation", "Patient?_has:Observation:patient:status=final&gender=male")]
+    [InlineData("patients with an observation whose status is final and code is X and gender is male", "and gender is male", "gender", "an observation", "Patient?_has:Observation:patient:status=final&_has:Observation:patient:code=X&gender=male")]
+    [InlineData("patients with an observation with code X whose status is final and name is Smith or Jones", "and name is Smith or Jones", "name", "an observation", "Patient?_has:Observation:patient:code=X&_has:Observation:patient:status=final&name=Smith,Jones")]
+    [InlineData("patients with an encounter whose status is finished and birth date is after 1980", "and birth date is after 1980", "birth date", "an encounter", "Patient?_has:Encounter:patient:status=finished&birthdate=gt1980")]
+    [InlineData("patients with an observation whose status is final and GP is Practitioner/5", "and GP is Practitioner/5", "GP", "an observation", "Patient?_has:Observation:patient:status=final&general-practitioner=Practitioner/5")]
+    [InlineData("patients with an observation whose status is final and GP's gender is male", "and GP's gender is male", "GP", "an observation", "Patient?_has:Observation:patient:status=final&general-practitioner.gender=male")]
+    public void A_second_part_under_whose_warns(string text, string at, string name, string other, string query)
+    {
+        var result = Success(text);
+        Assert.Equal(query, result.Query!.Readable);
+        var message = Assert.Single(result.Messages, m => m.Code == "clause-of-outer");
+        Assert.Equal(Severity.Warning, message.Severity);
+        Assert.Equal(at, At(text, message));
+        Assert.Equal($"\"{name}\" is read as the {name} of the patient, because {other} cannot be searched by {name}.", message.Text);
+        Assert.Equal([", " + at], message.Suggestions);
+        var comma = Success(Replace(text, message));
+        Assert.Equal(query, comma.Query!.Readable);
+        Assert.DoesNotContain(comma.Messages, m => m.Code == "clause-of-outer");
+    }
+
+    // Each part that the noun of the "whose" lacks says so.
+    [Fact]
+    public void Every_part_under_whose_has_its_own_warning()
+    {
+        const string text = "patients with an observation whose status is final and gender is male and birth date is 1980";
+        Assert.Equal(
+            ["and gender is male", "and birth date is 1980"],
+            Success(text).Messages.Where(m => m.Code == "clause-of-outer").Select(m => At(text, m)));
+    }
+
+    [Theory]
+
+    // The noun of the "whose" has it.
+    [InlineData("patients with an observation whose status is final and code is X")]
+    [InlineData("encounters whose status is finished and class is AMB")]
+
+    // The first part already says that "whose" is about the patient, or is plainly about the patient.
+    [InlineData("patients with an observation whose gender is male and birth date is 1980", 1)]
+    [InlineData("patients with an observation, whose gender is male and birth date is 1980")]
+
+    // No longer under "whose".
+    [InlineData("patients with an observation whose status is final, gender is male")]
+    [InlineData("patients with an observation whose status is final, and gender is male")]
+    [InlineData("patients with an observation whose status is final and with gender male")]
+    [InlineData("patients with an observation whose status is final with code X and gender is male")]
+    [InlineData("patients with an observation whose status is final 10 per page and gender is male")]
+    [InlineData("patients with (an observation whose status is final) and gender is male")]
+    [InlineData("patients with an observation with status final and gender is male")]
+    public void A_second_part_that_is_plainly_about_its_noun_does_not_warn(string text, int warnings = 0) =>
+        Assert.Equal(warnings, Success(text).Messages.Count(m => m.Code == "clause-of-outer"));
 
     // Each reading has the warning that is true for it.
     [Fact]
