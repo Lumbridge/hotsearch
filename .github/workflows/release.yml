@@ -1,0 +1,252 @@
+name: Release
+
+# Pushing a tag such as v0.1.0 releases that version: the NuGet packages, a GitHub release with hotsearch.exe, and an
+# update to winget. Run by hand, it is a rehearsal: it builds and tests everything and publishes nothing.
+# See docs/releasing.md.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+
+jobs:
+  check:
+    name: Check, test and pack
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      prerelease: ${{ steps.version.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Read the version
+        id: version
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+          RUN: ${{ github.run_number }}
+        run: |
+          if [ "$EVENT" = workflow_dispatch ]; then
+            version="0.0.0-rehearsal.$RUN"
+          else
+            version="${GITHUB_REF_NAME#v}"
+            if ! [[ "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$ ]]; then
+              echo "::error::The tag $GITHUB_REF_NAME is not v and a version, such as v0.1.0 or v0.2.0-beta.1."
+              exit 1
+            fi
+            if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+              echo "::error::The tag $GITHUB_REF_NAME is on a commit that is not on main."
+              exit 1
+            fi
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [[ "$version" == *-* ]]; then echo "prerelease=true"; else echo "prerelease=false"; fi >> "$GITHUB_OUTPUT"
+          echo "Version $version"
+      # The newest SDK, so that the packages are built with the newest runtime. Warnings are errors, so a runtime with
+      # a known advisory stops the release.
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - run: dotnet --version
+      - run: dotnet test HotSearch.slnx --configuration Release
+      - name: Pack
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          for project in src/HotSearch src/HotSearch.Cli; do
+            dotnet pack "$project" --configuration Release -p:Version="$VERSION" -p:ContinuousIntegrationBuild=true \
+              --output artifacts/packages
+          done
+      - uses: actions/upload-artifact@v7
+        with:
+          name: packages
+          path: artifacts/packages
+          if-no-files-found: error
+
+  exe:
+    name: hotsearch.exe for ${{ matrix.rid }}
+    needs: check
+    strategy:
+      matrix:
+        include:
+          - rid: win-x64
+            os: windows-latest
+          - rid: win-arm64
+            os: windows-11-arm
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      # Native AOT finds the C++ linker with vswhere.
+      - name: Put vswhere on the path
+        shell: pwsh
+        run: Add-Content $env:GITHUB_PATH "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer"
+      - name: Publish
+        shell: pwsh
+        env:
+          VERSION: ${{ needs.check.outputs.version }}
+          RID: ${{ matrix.rid }}
+        run: >-
+          dotnet publish src/HotSearch.Cli --configuration Release --runtime $env:RID --output publish
+          -p:PublishAot=true -p:PackAsTool=false -p:Version=$env:VERSION -p:ContinuousIntegrationBuild=true
+      - name: Check the exe
+        shell: pwsh
+        env:
+          VERSION: ${{ needs.check.outputs.version }}
+          RID: ${{ matrix.rid }}
+        run: |
+          $exe = '.\publish\HotSearch.Cli.exe'
+          $bytes = [IO.File]::ReadAllBytes($exe)
+          $machine = [BitConverter]::ToUInt16($bytes, [BitConverter]::ToInt32($bytes, 0x3C) + 4)
+          $expected = @{ 'win-x64' = 0x8664; 'win-arm64' = 0xAA64 }[$env:RID]
+          if ($machine -ne $expected) { throw ('The exe is for machine 0x{0:X4}, not {1}.' -f $machine, $env:RID) }
+          $checks = @(
+            @{ Args = @('--version'); Expected = "hotsearch $env:VERSION" },
+            @{ Args = @('patients named Smith born after 1980'); Expected = 'Patient?name=Smith&birthdate=gt1980' },
+            @{ Args = @('explain', 'Observation?patient=23&_sort=-date'); Expected = 'observations for patient 23, newest first' }
+          )
+          foreach ($check in $checks) {
+            $shown = & $exe @($check.Args)
+            if ($LASTEXITCODE -ne 0 -or $shown -ne $check.Expected) {
+              throw "hotsearch $($check.Args) gave '$shown' with exit code $LASTEXITCODE, not '$($check.Expected)'."
+            }
+          }
+          "{0:N1} MB" -f ((Get-Item $exe).Length / 1MB)
+      - name: Zip
+        shell: pwsh
+        env:
+          VERSION: ${{ needs.check.outputs.version }}
+          RID: ${{ matrix.rid }}
+        run: |
+          $folder = "hotsearch-$env:VERSION-$env:RID"
+          New-Item -ItemType Directory $folder | Out-Null
+          Copy-Item .\publish\HotSearch.Cli.exe "$folder\hotsearch.exe"
+          Copy-Item LICENSE, NOTICE $folder
+          Compress-Archive -Path "$folder\*" -DestinationPath "$folder.zip"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: exe-${{ matrix.rid }}
+          path: hotsearch-*.zip
+          if-no-files-found: error
+
+  github:
+    name: GitHub release
+    if: github.event_name == 'push'
+    needs: [check, exe]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          path: artifacts
+          merge-multiple: true
+      - name: Write the notes
+        env:
+          VERSION: ${{ needs.check.outputs.version }}
+          PRERELEASE: ${{ needs.check.outputs.prerelease }}
+          NUGET_USER: ${{ vars.NUGET_USER }}
+          WINGET_PACKAGE: ${{ vars.WINGET_PACKAGE }}
+        run: |
+          # The notes are the message of the annotated tag. The checkout can leave the tag without it, so fetch it.
+          git fetch --force origin "refs/tags/$GITHUB_REF_NAME:refs/tags/$GITHUB_REF_NAME"
+          {
+            if [ "$(git cat-file -t "$GITHUB_REF_NAME")" = tag ]; then
+              git tag -l --format='%(contents)' "$GITHUB_REF_NAME"
+              echo
+            fi
+            echo "## Install"
+            echo
+            echo "Windows, without .NET: unzip \`hotsearch-$VERSION-win-x64.zip\` or \`-win-arm64.zip\` and run \`hotsearch.exe\`."
+            if [ -n "$NUGET_USER" ]; then
+              echo
+              echo '```'
+              echo "dotnet tool install --global HotSearch.Cli --version $VERSION"
+              echo "dotnet add package HotSearch --version $VERSION"
+              echo '```'
+            fi
+            if [ -n "$WINGET_PACKAGE" ] && [ "$PRERELEASE" = false ]; then
+              echo
+              echo "winget, once its reviewers have accepted this version: \`winget install $WINGET_PACKAGE\`"
+            fi
+            echo
+            echo "## SHA-256"
+            echo
+            (cd artifacts && sha256sum hotsearch-*.zip | sed 's/^/    /')
+          } > notes.md
+          cat notes.md
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.check.outputs.version }}
+          PRERELEASE: ${{ needs.check.outputs.prerelease }}
+        run: |
+          flags=()
+          if [ "$PRERELEASE" = true ]; then flags+=(--prerelease); fi
+          gh release create "$GITHUB_REF_NAME" artifacts/hotsearch-*.zip artifacts/*.nupkg --verify-tag \
+            --title "Hotsearch $VERSION" --notes-file notes.md "${flags[@]}"
+
+  nuget:
+    name: NuGet
+    # Needs the repository variable NUGET_USER and a trusted publishing policy on nuget.org. See docs/releasing.md.
+    if: github.event_name == 'push' && vars.NUGET_USER != ''
+    needs: [check, github]
+    runs-on: ubuntu-latest
+    environment: nuget
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: packages
+          path: packages
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - name: Sign in to NuGet
+        id: login
+        uses: NuGet/login@v1
+        with:
+          user: ${{ vars.NUGET_USER }}
+      - name: Push
+        env:
+          NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
+        run: >-
+          dotnet nuget push "packages/*.nupkg" --api-key "$NUGET_API_KEY"
+          --source https://api.nuget.org/v3/index.json --skip-duplicate
+
+  winget:
+    name: winget
+    # Needs the repository variable WINGET_PACKAGE, set once the first version is in winget, and the secret
+    # WINGET_TOKEN. A prerelease is not sent. See docs/releasing.md.
+    if: github.event_name == 'push' && needs.check.outputs.prerelease == 'false' && vars.WINGET_PACKAGE != ''
+    needs: [check, github]
+    runs-on: windows-latest
+    steps:
+      - name: Send the version to winget
+        shell: pwsh
+        env:
+          VERSION: ${{ needs.check.outputs.version }}
+          PACKAGE: ${{ vars.WINGET_PACKAGE }}
+          WINGET_TOKEN: ${{ secrets.WINGET_TOKEN }}
+          BASE: ${{ github.server_url }}/${{ github.repository }}/releases/download/${{ github.ref_name }}
+        run: |
+          if (-not $env:WINGET_TOKEN) { throw 'WINGET_PACKAGE is set, but the secret WINGET_TOKEN is not. See docs/releasing.md.' }
+          Invoke-WebRequest https://github.com/microsoft/winget-create/releases/download/v1.28.1.0/wingetcreate.exe -OutFile wingetcreate.exe
+          .\wingetcreate.exe update $env:PACKAGE --version $env:VERSION --submit --token $env:WINGET_TOKEN `
+            --urls "$env:BASE/hotsearch-$env:VERSION-win-x64.zip|x64" "$env:BASE/hotsearch-$env:VERSION-win-arm64.zip|arm64"
+          if ($LASTEXITCODE -ne 0) { throw "wingetcreate stopped with exit code $LASTEXITCODE." }
