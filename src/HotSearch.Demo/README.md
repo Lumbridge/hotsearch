@@ -2,7 +2,7 @@
 
 Three pages. The demo, `index.html`, is where a person who has not used Hotsearch tries it with guided examples. The
 everyday tool, `tool/index.html`, is for people who use it every day. Both run the same translator. The library itself
-runs in the browser (Blazor WebAssembly), so there is no server part, and what a person types is not sent anywhere. The
+runs in the browser (Blazor WebAssembly). There is no server part. The
 command line page, `command-line/index.html`, is plain HTML: how to install and use `hotsearch` in a terminal. The
 content security policy of each page makes the browser block requests to other sites.
 

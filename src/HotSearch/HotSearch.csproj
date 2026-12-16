@@ -3,7 +3,7 @@
     <RootNamespace>HotSearch</RootNamespace>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <IsAotCompatible>true</IsAotCompatible>
-    <Description>Turns plain English into FHIR search queries, such as "patients named Smith born after 1980" into Patient?name=Smith&amp;birthdate=gt1980, and explains a query in English. STU3, R4 and R5. It only writes the query, and has no dependencies.</Description>
+    <Description>Turns plain English into FHIR search queries, such as "patients named Smith born after 1980" into Patient?name=Smith&amp;birthdate=gt1980, and explains a query in English. STU3, R4 and R5. It writes the query and has no dependencies.</Description>
     <PackageReadmeFile>README.md</PackageReadmeFile>
   </PropertyGroup>
   <ItemGroup>

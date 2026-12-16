@@ -1,7 +1,7 @@
 # hotsearch
 
 The `hotsearch` command turns plain English into FHIR search queries, and explains a query in English. It knows STU3,
-R4 and R5. It only writes the query: it does not send it.
+R4 and R5. It writes the query. Running it is up to you.
 
 ```
 dotnet tool install --global HotSearch.Cli

@@ -1,7 +1,7 @@
 # Hotsearch
 
 Hotsearch turns plain English into FHIR search queries, and explains a query in English. It knows STU3, R4 and R5.
-It only writes the query: it does not send it, and it has no dependencies.
+It writes the query and has no dependencies.
 
 ```csharp
 using HotSearch;
