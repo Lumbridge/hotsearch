@@ -245,10 +245,11 @@ internal sealed partial class EnglishParser
             return false;
         }
 
-        // A parameter name or a number with nothing of its own after it is another value.
+        // A parameter name or a number with nothing of its own after it is another value. After a comma, a name is of the
+        // subject or of the noun of the bracket.
         bool GoesOn(int end) => end < _tokens.Count && !IsWord(end, ",") && !IsWord(end, "or") && !IsWord(end, "and");
         return (Vocabulary.IsClauseStart(_tokens[next].Text) && !IsWord(next, "nor"))
-            || NamesOf(SubjectOf(draft), next).Any(n => GoesOn(n.Next))
+            || NamesOf(Floor(draft), next).Any(n => GoesOn(n.Next))
             || (IsNumberWord(next) && GoesOn(next + 1));
     }
 

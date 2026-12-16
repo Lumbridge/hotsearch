@@ -144,6 +144,14 @@ public class WholeSearchTests
     [Theory]
     [InlineData("conditions for patients named Smith, including their encounter")]
     [InlineData("conditions for patients named Smith including the encounter")]
+    [InlineData("patients with an observation with code X, including the encounter")]
+    [InlineData("patients with (an observation with code X) including the encounter")]
+    [InlineData("patients with a claim including the organization")]
+    [InlineData("patients including the encounter")]
+
+    // With no word for whose, every one is meant.
+    [InlineData("patients with an observation with code X including encounters")]
+    [InlineData("patients with an observation with code X including all encounters")]
     [InlineData("conditions for (patients named Smith) including their encounter")]
     [InlineData("conditions including their encounter")]
     [InlineData("conditions with a stage including their encounter")]
@@ -154,6 +162,44 @@ public class WholeSearchTests
         var result = Translate(text);
         Assert.DoesNotContain(result.Messages, m => m.Code == "include-of-subject");
     }
+
+    // So does "the", when the words are not the name of a link of what is searched for (R192).
+    [Theory]
+    [InlineData("patients with an observation with code X including the encounter", "the encounter", "patients", "observation", "Patient?_has:Observation:patient:code=X&_revinclude=Encounter:patient", "including all their observations via patient, then including the encounter")]
+    [InlineData("patients with an observation with code X including the specimen", "the specimen", "patients", "observation", "Patient?_has:Observation:patient:code=X&_revinclude=Specimen:patient", "including all their observations via patient, then including the specimen")]
+    [InlineData("patients with a condition with code X including the encounter", "the encounter", "patients", "condition", "Patient?_has:Condition:patient:code=X&_revinclude=Encounter:patient", "including all their conditions via patient, then including the encounter")]
+    [InlineData("patients with an observation with code X including all of the encounters", "all of the encounters", "patients", "observation", "Patient?_has:Observation:patient:code=X&_revinclude=Encounter:patient", "including all their observations via patient, then including all of the encounters")]
+    [InlineData("observations for patients named Smith including the organization", "the organization", "observations", "patient", "Observation?patient.name=Smith&_include=Observation:performer:Organization", "including the patient, then including the organization")]
+    [InlineData("encounters for patients named Smith including the organization", "the organization", "encounters", "patient", "Encounter?patient.name=Smith&_include=Encounter:service-provider", "including the patient, then including the organization")]
+    [InlineData("encounters for patient 23 including the organization", "the organization", "encounters", "patient", "Encounter?patient=23&_include=Encounter:service-provider", "including the patient, then including the organization")]
+    public void The_that_can_be_about_a_linked_noun_warns(string text, string words, string subject, string noun, string query, string through)
+    {
+        var result = Success(text);
+        Assert.Equal(query, result.Query!.Readable);
+        var warning = Assert.Single(result.Messages, m => m.Code == "include-of-subject");
+        Assert.Equal("including " + words, At(text, warning));
+        Assert.Equal(
+            $"\"{words}\" is about the {subject} here, not about the {noun}. To include those of every {noun} linked to the {subject}, and not only of those that match, write \"{through}\".",
+            warning.Text);
+        Assert.Equal([", including " + words, through], warning.Suggestions);
+        var plain = Success(Replace(text, warning));
+        Assert.Equal(query, plain.Query!.Readable);
+        Assert.DoesNotContain(plain.Messages, m => m.Code == "include-of-subject");
+        Assert.NotEqual(Outcome.Failed, Translate(Replace(text, warning, 1)).Outcome);
+    }
+
+    [Fact]
+    public void The_in_the_list_of_an_include_warns() =>
+        Assert.Contains(
+            Success("patients with an observation with code X including the GP and the encounter").Messages,
+            m => m.Code == "include-of-subject" && m.Text.StartsWith("\"the encounter\" is about the patients here", StringComparison.Ordinal));
+
+    // Every type searched needs a link of that name: a practitioner has no "organization" of its own.
+    [Theory]
+    [InlineData("conditions and observations for patients named Smith including the encounter", false)]
+    [InlineData("patients and practitioners with an observation via performer including the encounter", true)]
+    public void The_on_several_types_needs_the_link_on_each(string text, bool warns) =>
+        Assert.Equal(warns, Success(text).Messages.Any(m => m.Code == "include-of-subject"));
 
     // A resource given by its id is a linked resource too.
     [Theory]
@@ -193,8 +239,9 @@ public class WholeSearchTests
     public void An_include_that_only_the_linked_noun_has_says_so(string text, string suggestion, string query)
     {
         var message = FailedWith(text, "no-link");
-        Assert.Contains("Observation", message.Text, StringComparison.Ordinal);
-        Assert.Contains("the patient", message.Text, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(
+            $"An include starts from what the search finds, and Observation has no link to \"GP\". The patient has one. To include that of every patient linked to the observations, and not only of those that match, write \"{suggestion}\".",
+            message.Text);
         Assert.Equal([suggestion], message.Suggestions);
         Assert.Equal(query, Query(Replace(text, message)));
     }
@@ -204,7 +251,7 @@ public class WholeSearchTests
     {
         const string text = "patients with an observation with code X including their has-member";
         var message = FailedWith(text, "no-link");
-        Assert.Equal("including their observations via patient, then including their has-member", Assert.Single(message.Suggestions));
+        Assert.Equal("including all their observations via patient, then including their has-member", Assert.Single(message.Suggestions));
         Assert.Equal(
             "Patient?_has:Observation:patient:code=X&_revinclude=Observation:patient&_include:iterate=Observation:has-member",
             Query(Replace(text, message)));
@@ -253,11 +300,16 @@ public class WholeSearchTests
     }
 
     [Theory]
-    [InlineData("patients only name or practitioner with id 5")]
-    [InlineData("patients sorted by name or patient with id 5")]
-    [InlineData("patients with an observation only name or patient named Smith")]
-    [InlineData("patients with an observation only name, observation with code X")]
-    public void A_type_word_in_the_list_of_an_option_is_an_error(string text) => Assert.Equal(Outcome.Failed, Translate(text).Outcome);
+    [InlineData("patients only name or practitioner with id 5", "unknown-word", "or", 19)]
+    [InlineData("patients sorted by name or patient with id 5", "unknown-word", "or", 24)]
+    [InlineData("patients with an observation only name or patient named Smith", "unknown-word", "or", 39)]
+    [InlineData("patients with an observation only name, observation with code X", "unknown-element", "observation", 40)]
+    public void A_type_word_in_the_list_of_an_option_is_an_error(string text, string code, string at, int start)
+    {
+        var message = FailedWith(text, code);
+        Assert.Equal(at, At(text, message));
+        Assert.Equal(start, message.Start);
+    }
 
     // 5. A date with no name after a sort key or an element is about that key or element, the main date of the subject,
     // or the date of an open noun (R61, R169, R175).
@@ -285,9 +337,14 @@ public class WholeSearchTests
 
     // 6. A comma closes nouns, and separates types and options.
     [Theory]
-    [InlineData("patients with an observation, 10 per page, with code X")]
-    [InlineData("observations for patients, newest first, named Smith")]
-    public void A_comma_before_an_option_closes_the_noun(string text) => Assert.Equal(Outcome.Failed, Translate(text).Outcome);
+    [InlineData("patients with an observation, 10 per page, with code X", "code", 48)]
+    [InlineData("observations for patients, newest first, named Smith", "named", 41)]
+    public void A_comma_before_an_option_closes_the_noun(string text, string at, int start)
+    {
+        var message = FailedWith(text, "unknown-parameter");
+        Assert.Equal(at, At(text, message));
+        Assert.Equal(start, message.Start);
+    }
 
     [Fact]
     public void Options_between_commas_keep_the_search() => Assert.Equal(
@@ -351,6 +408,17 @@ public class WholeSearchTests
     [InlineData("patients named Smith or patient, with id 5", "patient", "Patient?name=Smith,patient&_id=5")]
     [InlineData("patients named Smith or practitioner, 10 per page", "practitioner", "Patient?name=Smith,practitioner&_count=10")]
     [InlineData("observations with code X and not procedure, with status final", "procedure", "Observation?code=X&code:not=procedure&status=final")]
+
+    // In brackets the clause after the comma is about the noun of the bracket.
+    [InlineData("claims for (patients named Smith or practitioner, gender male)", "practitioner", "Claim?patient.name=Smith,practitioner&patient.gender=male")]
+    [InlineData("claims for (patients named Smith or practitioner, birthdate 1980)", "practitioner", "Claim?patient.name=Smith,practitioner&patient.birthdate=1980")]
+    [InlineData("claims for (patients with family name Person or Group, gender male)", "Group", "Claim?patient.family=Person,Group&patient.gender=male")]
+    [InlineData("claims for (patients named Smith or practitioner, gender male), newest first", "practitioner", "Claim?patient.name=Smith,practitioner&patient.gender=male&_sort=-created")]
+    [InlineData("claims for (patients named Smith or practitioner, gender male) 10 per page", "practitioner", "Claim?patient.name=Smith,practitioner&patient.gender=male&_count=10")]
+    [InlineData("claims for (encounters with (a location named Smith or practitioner, address city Leeds))", "practitioner", "Claim?encounter.location.name=Smith,practitioner&encounter.location.address-city=Leeds")]
+    [InlineData("claims for (encounters with (a practitioner named Smith or patient, gender male))", "patient", "Claim?encounter.practitioner.name=Smith,patient&encounter.practitioner.gender=male")]
+    [InlineData("claims for ((patients named Smith or practitioner, gender male))", "practitioner", "Claim?patient.name=Smith,practitioner&patient.gender=male")]
+    [InlineData("claims for (patients with an observation with code X or encounter, gender male)", "encounter", "Claim?patient._has:Observation:patient:code=X,encounter&patient.gender=male")]
     public void A_type_word_before_a_comma_and_a_clause_warns(string text, string word, string query)
     {
         var result = Success(text);
@@ -369,6 +437,8 @@ public class WholeSearchTests
     [InlineData("patients named Smith, practitioner, 5 or 6", "Patient?name=Smith,practitioner,5,6")]
     [InlineData("patients named Smith, practitioner, gender or language", "Patient?name=Smith,practitioner,gender,language")]
     [InlineData("groups with type person or practitioner, with code X", "Group?type=person,practitioner&code=X")]
+    [InlineData("claims for (patients named Smith or practitioner)", "Claim?patient.name=Smith,practitioner")]
+    [InlineData("claims for (patients named Smith, practitioner, gender or language)", "Claim?patient.name=Smith,practitioner,gender,language")]
     public void A_type_word_with_no_clause_after_it_does_not_warn(string text, string query)
     {
         var result = Success(text);

@@ -3,16 +3,18 @@ using HotSearch.Definitions;
 namespace HotSearch.English;
 
 // Includes and result options with linked nouns. They are about the subject (R75), whatever nouns are open, and they
-// close none, so a clause after them can still be about an open noun. "their" in an include can mean an open noun too:
-// a warning says whose it was read as, and when only that noun has the link, the error says how to write it (R184).
+// close none, so a clause after them can still be about an open noun. "their" in an include can mean an open noun too, and
+// so can "the" before words that are not the name of a link of the subject: a warning says whose it was read as, and when
+// only that noun has the link, the error says how to write it (R184, R192).
 internal sealed partial class EnglishParser
 {
     private static readonly string[] PossessiveWords = ["their", "its", "his", "her"];
 
-    // The answers of IncludesThrough by text, of IncludeEnds by type, and of OnlyAboutTheSearch by the types searched.
+    // The answers of IncludesThrough by text, of IncludeEnds by type, and of OnlyAboutTheSearch by all that it reads of a
+    // draft: the types searched, and the includes and options so far.
     private readonly Dictionary<string, bool> _throughInner = new(StringComparer.Ordinal);
     private readonly Dictionary<(string Type, int Position), List<int>> _includeEnds = [];
-    private readonly Dictionary<(string Types, int Position), bool> _onlyAboutTheSearch = [];
+    private readonly Dictionary<(string Types, Chain<Include>? Includes, IncludeState? LastInclude, ResultOptions Options, int Position), bool> _onlyAboutTheSearch = [];
 
     // The linked nouns that "their" can mean where an include is read: the open nouns but the subject, innermost first.
     private List<Noun> _inner = [];
@@ -83,11 +85,11 @@ internal sealed partial class EnglishParser
         return ends;
     }
 
-    // The warning for "including their encounters" after a linked noun that has encounters too, or null.
+    // The warning for "including their encounters" and "including the encounter" after a linked noun that has encounters
+    // too, or null.
     private Message? TheirOfSubject(Draft draft, int clauseStart, int nounStart, int separator, int next)
     {
-        if (_inner.Count == 0 || !Enumerable.Range(nounStart, AfterDeterminers(nounStart) - nounStart).Any(i => PossessiveWords.Any(w => IsWord(i, w)))
-            || InnerWith(nounStart, next) is not { Count: > 0 } nouns)
+        if (_inner.Count == 0 || !SaysWhose(draft.Types, nounStart, next) || InnerWith(nounStart, next) is not { Count: > 0 } nouns)
         {
             return null;
         }
@@ -99,7 +101,7 @@ internal sealed partial class EnglishParser
         var text = string.Empty;
         if (closes && ThroughInner(draft.Types, nouns[0], clauseStart, nounStart, separator, next) is { } through)
         {
-            text = $" To include those of {NounWords(nouns[0])}, write \"{through}\".";
+            text = $" To include those of {EveryLinked(nouns[0])}, write \"{through}\".";
             suggestions.Add((from < clauseStart ? Original(from, clauseStart) + " " : string.Empty) + through);
         }
 
@@ -110,6 +112,26 @@ internal sealed partial class EnglishParser
             from,
             next,
             suggestions);
+    }
+
+    // True when the words before the noun of an include can mean those of one resource: "their", or "the" unless every type
+    // searched has a link of that name (R192). "conditions for patients including the encounter" is the condition's own.
+    private bool SaysWhose(IReadOnlyList<string> sources, int nounStart, int next)
+    {
+        var at = AfterDeterminers(nounStart);
+        var words = Enumerable.Range(nounStart, at - nounStart).ToList();
+        return words.Any(i => PossessiveWords.Any(w => IsWord(i, w)))
+            || (words.Any(i => IsWord(i, "the"))
+                && !sources.All(s => ParameterNouns(s, at).Any(p => p.Parameter.Type == ParameterType.Reference && p.End <= next)));
+    }
+
+    // What an include through a linked noun starts from: an include does not keep the conditions on the noun.
+    private string EveryLinked(Noun inner)
+    {
+        var noun = inner is { AnyType: false, Types: [var type] } ? string.Join(' ', ResourceNames.Words(type)) : inner.Link!.Code;
+        var parent = inner.Parent!;
+        var to = parent.AnyType ? NounWords(parent) : "the " + string.Join(" and ", parent.Types.Select(t => _vocabulary.Resources.Plural(t)));
+        return $"every {noun} linked to {to}, and not only of those that match";
     }
 
     // The error for "including their GP" when no type searched has a GP and an open linked noun has one.
@@ -127,7 +149,7 @@ internal sealed partial class EnglishParser
         Fail(next, Decisive, Error(
             MessageCodes.NoLink,
             $"An include starts from what the search finds, and {string.Join(" and ", draft.Types)} {(draft.Types.Count == 1 ? "has" : "have")} no link to \"{Original(at, next)}\". {Sentence(NounWords(noun))} has one."
-                + (through is null ? string.Empty : $" To include it, write \"{through}\"."),
+                + (through is null ? string.Empty : $" To include that of {EveryLinked(noun)}, write \"{through}\"."),
             clauseStart,
             next,
             through is null ? null : [through]));
@@ -137,7 +159,8 @@ internal sealed partial class EnglishParser
     // so a clause there would no longer be about one, and one more noun of the include would change what it starts from.
     private bool OnlyAboutTheSearch(Draft draft, int position)
     {
-        if (_onlyAboutTheSearch.TryGetValue((draft.Noun.Key, position), out var only))
+        var key = (draft.Noun.Key, draft.Includes, draft.LastInclude, draft.Options, position);
+        if (_onlyAboutTheSearch.TryGetValue(key, out var only))
         {
             return only;
         }
@@ -155,7 +178,7 @@ internal sealed partial class EnglishParser
         }
 
         (_failure, _inner) = (failure, inner);
-        _onlyAboutTheSearch.Add((draft.Noun.Key, position), at >= 0);
+        _onlyAboutTheSearch.Add(key, at >= 0);
         return at >= 0;
     }
 
@@ -179,7 +202,7 @@ internal sealed partial class EnglishParser
             }
 
             steps.Add(
-                noun.Reverse ? $"their {_vocabulary.Resources.Plural(type!)} via {noun.Link!.Code}"
+                noun.Reverse ? $"all their {_vocabulary.Resources.Plural(type!)} via {noun.Link!.Code}"
                 : $"the {noun.Link!.Code}{(type is not null && Targets(noun.Link).Count > 1 ? $" if it is {ResourceNames.WithArticle(type)}" : string.Empty)}");
         }
 

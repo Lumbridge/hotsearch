@@ -355,8 +355,10 @@ public static class MessageCodes
 
     /// <summary>
     /// Warning: <c>their</c> in an include after a linked resource that has the link too, as in <c>conditions for patients
-    /// named Smith including their encounter</c>, is read as that of the resources searched for. The suggestions say that
-    /// plainly, with a comma, and the other meaning, with <c>then including</c>.
+    /// named Smith including their encounter</c>, is read as that of the resources searched for. So is <c>the</c> before
+    /// words that are not the name of a link of those, as in <c>patients with an observation including the encounter</c>.
+    /// The suggestions say that plainly, with a comma, and the nearest to the other meaning, with <c>then including</c>:
+    /// that brings in those of every linked resource, and not only of those that match.
     /// </summary>
     public const string IncludeOfSubject = "include-of-subject";
 
