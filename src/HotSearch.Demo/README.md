@@ -5,6 +5,17 @@ everyday tool, `tool/index.html`, is for people who use it every day. Both run t
 runs in the browser (Blazor WebAssembly), so there is no server part, and what a person types is not sent anywhere. The
 content security policy of each page makes the browser block requests to other sites.
 
+## How the pages look
+
+- English is written on white, in dark ink. A FHIR query is on pink, like the copy under a carbon form, in blue
+  typewriter text. Nothing else is on pink.
+- The dotted line between the halves is where the translation happens. A round arrow on it points from what you write
+  to what you get. On the demo, the heads "English" and "FHIR query" choose the side you write in, and the arrow turns
+  the translation around. On the tool, the box stays on the left: while it holds a query its half turns pink and the
+  answer's half white, and the arrow swaps the answer into the box.
+- Both pages have the same bar: the demo (Examples), the tool, the command line and the source on GitHub. On the demo,
+  links under the translator go to each section of examples, and after you pick one, "Back to the example" goes back.
+
 Run it:
 
 ```
