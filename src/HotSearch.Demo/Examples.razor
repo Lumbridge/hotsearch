@@ -1,6 +1,20 @@
+@inject IJSRuntime Js
+
+<nav class="row contents" aria-labelledby="examples-title">
+    <div class="english">
+        <h2 id="examples-title">Examples</h2>
+        <ul>
+            @foreach (var section in Guide.Sections)
+            {
+                <li><a href="#@section.Id" @onclick="() => JumpAsync(section.Id)" @onclick:preventDefault>@section.Title</a></li>
+            }
+        </ul>
+    </div>
+</nav>
+
 @foreach (var section in Guide.Sections)
 {
-    <section class="guide">
+    <section class="guide" id="@section.Id" tabindex="-1">
         <div class="row">
             <div class="english">
                 <h2>@section.Title</h2>
@@ -14,13 +28,14 @@
                 @if (example.Direction == Direction.ToQuery)
                 {
                     <div class="english">
-                        <button type="button" class="phrase" @onclick="() => OnPick.InvokeAsync(example)">@example.Text</button>
+                        <button type="button" class="phrase" id="@Guide.IdOf(example)" @onclick="() => OnPick.InvokeAsync(example)">@example.Text</button>
                         @if (example.Version != FhirVersion.R4)
                         {
                             <p class="aside">In @example.Version.ToString().ToUpperInvariant()</p>
                         }
                     </div>
                     <div class="query">
+                        <Seam />
                         @if (result?.Kind == ResultKind.Ambiguous)
                         {
                             <p>@result.Readings.Count meanings</p>
@@ -44,9 +59,9 @@
                 else
                 {
                     <div class="query">
-                        <button type="button" class="phrase" @onclick="() => OnPick.InvokeAsync(example)"><QueryText Query="@example.Text" /></button>
+                        <button type="button" class="phrase" id="@Guide.IdOf(example)" @onclick="() => OnPick.InvokeAsync(example)"><QueryText Query="@example.Text" /></button>
                     </div>
-                    <div class="english"><p>@result?.English</p></div>
+                    <div class="english"><Seam PointsLeft="true" /><p>@result?.English</p></div>
                 }
             </div>
         }
@@ -88,6 +103,10 @@
             StateHasChanged();
         }
     }
+
+    // A link of the contents. It scrolls here rather than following the address, which is not this page's when the page
+    // was opened as index.html.
+    private async Task JumpAsync(string id) => await Js.InvokeVoidAsync("hotsearch.showId", id);
 
     // The most serious message without its suggestions: those work in the translator.
     private static ShownMessage First(Result result)

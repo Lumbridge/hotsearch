@@ -206,22 +206,6 @@ kbd {
     margin-bottom: .75rem;
 }
 
-.link {
-    display: inline;
-    padding: 0;
-    border: 0;
-    background: none;
-    font: inherit;
-    color: inherit;
-    text-decoration: underline 1px;
-    text-underline-offset: .2em;
-    cursor: pointer;
-}
-
-.link:hover {
-    text-decoration-thickness: 2px;
-}
-
 .box-foot .link {
     display: inline-flex;
     align-items: center;

@@ -1,0 +1,33 @@
+@* The round arrow on the line between the two halves. It points from what a person writes to what they get. It sits in
+   the half that it points to. With OnTurn it is a button that turns the translation around. *@
+@if (OnTurn.HasDelegate)
+{
+    <button type="button" class="seam @Way" aria-label="@Label" title="@Label" disabled="@Disabled" @onclick="OnTurn">@Arrow</button>
+}
+else
+{
+    <span class="seam @Way" aria-hidden="true">@Arrow</span>
+}
+
+@code {
+    private static readonly RenderFragment Arrow =
+        @<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false"><path d="M4 12h15M13 6l6 6-6 6" /></svg>;
+
+    /// <summary>True when the arrow points left: the answer is in the left half.</summary>
+    [Parameter]
+    public bool PointsLeft { get; set; }
+
+    /// <summary>Called when a person clicks the arrow. Without it the arrow only shows the way.</summary>
+    [Parameter]
+    public EventCallback OnTurn { get; set; }
+
+    /// <summary>What the button does, for screen readers and as a tooltip.</summary>
+    [Parameter]
+    public string? Label { get; set; }
+
+    /// <summary>True when there is nothing to turn around.</summary>
+    [Parameter]
+    public bool Disabled { get; set; }
+
+    private string Way => PointsLeft ? "to-left" : "to-right";
+}

@@ -49,6 +49,7 @@ h1, h2, p, ul, fieldset {
     position: absolute;
     inset: 0 auto 0 calc(50% - 3px);
     width: 6px;
+    z-index: 1;
     background: radial-gradient(circle at 3px 7px, var(--ink-soft) 1.25px, transparent 1.75px) 0 0 / 6px 14px;
     opacity: .55;
     pointer-events: none;
@@ -60,6 +61,7 @@ h1, h2, p, ul, fieldset {
 }
 
 .english, .query {
+    position: relative;
     grid-row: 1;
     width: min(100%, 44rem);
     padding: .5rem var(--edge);
@@ -178,6 +180,173 @@ h2 {
     padding-bottom: 2rem;
     scroll-margin-top: 1rem;
     outline: none;
+}
+
+.back > * {
+    padding-top: 1rem;
+}
+
+/* The heads name the halves. They meet at the line, so that they read as one phrase: English, arrow, FHIR query. The
+   filled one is the half that a person writes in. */
+.heads {
+    position: relative;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+}
+
+.heads legend {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+
+.heads > .english, .heads > .query {
+    display: flex;
+    padding-top: 1.5rem;
+    padding-bottom: .75rem;
+}
+
+.heads > .english {
+    justify-content: flex-end;
+    padding-right: 2.25rem;
+}
+
+.heads > .query {
+    padding-left: 2.25rem;
+}
+
+.heads label {
+    position: relative;
+    display: grid;
+    cursor: pointer;
+}
+
+.heads input {
+    position: absolute;
+    inset: 0;
+    margin: 0;
+    opacity: 0;
+    cursor: pointer;
+}
+
+.head-name, .heads label span {
+    display: block;
+    padding: .3rem .85rem;
+    border: 1.5px solid currentColor;
+    font-size: .9375rem;
+    font-weight: 600;
+    line-height: 1.5;
+    letter-spacing: .06em;
+    text-transform: uppercase;
+}
+
+.english .head-name.writes, .english.head :checked + span {
+    background: var(--ink);
+    border-color: var(--ink);
+    color: var(--paper);
+}
+
+.query .head-name.writes, .query.head :checked + span {
+    background: var(--carbon);
+    border-color: var(--carbon);
+    color: #fff;
+}
+
+.heads label:hover :not(:checked) + span {
+    text-decoration: underline;
+    text-underline-offset: .2em;
+}
+
+/* The round arrow on the line. It points from what a person writes to what they get. In a row of two halves it sits
+   in the half that it points to, on the line, level with the first line of text. In the heads it is a button. */
+.seam {
+    position: absolute;
+    z-index: 2;
+    top: .7rem;
+    display: grid;
+    place-items: center;
+    width: 1.5rem;
+    height: 1.5rem;
+    padding: 0;
+    border: 1.5px solid var(--ink-soft);
+    border-radius: 50%;
+    background: var(--paper);
+    color: var(--ink);
+}
+
+.seam.to-right {
+    left: 0;
+    transform: translateX(-50%);
+}
+
+.seam.to-left {
+    right: 0;
+    transform: translateX(50%);
+}
+
+.seam svg {
+    width: 70%;
+    height: 70%;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2.25;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.seam.to-left svg {
+    rotate: 180deg;
+}
+
+.heads > .seam {
+    top: calc(1.5rem + 1.175rem);
+    right: auto;
+    left: 50%;
+    width: 2.5rem;
+    height: 2.5rem;
+    border: 2px solid var(--ink);
+    transform: translate(-50%, -50%);
+    cursor: pointer;
+}
+
+.heads > .seam:not(:disabled):is(:hover, :focus-visible) {
+    background: var(--ink);
+    color: var(--paper);
+}
+
+/* On hover the arrow turns to show the way that it would go after a click. */
+.heads > .seam.to-right:not(:disabled):is(:hover, :focus-visible) svg {
+    rotate: 180deg;
+}
+
+.heads > .seam.to-left:not(:disabled):is(:hover, :focus-visible) svg {
+    rotate: 360deg;
+}
+
+.heads > .seam:disabled {
+    opacity: .4;
+    cursor: default;
+}
+
+.link {
+    display: inline;
+    padding: 0;
+    border: 0;
+    background: none;
+    font: inherit;
+    color: inherit;
+    text-decoration: underline 1px;
+    text-underline-offset: .2em;
+    cursor: pointer;
+}
+
+.link:hover {
+    text-decoration-thickness: 2px;
 }
 
 .caption {
@@ -473,8 +642,39 @@ select {
 }
 
 /* The examples. Anything with the thin line under it goes in the translator. */
+.contents {
+    padding-top: 3rem;
+}
+
+.contents ul {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .35rem 1.5rem;
+    max-width: 36em;
+    margin-top: .75rem;
+    list-style: none;
+}
+
+.contents a {
+    color: inherit;
+    text-decoration-thickness: 1px;
+    text-decoration-color: #8f9ac4;
+    text-underline-offset: .25em;
+}
+
+.contents a:hover {
+    text-decoration-color: currentColor;
+    text-decoration-thickness: 2px;
+}
+
 .guide {
     padding-top: 3.5rem;
+    scroll-margin-top: 1rem;
+    outline: none;
+}
+
+.example .phrase {
+    scroll-margin-top: 1.5rem;
 }
 
 .guide h2 + p, .limits ul {
@@ -565,6 +765,7 @@ footer {
 
 #blazor-error-ui {
     position: fixed;
+    z-index: 3;
     inset: auto 0 0;
     display: none;
     padding: 1rem var(--edge);
@@ -576,13 +777,17 @@ footer {
     color: inherit;
 }
 
-:is(button, select, textarea, a, .server input):focus-visible, .choice :focus-visible + span {
+:is(button, select, textarea, a, .server input):focus-visible, :is(.choice, .heads) :focus-visible + span {
     outline: 3px solid #2f6fed;
     outline-offset: 2px;
 }
 
 .choice :focus-visible + span {
     z-index: 1;
+}
+
+.heads > .seam:focus-visible {
+    outline-offset: 3px;
 }
 
 /* On a narrow screen the copy goes under the English. */
@@ -597,6 +802,11 @@ footer {
 
     .row {
         display: block;
+    }
+
+    /* The heads stay side by side, a small copy of the two sheets. */
+    .heads {
+        display: grid;
     }
 
     .english, .query, .intro .about {
@@ -633,7 +843,7 @@ footer {
         scroll-margin-top: 0;
     }
 
-    .translator > .row > * {
+    .translator > .row > :is(.english, .query) {
         padding-top: .75rem;
         padding-bottom: 1rem;
     }
@@ -655,6 +865,35 @@ footer {
         padding-bottom: .75rem;
     }
 
+    /* The halves of a row lie one under the other, and the arrow sits where they meet, pointing down. */
+    .example > :has(> .seam), .reading > :has(> .seam) {
+        padding-top: 1.15rem;
+    }
+
+    span.seam.to-right, span.seam.to-left {
+        top: 0;
+        right: auto;
+        left: 50%;
+        transform: translate(-50%, -50%);
+    }
+
+    span.seam.to-right svg, span.seam.to-left svg {
+        rotate: 90deg;
+    }
+
+    .translator > .heads > :is(.english, .query) {
+        padding-top: 1rem;
+        padding-bottom: .5rem;
+    }
+
+    .heads > .seam {
+        top: calc(1rem + 1.175rem);
+    }
+
+    .contents {
+        padding-top: 2rem;
+    }
+
     .example:has(.phrase:hover), .reading:has(.phrase:hover) {
         background: none;
     }
@@ -667,5 +906,9 @@ footer {
 @media (prefers-reduced-motion: no-preference) {
     .loading-bar {
         transition: background-size .2s;
+    }
+
+    .seam svg {
+        transition: rotate .2s ease;
     }
 }

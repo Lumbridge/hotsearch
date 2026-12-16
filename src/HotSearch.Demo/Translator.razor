@@ -9,15 +9,27 @@
 }
 
 <section class="translator" tabindex="-1" aria-label="Translator" @ref="_section">
-    <div class="row">
-        <div class="english">
-            <fieldset class="choice">
-                <legend>Direction</legend>
-                <label><input type="radio" name="direction" checked="@toQuery" @onchange="() => Face(Direction.ToQuery)" /><span>English to query</span></label>
-                <label><input type="radio" name="direction" checked="@(!toQuery)" @onchange="() => Face(Direction.ToEnglish)" /><span>Query to English</span></label>
-            </fieldset>
+    @if (_picked is not null && Guide.IdOf(_picked) is { } exampleId)
+    {
+        <div class="row back">
+            <div class="english">
+                <button type="button" class="link" @onclick="() => BackAsync(exampleId)">Back to the example <span aria-hidden="true">&#8595;</span></button>
+            </div>
         </div>
-    </div>
+    }
+
+    @* The heads name the two halves, and choose the one that a person writes in. The arrow on the line between them
+       points from that half to the answer, and turns the translation around. *@
+    <fieldset class="row heads">
+        <legend>Write in</legend>
+        <div class="english head">
+            <label><input type="radio" name="direction" checked="@toQuery" @onchange="() => Face(Direction.ToQuery)" /><span>English</span></label>
+        </div>
+        <div class="query head">
+            <label><input type="radio" name="direction" checked="@(!toQuery)" @onchange="() => Face(Direction.ToEnglish)" /><span>FHIR query</span></label>
+        </div>
+        <Seam PointsLeft="@(!toQuery)" OnTurn="TurnAround" Label="@(toQuery ? "Turn around: query to English" : "Turn around: English to query")" />
+    </fieldset>
 
     @* The side that a person writes comes first, then the answer, then the rest: that is the order on a phone. *@
     @if (toQuery)
@@ -28,7 +40,7 @@
                 <Editor Id="text" Text="@_text" Marks="marks" OnText="Typed" DescribedBy="messages" Placeholder="patients named Smith" />
             </div>
             <div class="query">
-                <h2 class="caption">FHIR search</h2>
+                <h2 class="unseen">FHIR search</h2>
                 @switch (result.Kind)
                 {
                     case ResultKind.Done when result.Query is not null:
@@ -77,11 +89,11 @@
     {
         <div class="row">
             <div class="query write">
-                <label class="caption" for="text">FHIR search</label>
+                <label class="caption" for="text">Paste a search</label>
                 <Editor Id="text" Text="@_text" Marks="marks" OnText="Typed" DescribedBy="messages" Placeholder="Patient?name=Smith" />
             </div>
             <div class="english">
-                <h2 class="caption">What it asks for</h2>
+                <h2 class="unseen">What it asks for</h2>
                 @if (result.English is { } english)
                 {
                     <p class="answer">@english</p>
@@ -124,7 +136,7 @@
                 }
                 <Messages Items="reading.Messages" OnFix="Use" />
             </div>
-            <div class="query"><QueryText Query="@reading.Query" /></div>
+            <div class="query"><Seam /><QueryText Query="@reading.Query" /></div>
         </div>
     }
 
@@ -143,11 +155,13 @@
     private CancellationTokenSource? _copying;
     private string _text = "";
     private string _copyLabel = "Copy";
+    private GuideExample? _picked;
 
     /// <summary>Puts an example in the translator and shows it.</summary>
     public async Task LoadAsync(GuideExample example)
     {
         Change(() => _bench.Load(example));
+        _picked = example;
         StateHasChanged();
         await Js.InvokeVoidAsync("hotsearch.show", _section);
     }
@@ -227,6 +241,11 @@
     private void Choose(QueryForm form) => Change(() => _bench.Form = form);
 
     private void Face(Direction direction) => Change(() => _bench.Face(direction));
+
+    private void TurnAround() => Face(_bench.Direction == Direction.ToQuery ? Direction.ToEnglish : Direction.ToQuery);
+
+    // The example that was put in the translator, back in view, with the focus on it.
+    private async Task BackAsync(string id) => await Js.InvokeVoidAsync("hotsearch.showId", id);
 
     // What is in the box counts, also when a person presses something before the pause is over.
     private void Change(Action change)

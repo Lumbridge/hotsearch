@@ -17,6 +17,14 @@ window.hotsearch = {
         element.scrollIntoView({ behavior: still ? "auto" : "smooth", block: "start" });
     },
 
+    /** Brings the element with this id to the top of the window and moves the focus there, if there is one. */
+    showId(id) {
+        const element = document.getElementById(id);
+        if (element) {
+            this.show(element);
+        }
+    },
+
     /** Moves the focus to the element with this id. */
     focus(id) {
         document.getElementById(id)?.focus();
