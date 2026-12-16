@@ -244,10 +244,16 @@ public static class MessageCodes
     public const string NotIncludesMissing = "not-includes-missing";
 
     /// <summary>
-    /// Error: <c>or</c> between different parameters, between different modifiers of one, or with a range, which only
-    /// <c>_filter</c> can say.
+    /// Error: <c>or</c> between conditions that only <c>_filter</c> can say, where it cannot say one of them, such as a
+    /// condition on a resource that refers to this one; or <c>or</c> with no condition on one side. The text names the part.
     /// </summary>
     public const string OrNeedsFilter = "or-needs-filter";
+
+    /// <summary>
+    /// Warning: the search uses <c>_filter</c>, for an <c>or</c> that ordinary parameters cannot say or because the text has
+    /// <c>matching filter</c>. Many servers do not support it.
+    /// </summary>
+    public const string FilterSupport = "filter-support";
 
     /// <summary>
     /// Error: <c>and</c> between values whose meaning is unclear, such as <c>language FR and NL</c>, or <c>and</c> and

@@ -28,6 +28,21 @@ internal sealed record ParsedCriterion(Criterion Criterion, int Start, int Lengt
     /// True for a criterion that <c>raw</c> gave, which says exactly what the text wrote: it is never part of a composite.
     /// </summary>
     public bool Raw { get; init; }
+
+    /// <summary>
+    /// For a <c>_filter</c> that an <c>or</c> in the text gave, the conditions in it, which are checked as ordinary conditions
+    /// are; else null.
+    /// </summary>
+    public Condition? Conditions { get; init; }
+
+    /// <summary>
+    /// The error for an <c>or</c> that <c>_filter</c> cannot say (R143), or null. The criterion is then only a place for the
+    /// conditions, and is never in a result.
+    /// </summary>
+    public Message? Refused { get; init; }
+
+    /// <summary>True for a filter from an <c>or</c> that has a quantity with no unit.</summary>
+    public bool HasNumberWithNoUnit { get; init; }
 }
 
 /// <summary>How a comparison clause compared, so that a comparison with no name after it can repeat it.</summary>
@@ -146,10 +161,13 @@ internal sealed record Draft(
     public ListState? List { get; init; }
 
     /// <summary>
-    /// Each <c>or</c> that joins clauses that one parameter cannot hold, newest first. Only <c>_filter</c> can say them,
-    /// so a parse with one fails with <c>or-needs-filter</c> for now.
+    /// How the clauses are joined, and the brackets around them, newest first: what <see cref="EitherOr"/> needs to say
+    /// which conditions an <c>or</c> joins. Null in a text with no <c>or</c>.
     /// </summary>
-    public Chain<OrJoin>? OrJoins { get; init; }
+    public Chain<Joint>? Joints { get; init; }
+
+    /// <summary>True straight after the bracket of a group of conditions or <c>either</c>: a clause starts as it does after <c>and</c>.</summary>
+    public bool AtStart { get; init; }
 
     /// <summary>
     /// The notes that <c>not</c> also finds resources with no value, with the parameter of each, newest first. A note
@@ -322,6 +340,15 @@ internal sealed record ListState(ItemReader Reader, string Code, int ClauseStart
     /// <summary>True for a comparison with no name after <c>and</c>, as <c>before 1990</c> in <c>after 1980 and before 1990</c>.</summary>
     public bool Repeated { get; init; }
 
+    /// <summary>
+    /// True after <c>or not</c> and a value, as in <c>male or not female</c>: whether one more value after <c>or</c> is
+    /// also negated is unclear.
+    /// </summary>
+    public bool AfterOrNot { get; init; }
+
+    /// <summary>True when a number before this one, joined with <c>or</c>, has no unit, so a unit after it is unclear.</summary>
+    public bool UnitlessBefore { get; init; }
+
     /// <summary>True when a value is a range, such as <c>between 4 and 6</c>, which one value of a list cannot be.</summary>
     public bool Range { get; init; }
 
@@ -415,14 +442,48 @@ internal enum NoSystemShare
 /// <param name="Name">The name as written, such as LOINC.</param>
 internal sealed record CodeSystemName(string Url, string Name);
 
-/// <summary>An <c>or</c> between clauses that one parameter cannot hold, which only <c>_filter</c> can say.</summary>
-/// <param name="Left">The index, oldest first, of the first criterion of the clause before <c>or</c>.</param>
-/// <param name="Right">
-/// The index of the first criterion of the clause after <c>or</c>. The left side is the criteria from
-/// <paramref name="Left"/> up to this one; the right side runs to the next join, or to the end of the list after it.
+/// <summary>What joins a clause to the one before it, or a bracket.</summary>
+internal enum JointKind
+{
+    /// <summary>Nothing: <c>patients named Smith born after 1980</c>.</summary>
+    None,
+
+    /// <summary><c>and</c>.</summary>
+    And,
+
+    /// <summary>A comma.</summary>
+    Comma,
+
+    /// <summary>A comma and <c>and</c>.</summary>
+    CommaAnd,
+
+    /// <summary><c>or</c>.</summary>
+    Or,
+
+    /// <summary>A comma and <c>or</c>.</summary>
+    CommaOr,
+
+    /// <summary>An opening bracket.</summary>
+    Open,
+
+    /// <summary>A closing bracket.</summary>
+    Close,
+
+    /// <summary><c>either</c> before a clause.</summary>
+    Either,
+}
+
+/// <summary>What joins a clause to the one before it, or a bracket, at its place in the text.</summary>
+/// <param name="Kind">What it is.</param>
+/// <param name="At">
+/// The token of <c>and</c>, <c>or</c>, the comma, the bracket or <c>either</c>; with nothing between the clauses, the first
+/// token of the clause. <c>or</c> after a comma is at <c>or</c>.
 /// </param>
-/// <param name="Message">The error to give while <c>_filter</c> is not written.</param>
-internal sealed record OrJoin(int Left, int Right, Message Message);
+internal sealed record Joint(JointKind Kind, int At)
+{
+    /// <summary>For <c>or</c> and the subject said again, as in <c>or patients</c>, the token after that noun; else -1 (R185).</summary>
+    public int SubjectTo { get; init; } = -1;
+}
 
 /// <summary>A note to give at the end that <c>not</c> also finds resources with no value.</summary>
 /// <param name="From">The first token of the clause.</param>

@@ -3,9 +3,9 @@ using HotSearch.Definitions;
 namespace HotSearch.English;
 
 // Lists of values (R42 to R44): "male or female", "Smith, Jones or Brown", "neither male nor female", "not male and
-// not female", "or" and a clause of the same parameter, and the errors for "and" and a bare value, a comma with no
-// "or", and "or" between clauses that one parameter cannot hold. A list is the draft's open ListState; the core
-// closes it before any other clause.
+// not female", "or" and a clause, which adds to the list when it is of the same parameter, and the errors for "and" and a
+// bare value and a comma with no "or". A list is the draft's open ListState; the core closes it before any other
+// clause. "or" between clauses that one parameter cannot hold is in EnglishParser.EitherOr.cs.
 internal sealed partial class EnglishParser
 {
     private const string AndOrText =
@@ -48,7 +48,9 @@ internal sealed partial class EnglishParser
         {
             if (IsWord(next, "not"))
             {
+                var before = results.Count;
                 AndNot(draft, next, results);
+                Joined(results, before, KindOf(position), position);
             }
             else
             {
@@ -76,10 +78,22 @@ internal sealed partial class EnglishParser
             return;
         }
 
-        // "after 1980 and before 1990 or after 2000": "and" or "or" can come first.
-        if (list.Repeated)
+        // "after 1980 and before 1990 or after 2000": "and" or "or" can come first. "male or not female or other": is other
+        // negated too? A clause with a name of its own is clear.
+        var unclear = list.Repeated || list.AfterOrNot;
+        if (unclear)
         {
-            Fail(itemStart, Decisive, Error(MessageCodes.AndOrUnclear, AndOrText, joinerAt, joinerAt + 1));
+            Fail(itemStart, Decisive, Error(MessageCodes.AndOrUnclear, list.Repeated ? AndOrText : AfterOrNotText, joinerAt, joinerAt + 1));
+            if (joiner == Joiner.Comma || StartsUnnamed(itemStart))
+            {
+                return;
+            }
+        }
+
+        // "or a patient born after 1980" is the subject, unless a patient linked to it was named before.
+        var again = joiner == Joiner.Or && SubjectAgain(draft, joinerAt, itemStart, results);
+        if (again && !NounsAround(draft.LastNoun).Any(n => n.Types.Contains(SubjectOf(draft).Types[0])))
+        {
             return;
         }
 
@@ -87,7 +101,7 @@ internal sealed partial class EnglishParser
         var needs = joiner == Joiner.Comma ? (list.Needs == ListNeeds.None ? ListNeeds.Or : list.Needs) : ListNeeds.None;
         var nounAt = SkipBrackets(joiner != Joiner.Comma && IsWord(itemStart, "not") ? itemStart + 1 : itemStart);
         var (nounEnd, bare) = NounEnd(draft, list, nounAt);
-        if (list.TakesValues && nounEnd < 0)
+        if (list.TakesValues && nounEnd < 0 && !unclear)
         {
             var reader = list.Reader with { Negated = false };
             var token = _tokens[itemStart];
@@ -122,25 +136,25 @@ internal sealed partial class EnglishParser
             }
 
             // "male or not female": a condition of its own, which "or" cannot add to the list (R40).
-            if (joiner != Joiner.Comma && IsWord(itemStart, "not") && itemStart + 1 < _tokens.Count)
+            if (joiner == Joiner.Or && list.Needs != ListNeeds.Nor && IsWord(itemStart, "not") && itemStart + 1 < _tokens.Count)
             {
-                var flushed = Flush(draft);
                 foreach (var value in ReadItem(draft, reader, itemStart + 1))
                 {
-                    var code = value.Code ?? NamedCode(list);
-                    if (Negate(value, ListParameter(draft, list, code), itemStart) is { } negative)
-                    {
-                        var read = Criterion(flushed, code, negative, itemStart, -1, -1, list.Reader with { Negated = true });
-                        results.Add((Join(flushed, list, joinerAt, read), negative.Next));
-                    }
+                    OrNot(draft, list, joinerAt, itemStart, value, results);
                 }
             }
         }
 
-        // A comparison with no name after "or" is a value of the list, read above; a comma before a clause is "and",
-        // which the core reads.
-        if (joiner == Joiner.Comma || StartsUnnamed(itemStart))
+        // A comparison with no name after "or" is a value of a list that compares, read above, unless it can be another
+        // date; a comma before a clause is "and", which the core reads.
+        if (joiner == Joiner.Comma || (StartsUnnamed(itemStart) && !StartsOtherComparison(list, itemStart)))
         {
+            return;
+        }
+
+        if (joiner == Joiner.Nor && nounEnd < 0)
+        {
+            Fail(itemStart, Specific, Error(MessageCodes.AndOrUnclear, NorText, joinerAt, joinerAt + 1));
             return;
         }
 
@@ -155,7 +169,9 @@ internal sealed partial class EnglishParser
         var basis = open with { LastComparison = null };
         var clauses = new List<(Draft Draft, int Next)>();
         var failure = _failure;
+        _nounAfterOr = nounEnd >= 0;
         Clauses(basis, itemStart, true, clauses);
+        _nounAfterOr = false;
         var merged = clauses
             .Select(c => (Added: Mergeable(basis, list, c.Draft), c.Draft, c.Next))
             .Where(c => c.Added is not null)
@@ -163,13 +179,35 @@ internal sealed partial class EnglishParser
             .ToList();
 
         // "identifier X or identifier Y" is one list, not a condition on another noun that also has an identifier.
-        results.AddRange(merged.Count > 0 ? merged : clauses.Select(c => (Join(basis, list, joinerAt, c.Draft), c.Next)));
-        if (clauses.Count == 0 && nounEnd >= 0)
+        if (merged.Count == 0 && joiner == Joiner.Or && list.Needs != ListNeeds.Nor)
+        {
+            clauses = SameLink(basis, AfterComma(basis, joinerAt, itemStart, clauses));
+        }
+
+        // "neither male or born after 1980" and "neither male nor an observation" are not read as either.
+        if (merged.Count == 0 && clauses.Count > 0 && (joiner == Joiner.Nor || list.Needs == ListNeeds.Nor))
+        {
+            Fail(clauses.Max(c => c.Next), Decisive, Error(MessageCodes.AndOrUnclear, NorText, joinerAt, joinerAt + 1));
+            return;
+        }
+
+        results.AddRange(merged.Count > 0 ? merged : clauses.Select(c => (Join(joinerAt, c.Draft), c.Next)));
+        if (clauses.Count == 0 && nounEnd < 0 && !list.TakesValues)
+        {
+            // "in list 42 or 43": nothing names what 43 is about.
+            Fail(itemStart + 1, Decisive, Error(
+                MessageCodes.UnknownWord,
+                $"\"{_tokens[itemStart].Text}\" cannot be read here. Write a whole condition after \"{_tokens[joinerAt].Text}\", with its parameter.",
+                itemStart,
+                itemStart + 1));
+        }
+
+        if (clauses.Count == 0 && nounEnd >= 0 && !again)
         {
             // "a patient or a group", "patients or practitioners": what is wrong is the "or", unless the word is a value.
             // One type word can be that, as "procedure" in "category imaging or procedure for patient 5".
             var canBeValue = nounAt == itemStart && TakesAnyWord(list);
-            var message = OrNeedsFilter(joinerAt, canBeValue ? Original(nounAt, nounEnd) : null);
+            var message = NounAfterOr(draft, joinerAt, nounAt, canBeValue ? Original(nounAt, nounEnd) : null);
             _failure = failure;
             Fail(nounEnd, Decisive, bare && canBeValue
                 ? Error(message.Code, message.Text, nounAt, nounEnd, [Quote(nounAt, nounEnd)])
@@ -290,10 +328,14 @@ internal sealed partial class EnglishParser
                 continue;
             }
 
+            // "SNOMED 123 or under 456": both codes are of the system that was named once.
             var flushed = Flush(draft);
             var code = value.Code ?? NamedCode(list);
-            var read = Criterion(flushed, code, value with { Modifier = word.Modifier, Head = next }, itemStart, -1, -1, reader);
-            results.Add((Join(flushed, list, joinerAt, read), value.Next));
+            foreach (var (item, basis, shared, notes) in ShareAfterOr(flushed, list, next, value))
+            {
+                var read = Criterion(basis, code, item with { Modifier = word.Modifier, Head = next }, itemStart, -1, -1, reader);
+                results.Add((Join(joinerAt, WithShared(read, shared, notes), needs), value.Next));
+            }
         }
     }
 
@@ -326,9 +368,13 @@ internal sealed partial class EnglishParser
         // A range, or a value of another parameter, cannot be one value of the list.
         if (list.Range || value.Second is not null || code != list.Code)
         {
-            var flushed = Flush(draft);
-            var read = Criterion(flushed, code, value, itemStart, -1, -1, list.Reader);
-            results.Add((Join(flushed, list, joinerAt, read), value.Next));
+            OtherItem(draft, list, joinerAt, itemStart, value, code, needs, results);
+            return;
+        }
+
+        if (list.UnitlessBefore && value.Value is QuantityValue { Unit: not null })
+        {
+            UnitForEach(value);
             return;
         }
 
@@ -729,24 +775,7 @@ internal sealed partial class EnglishParser
                 }
 
                 var result = Criterion(variant, code, negative, notAt, -1, -1, list.Reader with { Negated = true });
-                result = result with
-                {
-                    List = result.List! with
-                    {
-                        System = shared.System,
-                        Written = shared.Written,
-                        NotShared = shared.NotShared,
-                        NoSystem = shared.NoSystem,
-                        Type = shared.Type,
-                        Unit = shared.Unit,
-                    },
-                };
-                foreach (var note in notes)
-                {
-                    result = result.Add(note);
-                }
-
-                results.Add((result, negative.Next));
+                results.Add((WithShared(result, shared, notes), negative.Next));
             }
         }
     }
@@ -831,27 +860,6 @@ internal sealed partial class EnglishParser
         };
         return draft with { Criteria = new Chain<ParsedCriterion>(merged, draft.Criteria.Tail) };
     }
-
-    // The read clause, with the "or" that joins it to the list before it.
-    private Draft Join(Draft basis, ListState list, int joinerAt, Draft read) =>
-        read with
-        {
-            OrJoins = new Chain<OrJoin>(
-                new OrJoin(
-                    list.Start,
-                    Chain<ParsedCriterion>.CountOf(basis.Criteria),
-                    OrNeedsFilter(joinerAt)),
-                read.OrJoins),
-        };
-
-    // With a noun after "or" that could be meant as a value, the text says how to write one.
-    private Message OrNeedsFilter(int joinerAt, string? noun = null) =>
-        Error(
-            MessageCodes.OrNeedsFilter,
-            "\"or\" here joins conditions on different parameters, with different modifiers, or with a range, which needs _filter. That is not supported yet: split the search, or give the values of one parameter."
-                + (noun is null ? string.Empty : $" If \"{noun}\" is a value, put it in quotes."),
-            joinerAt,
-            joinerAt + 1);
 
     // The draft with each value of the list's criteria mapped, from the value with the given index (oldest first);
     // the same draft when none changed.
@@ -946,53 +954,6 @@ internal sealed partial class EnglishParser
         }
 
         return result;
-    }
-
-    // The draft that reads the whole text: its list closed, no "or" that needs _filter, and the notes for "not" that
-    // "with any" did not answer. Null after recording why not.
-    private Draft? Complete(Draft draft)
-    {
-        if (Close(draft, _tokens.Count) is not { } flushed)
-        {
-            return null;
-        }
-
-        if (flushed.Group is { } group)
-        {
-            Fail(_tokens.Count, Decisive, Error(MessageCodes.Incomplete, "This bracket is not closed.", group.OpenAt, group.OpenAt + 1));
-            return null;
-        }
-
-        if (CloseTo(flushed, Floor(flushed), _tokens.Count) is not { } closed)
-        {
-            return null;
-        }
-
-        if (closed.OrJoins is not null)
-        {
-            Fail(_tokens.Count, Decisive, Chain<OrJoin>.InOrder(closed.OrJoins)[0].Message);
-            return null;
-        }
-
-        var criteria = Chain<ParsedCriterion>.InOrder(closed.Criteria);
-        foreach (var note in Chain<NotNote>.InOrder(closed.NotNotes))
-        {
-            // "with any gender", or another condition on gender that needs a value, already leaves them out.
-            if (criteria.Any(c => ReferenceEquals(c.Noun, note.Noun) && c.Criterion is ParameterCriterion criterion && criterion.Code == note.Code && NeedsAValue(criterion)))
-            {
-                continue;
-            }
-
-            closed = closed.Add(Message(
-                Severity.Note,
-                MessageCodes.NotIncludesMissing,
-                $"\"not\" also finds {PluralOf(note.Noun)} with no {note.Name}. To leave them out, add \"with any {note.Name}\".",
-                note.From,
-                note.To,
-                [$"{Original(note.From, note.To)} and with any {note.Name}"]));
-        }
-
-        return closed with { NotNotes = null };
     }
 
     // True for a criterion that only a resource with a value of the parameter can match.

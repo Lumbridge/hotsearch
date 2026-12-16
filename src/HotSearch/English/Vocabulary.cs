@@ -35,6 +35,9 @@ internal sealed class Vocabulary
         "earliest", "most", "least", "recently", "first", "page", "pages", "only", "returning", "return", "showing",
         "summary", "summaries", "narrative", "as", "indented", "pretty", "how", "count", "number", "no", "exact",
         "accurate", "estimated", "contained", "repeatedly",
+
+        // "or" between conditions, and filters (Task 12).
+        "either", "neither", "matching",
     ];
 
     private static readonly FrozenSet<string> ClauseStarts = ClauseStartWords.ToFrozenSet(StringComparer.OrdinalIgnoreCase);

@@ -1,0 +1,270 @@
+using HotSearch.Query;
+
+namespace HotSearch.English;
+
+// The end of a parse, where each "or" of the text finds its place (EitherOr) and becomes a list of values or one _filter
+// (FilterBuilder); and "matching filter (...)", which gives a filter as it is (R148).
+internal sealed partial class EnglishParser
+{
+    // The drafts that read the whole text: the list and the nouns closed, each "or" in its place, and the notes for "not" that
+    // "with any" did not answer. None after recording why not.
+    private IEnumerable<Draft> Complete(Draft draft)
+    {
+        if (Close(draft, _tokens.Count) is not { } flushed)
+        {
+            return [];
+        }
+
+        if (flushed.Group is { } group)
+        {
+            Fail(_tokens.Count, Decisive, Error(MessageCodes.Incomplete, "This bracket is not closed.", group.OpenAt, group.OpenAt + 1));
+            return [];
+        }
+
+        if (CloseTo(flushed, Floor(flushed), _tokens.Count) is not { } closed)
+        {
+            return [];
+        }
+
+        var criteria = closed.CriteriaInOrder();
+        var joints = Chain<Joint>.InOrder(closed.Joints);
+        if (!joints.Exists(j => j.Kind is JointKind.Or or JointKind.CommaOr or JointKind.Either))
+        {
+            var all = criteria.Count == 0 ? null : Condition.Join(ConditionKind.All, criteria.Select(Condition.One));
+            return [WithFilterNote(WithNotNotes(closed, all), joints)];
+        }
+
+        var (readings, problem) = EitherOr.Arrange(_tokens, criteria, joints, Step);
+        if (problem != ArrangeProblem.None)
+        {
+            Fail(_tokens.Count, Decisive, Problem(problem, joints));
+            return [];
+        }
+
+        return readings.Select(r => WithFilterNote(WithFilters(WithNotNotes(closed, r), r, joints), joints));
+    }
+
+    private Message Problem(ArrangeProblem problem, List<Joint> joints)
+    {
+        if (problem == ArrangeProblem.EitherAlone)
+        {
+            return EitherAlone(joints.FindLast(j => j.Kind == JointKind.Either)!.At);
+        }
+
+        var or = joints.Find(j => j.Kind is JointKind.Or or JointKind.CommaOr)!.At;
+        return problem == ArrangeProblem.NoCondition
+            ? Error(
+                MessageCodes.OrNeedsFilter,
+                "\"or\" needs a condition on a resource on each side. A part that is about the whole search, such as whose record to search, cannot be one side: write it after \"and\".",
+                or,
+                or + 1)
+            : Error(
+                MessageCodes.AndOrUnclear,
+                "It is not clear which conditions \"and\" and \"or\" join here. Put brackets around the conditions that belong together, as in \"with (gender male or language FR) and born after 1980\".",
+                or,
+                or + 1);
+    }
+
+    // The notes that "not" also finds resources with no value (design rule 7), for the conditions in their places.
+    private Draft WithNotNotes(Draft draft, Condition? conditions)
+    {
+        var hasOr = conditions is { Kind: ConditionKind.Any } || (conditions?.Parts.Any(p => p.Kind == ConditionKind.Any) ?? false);
+        foreach (var note in Chain<NotNote>.InOrder(draft.NotNotes))
+        {
+            var start = _tokens[note.From].Start;
+            bool IsAbout(ParsedCriterion c) => ReferenceEquals(c.Noun, note.Noun) && c.Criterion is ParameterCriterion criterion && criterion.Code == note.Code;
+
+            // "with any gender", or another condition on gender that needs a value, already leaves them out when both must
+            // match.
+            var groups = conditions?.Groups(around: true).Where(g => g.Any(c => IsAbout(c) && c.Start == start)).ToList() ?? [];
+            if (groups.Count > 0 && groups.TrueForAll(g => g.Any(c => IsAbout(c) && NeedsAValue((ParameterCriterion)c.Criterion))))
+            {
+                continue;
+            }
+
+            // Near an "or", both conditions need brackets around them.
+            var text = Original(note.From, note.To);
+            var suggestion = !hasOr ? $"{text} and with any {note.Name}"
+                : $"({(IsWord(note.From, "not") ? note.Name + " " : string.Empty)}{text} and with any {note.Name})";
+            draft = draft.Add(Message(
+                Severity.Note,
+                MessageCodes.NotIncludesMissing,
+                $"\"not\" also finds {PluralOf(note.Noun)} with no {note.Name}. To leave them out, add \"with any {note.Name}\".",
+                note.From,
+                note.To,
+                [suggestion]));
+        }
+
+        return draft with { NotNotes = null };
+    }
+
+    // The draft with the conditions of one reading: those that must all match stay as they are, and each "or" becomes a list
+    // of values where one parameter can hold it (R142), else one _filter (R187).
+    private Draft WithFilters(Draft draft, Condition conditions, List<Joint> joints)
+    {
+        var all = draft.CriteriaInOrder();
+        var subject = SubjectOf(draft);
+        Chain<ParsedCriterion>? criteria = null;
+        foreach (var part in conditions.Kind == ConditionKind.All ? conditions.Parts : [conditions])
+        {
+            Step();
+            criteria = new Chain<ParsedCriterion>(part.Criterion ?? AsList(part, all) ?? AsFilter(part, all, subject, joints), criteria);
+        }
+
+        return draft with { Criteria = criteria, Joints = null };
+    }
+
+    // "gender male or with gender female": one criterion with every value, when the conditions are the same but for the value;
+    // or null. On a path that can reach several records, they must be about one, or be all that is said about each.
+    private ParsedCriterion? AsList(Condition either, IReadOnlyList<ParsedCriterion> all)
+    {
+        if (either.Parts[0].Criterion is not { Criterion: ParameterCriterion first } head
+            || first.Modifier is Modifier.Not or Modifier.NotIn or Modifier.Missing)
+        {
+            return null;
+        }
+
+        var parts = new List<ParsedCriterion>();
+        foreach (var part in either.Parts)
+        {
+            if (part.Criterion is not { Criterion: ParameterCriterion c } parsed || c.Code != first.Code || c.Modifier != first.Modifier || !c.Steps.Equals(first.Steps))
+            {
+                return null;
+            }
+
+            parts.Add(parsed);
+        }
+
+        var nouns = parts.Select(p => p.Noun).ToHashSet<Noun>(ReferenceEqualityComparer.Instance);
+        if (nouns.Count > 1 && RecordGrouping.PathRepeats(head.Noun, _vocabulary.Definitions) && all.Any(c => IsInside(c.Noun) && !parts.Contains(c)))
+        {
+            return null;
+        }
+
+        var end = parts.Max(p => p.Start + p.Length);
+        return new ParsedCriterion(
+            first with { Values = [.. parts.SelectMany(p => ((ParameterCriterion)p.Criterion).Values)] }, head.Start, end - head.Start, head.Noun)
+        {
+            LinkType = head.LinkType,
+        };
+
+        bool IsInside(Noun? noun)
+        {
+            for (; noun is not null; noun = noun.Parent)
+            {
+                if (nouns.Contains(noun))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+    }
+
+    // The _filter for an "or", or the error that says which part of it _filter cannot say (R143).
+    private ParsedCriterion AsFilter(Condition either, IReadOnlyList<ParsedCriterion> all, Noun subject, List<Joint> joints)
+    {
+        var (start, end) = (either.Criteria().Min(c => c.Start), either.Criteria().Max(c => c.Start + c.Length));
+        var builder = new FilterBuilder(_vocabulary.Definitions, all);
+        if (builder.Build(either, subject) is { } expression)
+        {
+            return new ParsedCriterion(new FilterCriterion(expression), start, end - start, subject)
+            {
+                Conditions = either,
+                HasNumberWithNoUnit = builder.HasNumberWithNoUnit,
+            };
+        }
+
+        var (what, advice) = builder.Refusal!.Value;
+        var ors = joints.FindAll(j => j.Kind is JointKind.Or or JointKind.CommaOr);
+        var at = (ors.Find(j => _tokens[j.At].Start > start) ?? ors[0]).At;
+        return new ParsedCriterion(new RawCriterion(string.Empty, string.Empty), start, end - start, subject)
+        {
+            Conditions = either,
+            Refused = Error(MessageCodes.OrNeedsFilter, $"\"or\" here needs _filter, which cannot say {what}. {advice}", at, at + 1),
+        };
+    }
+
+    // The warning that many servers do not support _filter (R146). It is at the first "or" between conditions or "matching
+    // filter", so it is the same for each reading with a filter.
+    private Draft WithFilterNote(Draft draft, List<Joint> joints)
+    {
+        var filters = draft.CriteriaInOrder().Where(c => c.Criterion is FilterCriterion).ToList();
+        if (filters.Count == 0)
+        {
+            return draft;
+        }
+
+        var from = joints.Where(j => j.Kind is JointKind.Or or JointKind.CommaOr).Select(j => j.At)
+            .Concat(Enumerable.Range(0, _tokens.Count).Where(IsMatchingFilter))
+            .Min();
+        return draft.Add(Message(
+            Severity.Warning,
+            MessageCodes.FilterSupport,
+            "This needs the _filter parameter, which many servers do not support. A server that does not know it can return an error, or ignore it and find too much."
+                + (filters.Exists(f => f.HasNumberWithNoUnit)
+                    ? " FHIR does not say whether a number with no unit matches a value with one in _filter. Give the unit to be sure."
+                    : string.Empty),
+            from,
+            IsWord(from, "or") ? from + 1 : from + 2));
+    }
+
+    private bool IsMatchingFilter(int position) => IsWord(position, "matching") && IsWord(position + 1, "filter");
+
+    // "matching filter (name co "pet")": the text in the brackets as it is. It is about the resources that the search finds.
+    private List<(Draft Draft, int Next)> MatchingFilterClause(Draft draft, int position, bool afterConnector)
+    {
+        if (!IsMatchingFilter(position))
+        {
+            return [];
+        }
+
+        var open = position + 2;
+        if (!IsWord(open, "("))
+        {
+            Fail(open, Decisive, Error(
+                MessageCodes.BadFilter, "Put the filter in brackets after \"matching filter\", such as matching filter (name co \"pet\").", position, open));
+            return [];
+        }
+
+        var subject = SubjectOf(draft);
+        if (!ReferenceEquals(draft.Noun, subject))
+        {
+            Fail(open, Decisive, Error(
+                MessageCodes.ScopeConflict,
+                $"\"matching filter\" is about the {PluralOf(subject)} that the search finds, so it cannot follow what is said about {NounWords(draft.Noun)}. Put it straight after the {PluralOf(subject)}, or after a comma.",
+                position,
+                open));
+            return [];
+        }
+
+        // The tokenizer keeps the text between the brackets as one token, or none when there is no text.
+        var token = _tokens[open + 1];
+        var (text, close) = token.Quoted ? (token.Text, open + 2) : (string.Empty, open + 1);
+        var from = _tokens[open].End;
+        var (expression, problem) = FilterReader.Read(text);
+        if (expression is null)
+        {
+            // At the word where the reader stopped, or at the closing bracket.
+            var at = Math.Clamp(problem!.Position, 0, text.Length);
+            while (at < text.Length && text[at] == ' ')
+            {
+                at++;
+            }
+
+            var length = at < text.Length ? text.AsSpan(at).IndexOfAny(' ', ')', ']') : 1;
+            length = length < 0 ? text.Length - at : Math.Max(length, 1);
+            Fail(close + 1, Decisive, new Message(Severity.Error, MessageCodes.BadFilter, problem.Text, from + at, length, []));
+            return [];
+        }
+
+        var start = _tokens[position].Start;
+        var parsed = new ParsedCriterion(new FilterCriterion(expression), start, _tokens[close].End - start, subject)
+        {
+            ValueStart = from,
+            ValueLength = text.Length,
+        };
+        return [(draft.Add(parsed) with { OpenValue = -1 }, close + 1)];
+    }
+}

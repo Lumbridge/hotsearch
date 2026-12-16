@@ -78,6 +78,17 @@ public static partial class LinkResolver
         return string.Join(" | ", parts);
     }
 
+    /// <summary>The types that a reference parameter of any of the types can refer to, by the link rules, in ordinal order.</summary>
+    internal static IReadOnlyList<string> Targets(FhirDefinitions definitions, IReadOnlyList<string> types, string code) =>
+    [
+        .. types
+            .Where(t => definitions.Find(t, code) is { Type: ParameterType.Reference })
+            .SelectMany(t => definitions.Find(t, code)!.Targets
+                .Where(to => AllLinks(definitions, t, to).Any(l => !l.Reverse && l.Parameter.Code == code)))
+            .Distinct(StringComparer.Ordinal)
+            .Order(StringComparer.Ordinal),
+    ];
+
     private static bool IsKnown(FhirDefinitions d, string fromType, string toType) =>
         d.ParametersFor(fromType).Count > 0 && d.ParametersFor(toType).Count > 0;
 

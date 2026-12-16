@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 using System.Text;
 using HotSearch.Definitions;
+using HotSearch.Query;
 
 namespace HotSearch.English;
 
@@ -13,6 +14,8 @@ namespace HotSearch.English;
 /// </summary>
 internal static class RecordGrouping
 {
+    private const string QueryNote = " The suggestion is a query and not English:";
+
     /// <summary>The most values that one composite made from parts with lists can have.</summary>
     public const int MaxCombinations = 16;
 
@@ -28,7 +31,7 @@ internal static class RecordGrouping
     /// <param name="tokens">The tokens of the text, for the position of a warning.</param>
     public static Draft Group(Draft draft, Vocabulary vocabulary, IReadOnlyList<Token> tokens)
     {
-        if (Chain<ParsedCriterion>.CountOf(draft.Criteria) < 2)
+        if (Chain<ParsedCriterion>.CountOf(draft.Criteria) < 2 && draft.Criteria?.Head.Conditions is null)
         {
             return draft;
         }
@@ -58,12 +61,17 @@ internal static class RecordGrouping
             subject = parent;
         }
 
-        foreach (var warning in RecordWarnings(criteria, same, subject, vocabulary, tokens, Repeats))
+        foreach (var warning in RecordWarnings(criteria, same, subject, vocabulary, tokens, Repeats, c => OneRecord(draft, criteria, c, subject, vocabulary)))
         {
             grouped = grouped.Add(warning);
         }
 
-        foreach (var warning in ElementWarnings(before, same, taken, table))
+        // In a filter too, each test can match another repeat of an element: those that must match together are checked with
+        // the conditions outside the filter.
+        var outside = before.Where(c => c.Conditions is null).ToList();
+        var inFilters = before.SelectMany(c => c.Conditions?.Groups(around: true) ?? [])
+            .SelectMany(g => ElementWarnings([.. outside, .. g], same, [], table, outside.Count));
+        foreach (var warning in ElementWarnings(before, same, taken, table).Concat(inFilters))
         {
             grouped = grouped.Add(warning);
         }
@@ -75,24 +83,32 @@ internal static class RecordGrouping
     /// True when FHIR can pick another record for each condition on the noun: the path from the subject to it has a
     /// <c>_has</c>, or a chain whose parameter can have several values.
     /// </summary>
-    private static bool PathRepeats(Noun noun, FhirDefinitions definitions)
+    internal static bool PathRepeats(Noun noun, FhirDefinitions definitions)
     {
         for (var at = noun; at.Parent is { } parent; at = parent)
         {
-            if (at.Reverse || at.Link is null)
-            {
-                return true;
-            }
-
-            // The link's own definition for each type of the noun it is on; one that repeats is enough.
-            var found = parent.Types.Select(t => definitions.Find(t, at.Link.Code)).OfType<ParameterDefinition>().ToList();
-            if (found.Count == 0 ? at.Link.Repeats : found.Any(p => p.Repeats))
+            if (LinkRepeats(at, definitions))
             {
                 return true;
             }
         }
 
         return false;
+    }
+
+    /// <summary>
+    /// True when a record can be linked to several of the noun: by a <c>_has</c>, or a parameter that can have several values.
+    /// </summary>
+    internal static bool LinkRepeats(Noun noun, FhirDefinitions definitions)
+    {
+        if (noun.Reverse || noun.Link is not { } link || noun.Parent is not { } parent)
+        {
+            return true;
+        }
+
+        // The link's own definition for each type of the noun it is on; one that repeats is enough.
+        var found = parent.Types.Select(t => definitions.Find(t, link.Code)).OfType<ParameterDefinition>().ToList();
+        return found.Count == 0 ? link.Repeats : found.Any(p => p.Repeats);
     }
 
     // The criteria with the conditions that a composite says replaced by it, the same list when nothing changes. The
@@ -298,8 +314,9 @@ internal static class RecordGrouping
     // conditions on the record are about it and a composite did not take them all. A record here is all the nouns that
     // are one record (R171, R178), and the element is known from every composite about it, also those left out as
     // composites. Conditions that all use one parameter mean as many elements, as the query does: no warning (R179).
+    // Only those with a condition from an index on are given.
     private static IEnumerable<Message> ElementWarnings(
-        IReadOnlyList<ParsedCriterion> criteria, Dictionary<Noun, Noun> same, HashSet<int> taken, CompositeTable table)
+        IReadOnlyList<ParsedCriterion> criteria, Dictionary<Noun, Noun> same, HashSet<int> taken, CompositeTable table, int from = 0)
     {
         var records = criteria.Select(c => c.Noun).Distinct(ReferenceEqualityComparer.Instance).Cast<Noun>()
             .Where(n => !n.AllTypes && n.Types.Count > 0)
@@ -334,7 +351,7 @@ internal static class RecordGrouping
             {
                 var conditions = indices.Select(i => criteria[i]).ToList();
                 var names = conditions.Select(Code).ToList();
-                if (names.Distinct(StringComparer.Ordinal).Count() >= 2)
+                if (indices.Max >= from && names.Distinct(StringComparer.Ordinal).Count() >= 2)
                 {
                     yield return ElementWarning((Noun)record.Key!, types, element, conditions, names);
                 }
@@ -380,28 +397,28 @@ internal static class RecordGrouping
     // a record inside it gives no warning of its own (R172).
     private static IEnumerable<Message> RecordWarnings(
         IReadOnlyList<ParsedCriterion> criteria, Dictionary<Noun, Noun> same, Noun subject, Vocabulary vocabulary, IReadOnlyList<Token> tokens,
-        Func<Noun, bool> repeats)
+        Func<Noun, bool> repeats, Func<List<ParsedCriterion>, (string Query, string Note)?> oneRecord)
     {
         Noun? Outer(Noun noun) => noun.Parent is { } parent ? same[parent] : null;
 
         var records = new Dictionary<Noun, List<ParsedCriterion>>(ReferenceEqualityComparer.Instance);
         foreach (var parsed in criteria)
         {
-            if (parsed.Criterion is not ParameterCriterion)
+            // A filter keeps its own conditions on one record together, so it counts as one.
+            var nouns = new HashSet<Noun>(ReferenceEqualityComparer.Instance);
+            foreach (var condition in parsed.Conditions?.Criteria() ?? [parsed])
             {
-                continue;
-            }
-
-            for (var noun = same[parsed.Noun]; noun.Parent is not null; noun = Outer(noun)!)
-            {
-                if (repeats(noun))
+                for (var noun = condition.Criterion is ParameterCriterion ? same[condition.Noun] : null; noun?.Parent is not null; noun = Outer(noun))
                 {
-                    if (!records.TryGetValue(noun, out var list))
+                    if (repeats(noun) && nouns.Add(noun))
                     {
-                        records[noun] = list = [];
-                    }
+                        if (!records.TryGetValue(noun, out var list))
+                        {
+                            records[noun] = list = [];
+                        }
 
-                    list.Add(parsed);
+                        list.Add(parsed);
+                    }
                 }
             }
         }
@@ -427,13 +444,14 @@ internal static class RecordGrouping
             {
                 // A noun with no noun phrase in the text warns at its conditions.
                 var span = Span(noun, tokens) ?? SpanOf(conditions);
+                var one = oneRecord(conditions);
                 yield return new Message(
                     Severity.Warning,
                     MessageCodes.MayMatchDifferentRecords,
-                    WarningText(noun, [.. same.Where(n => ReferenceEquals(n.Value, noun)).SelectMany(n => n.Key.Types).Distinct(StringComparer.Ordinal)], subject, conditions, vocabulary),
+                    WarningText(noun, [.. same.Where(n => ReferenceEquals(n.Value, noun)).SelectMany(n => n.Key.Types).Distinct(StringComparer.Ordinal)], subject, conditions, vocabulary) + one?.Note,
                     span.Start,
                     span.Length,
-                    []);
+                    one is null ? [] : [one.Value.Query]);
             }
         }
     }
@@ -441,10 +459,10 @@ internal static class RecordGrouping
     // Each noun of the criteria and the nouns around them, with the first noun that is the same record: a noun opened by
     // a possessive or "whose P is", with the same steps as one before it whose outer noun is the same record (R171).
     // Any other noun is its own.
-    private static Dictionary<Noun, Noun> SameRecords(IReadOnlyList<ParsedCriterion> criteria)
+    internal static Dictionary<Noun, Noun> SameRecords(IReadOnlyList<ParsedCriterion> criteria)
     {
         var all = new HashSet<Noun>(ReferenceEqualityComparer.Instance);
-        foreach (var parsed in criteria)
+        foreach (var parsed in criteria.SelectMany(c => c.Conditions?.Criteria() ?? [c]))
         {
             for (Noun? noun = parsed.Noun; noun is not null && all.Add(noun); noun = noun.Parent)
             {
@@ -511,16 +529,60 @@ internal static class RecordGrouping
         return (start, tokens[noun.To - 1].End - start);
     }
 
+    /// <summary>
+    /// The warning with no suggested query, for a result with several readings: the query is one of them, and the warning is
+    /// about all.
+    /// </summary>
+    public static Message WithoutQuery(Message message) =>
+        message.Code == MessageCodes.MayMatchDifferentRecords && message.Text.IndexOf(QueryNote, StringComparison.Ordinal) is >= 0 and var at
+            ? message with { Text = message.Text[..at], Suggestions = [] }
+            : message;
+
+    // R147: the whole query with one _filter in place of the conditions on one record, which then must match on one; with
+    // what to say about it. Null when _filter cannot say them, as for a _has.
+    private static (string Query, string Note)? OneRecord(
+        Draft draft, IReadOnlyList<ParsedCriterion> criteria, List<ParsedCriterion> conditions, Noun subject, Vocabulary vocabulary)
+    {
+        var definitions = vocabulary.Definitions;
+        var builder = new FilterBuilder(definitions, criteria, dropTypes: true);
+        var all = Condition.Join(ConditionKind.All, conditions.Select(c => c.Conditions ?? Condition.One(c)));
+        if (builder.Build(all, subject) is not { } expression)
+        {
+            return null;
+        }
+
+        var filtered = criteria
+            .Where(c => ReferenceEquals(c, conditions[0]) || !conditions.Contains(c, ReferenceEqualityComparer.Instance))
+            .Select(c => ReferenceEquals(c, conditions[0]) ? c with { Criterion = new FilterCriterion(expression) } : c);
+        var request = (draft with { Criteria = ToChain([.. filtered]) }).ToRequest(definitions.Version);
+        if (RequestValidator.ValidateWithSources(request, definitions, strict: true).Any(m => m.Message.Severity == Severity.Error))
+        {
+            return null;
+        }
+
+        return (
+            QueryWriter.Write(request).Readable,
+            QueryNote + " its _filter asks for one record with all of them."
+                + (builder.DroppedType ? " It cannot name the type of the record." : string.Empty)
+                + " Many servers do not support _filter.");
+    }
+
     // R138: the type, the parameters, and what else matches. Never a value: values are health data.
-    // Task 12 adds the _filter suggestion for a path of chains to this warning.
     private static string WarningText(Noun record, List<string> types, Noun subject, List<ParsedCriterion> conditions, Vocabulary vocabulary)
     {
-        var names = conditions.Select(c => RelativeName((ParameterCriterion)c.Criterion, record)).ToList();
+        var names = conditions.Select(c => c.Conditions is { } inside
+            ? "either " + string.Join(" or ", inside.Criteria().Where(i => IsOn(i, record)).Select(i => RelativeName((ParameterCriterion)i.Criterion, record)).Distinct(StringComparer.Ordinal))
+            : RelativeName((ParameterCriterion)c.Criterion, record)).ToList();
         var (one, plural) = Words(record, types, vocabulary);
         var subjects = subject.Types.Count == 1 && !subject.AllTypes ? vocabulary.Resources.Plural(subject.Types[0]) : "resources";
         return $"FHIR checks {List(names)} of {ResourceNames.Article(one)} {one} one at a time, so they can match different {plural}: "
             + $"this also finds {subjects} with one {one} with {names[0]} and another with {names[1]}.";
     }
+
+    // True for a condition with the path of the record, or a longer one.
+    private static bool IsOn(ParsedCriterion parsed, Noun record) =>
+        parsed.Criterion is ParameterCriterion criterion && criterion.Steps.Count >= record.Steps.Count
+        && SameSteps([.. criterion.Steps.Take(record.Steps.Count)], record.Steps);
 
     // The parameter as the query writes it, from the record: encounter.class for a class of the record's encounter.
     private static string RelativeName(ParameterCriterion criterion, Noun record)

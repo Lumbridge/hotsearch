@@ -1,0 +1,655 @@
+namespace HotSearch.English;
+
+/// <summary>Why the conditions of a text with <c>or</c> cannot be arranged.</summary>
+internal enum ArrangeProblem
+{
+    /// <summary>They can.</summary>
+    None,
+
+    /// <summary>There are too many ways, or none that fits the nouns.</summary>
+    Unclear,
+
+    /// <summary>A side of an <c>or</c> has no condition on a resource.</summary>
+    NoCondition,
+
+    /// <summary><c>either</c> with no <c>or</c> after it.</summary>
+    EitherAlone,
+}
+
+/// <summary>
+/// Says which conditions each <c>or</c> of a text joins: every reading of the order of <c>and</c>, <c>or</c>, commas and
+/// brackets, as a tree.
+/// </summary>
+/// <remarks>
+/// <para>
+/// The criteria between two joints are one item, whose criteria must all match. A noun phrase and the clause straight
+/// after it, as in <c>for patients named Smith</c>, are one item too, and so is a bracket with the words before it.
+/// </para>
+/// <para>
+/// Without brackets, <c>and</c> (or nothing) and <c>or</c> can each come first, so there is a reading for each order (R74,
+/// R186). A comma ends the part before it: <c>A or B, and C</c> is (A or B) and C. Commas can also make a list: <c>A, B or
+/// C</c> is any of the three, or A and either B or C.
+/// </para>
+/// <para>
+/// A noun keeps a reading from being one when the noun would be inside a part and a condition on it outside: in
+/// <c>with status final or for patients named Smith and born after 1980</c>, both conditions on the patient are on one
+/// side of the <c>or</c>. The adjectives of a noun are about the noun in every condition on it.
+/// </para>
+/// </remarks>
+internal sealed class EitherOr
+{
+    /// <summary>The most arrangements of one text.</summary>
+    public const int MaxReadings = SearchTranslator.MaxReadings;
+
+    // The most arrangements of the items of one bracket before those that do not fit the nouns are left out, and the most
+    // items with both "and" and "or" between them and no comma. Past either there are more than MaxReadings.
+    private const int MaxShapes = 200;
+    private const int MaxMixed = 34;
+
+    private readonly IReadOnlyList<Token> _tokens;
+    private readonly Action _step;
+    private readonly List<Noun> _nouns;
+    private readonly HashSet<int> _bound;
+    private readonly List<ParsedCriterion> _criteria;
+    private readonly List<Joint> _joints;
+
+    private EitherOr(IReadOnlyList<Token> tokens, Action step, IEnumerable<ParsedCriterion> criteria, IEnumerable<Joint> joints)
+    {
+        _tokens = tokens;
+        _step = step;
+        _criteria = [.. criteria.OrderBy(c => c.Start)];
+
+        // At one place, what joins a clause comes before "either", and that before a bracket.
+        _joints = [.. joints.OrderBy(j => j.At).ThenBy(j => j.Kind switch { JointKind.Open => 2, JointKind.Either => 1, _ => 0 })];
+        var nouns = new HashSet<Noun>(ReferenceEqualityComparer.Instance);
+        foreach (var criterion in _criteria)
+        {
+            for (var noun = criterion.Noun; noun.Parent is not null && nouns.Add(noun); noun = noun.Parent)
+            {
+            }
+        }
+
+        _nouns = [.. nouns.OrderBy(n => n.Id)];
+        _bound = [.. _joints.Where(j => j.SubjectTo >= 0).Select(j => j.SubjectTo)];
+    }
+
+    /// <summary>The arrangements, or why there is none.</summary>
+    /// <param name="tokens">The tokens of the text.</param>
+    /// <param name="criteria">The criteria of a complete parse.</param>
+    /// <param name="joints">How its clauses are joined.</param>
+    /// <param name="step">Counts one step of work.</param>
+    /// <exception cref="TooComplexException">The brackets are too deep, or <paramref name="step"/> threw it.</exception>
+    public static (List<Condition> Readings, ArrangeProblem Problem) Arrange(
+        IReadOnlyList<Token> tokens, IEnumerable<ParsedCriterion> criteria, IEnumerable<Joint> joints, Action step) =>
+        new EitherOr(tokens, step, criteria, joints).Arrange();
+
+    private (List<Condition> Readings, ArrangeProblem Problem) Arrange()
+    {
+        var levels = new Stack<Level>();
+        levels.Push(new Level(0));
+        var next = 0;
+        foreach (var joint in _joints)
+        {
+            _step();
+            var at = _tokens[joint.At].Start;
+            for (; next < _criteria.Count && _criteria[next].Start < at; next++)
+            {
+                levels.Peek().Items[^1].Criteria.Add(_criteria[next]);
+            }
+
+            var level = levels.Peek();
+            switch (joint.Kind)
+            {
+                case JointKind.Open:
+                    levels.Push(new Level(at));
+                    break;
+                case JointKind.Close:
+                    levels.Pop().Items[^1].End = at;
+                    var problem = Finish(level, false, out var inside);
+                    if (problem != ArrangeProblem.None)
+                    {
+                        return ([], problem);
+                    }
+
+                    if (inside.Count > 0)
+                    {
+                        levels.Peek().Items[^1].Groups.Add(inside);
+                    }
+
+                    break;
+                case JointKind.Either:
+                    level.Eithers.Add((level.Items[^1], at));
+                    break;
+                case JointKind.None when _bound.Contains(joint.At) || IsAboutNounBefore(joint.At, next):
+                    break;
+                default:
+                    level.Items[^1].End = at;
+                    level.Items.Add(new Item(at) { Joined = joint.Kind });
+                    break;
+            }
+        }
+
+        var top = levels.Pop();
+        top.Items[^1].Criteria.AddRange(_criteria.Skip(next));
+        var found = Finish(top, true, out var readings);
+        return (readings, found);
+    }
+
+    // True when the clause at the token is straight after a noun phrase and about that noun.
+    private bool IsAboutNounBefore(int at, int next) =>
+        next < _criteria.Count && _nouns.Any(n => n.To == at && IsAbout(_criteria[next], n));
+
+    private static bool IsAbout(ParsedCriterion criterion, Noun noun)
+    {
+        for (var at = criterion.Noun; at is not null; at = at.Parent)
+        {
+            if (ReferenceEquals(at, noun))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // The arrangements of the items of one bracket, or of the whole text.
+    private ArrangeProblem Finish(Level level, bool isTop, out List<Condition> readings)
+    {
+        readings = [];
+
+        // The words before the subject are about all that follows, unless the subject is said again (R185).
+        var items = level.Items;
+        List<ParsedCriterion> before = [];
+        if (isTop && (items[0].IsEmpty || _bound.Count == 0))
+        {
+            before = items[0].Criteria;
+            items.RemoveAt(0);
+        }
+
+        for (var i = items.Count - 1; i >= 0; i--)
+        {
+            if (!items[i].IsEmpty)
+            {
+                continue;
+            }
+
+            if (IsOr(i > 0 ? items[i].Joined : JointKind.None) || IsOr(i + 1 < items.Count ? items[i + 1].Joined : JointKind.None))
+            {
+                return ArrangeProblem.NoCondition;
+            }
+
+            items.RemoveAt(i);
+        }
+
+        if (items.Count == 0)
+        {
+            if (before.Count > 0)
+            {
+                readings = [Condition.Join(ConditionKind.All, before.Select(Condition.One))];
+            }
+
+            return ArrangeProblem.None;
+        }
+
+        var eithers = new List<int>();
+        foreach (var (item, at) in level.Eithers)
+        {
+            // "either gender male or gender female" is one list of values.
+            if (_tokens.Any(t => t.Start > at && t.Start < item.End && t.Is("or")))
+            {
+                continue;
+            }
+
+            var index = items.IndexOf(item);
+            if (index < 0 || !items.Skip(index + 1).Any(i => IsOr(i.Joined)))
+            {
+                return ArrangeProblem.EitherAlone;
+            }
+
+            eithers.Add(index);
+        }
+
+        if (Shapes(items) is not { } shapes)
+        {
+            return ArrangeProblem.Unclear;
+        }
+
+        var lifts = TakeOutAdjectives(items);
+        foreach (var shape in shapes)
+        {
+            if (!eithers.All(e => StartsAt(shape, e, items)) || !FitsNouns(shape, items) || Lift(shape, lifts, items) is not { } lifted)
+            {
+                continue;
+            }
+
+            foreach (var condition in Conditions(lifted, items))
+            {
+                _step();
+                readings.Add(before.Count > 0 ? Condition.Join(ConditionKind.All, [.. before.Select(Condition.One), condition]) : condition);
+                if (readings.Count > MaxReadings)
+                {
+                    return ArrangeProblem.Unclear;
+                }
+            }
+        }
+
+        return readings.Count == 0 ? ArrangeProblem.Unclear : ArrangeProblem.None;
+    }
+
+    private static bool IsOr(JointKind kind) => kind is JointKind.Or or JointKind.CommaOr;
+
+    // Every order of the joints of the items, or null when there are too many.
+    private List<Shape>? Shapes(List<Item> items)
+    {
+        // A comma ends the part before it, so the parts between commas are arranged first.
+        var parts = new List<(JointKind Joined, bool HasOr, List<Shape> Shapes)>();
+        for (var from = 0; from < items.Count;)
+        {
+            var to = from + 1;
+            while (to < items.Count && items[to].Joined is JointKind.None or JointKind.And or JointKind.Or)
+            {
+                to++;
+            }
+
+            if (Between(items, from, to - 1) is not { } shapes)
+            {
+                return null;
+            }
+
+            parts.Add((items[from].Joined, Enumerable.Range(from + 1, to - from - 1).Any(i => IsOr(items[i].Joined)), shapes));
+            from = to;
+        }
+
+        // For each part, every shape of the text up to its end.
+        var ends = new List<List<Joined>>();
+        for (var p = 0; p < parts.Count; p++)
+        {
+            var (kind, _, shapes) = parts[p];
+            var ended = new List<Joined>();
+            foreach (var shape in shapes)
+            {
+                ended.AddRange(p == 0 ? [new Joined(shape, null, null)] : ends[p - 1].SelectMany(e => AfterComma(e, kind, shape)));
+            }
+
+            // "A, B or C" and "A, B, or C" can be lists: the parts with only commas between them, and no "or" of their own.
+            var first = p;
+            while (first > 0 && !parts[first - 1].HasOr && (first < p ? parts[first].Joined == JointKind.Comma : kind is JointKind.Comma or JointKind.CommaOr))
+            {
+                first--;
+            }
+
+            if (first < p)
+            {
+                var run = parts.GetRange(first, p - first).Select(r => r.Shapes[0]).ToList();
+                foreach (var list in shapes.SelectMany(s => kind == JointKind.CommaOr ? [Shape.Join(ConditionKind.Any, [.. run, s])] : Lists(run, s)))
+                {
+                    ended.AddRange(first == 0 ? [new Joined(list, null, null)] : ends[first - 1].SelectMany(e => AfterComma(e, parts[first].Joined, list)));
+                }
+            }
+
+            ended = [.. ended.DistinctBy(e => (e.Shape.Key, e.Last?.Key))];
+            _step();
+            if (ended.Count > MaxShapes)
+            {
+                return null;
+            }
+
+            ends.Add(ended);
+        }
+
+        return [.. ends[^1].Select(e => e.Shape).DistinctBy(s => s.Key)];
+    }
+
+    // A part after a comma. "A, and B, or C": the "or" can be about B only, or about both.
+    private static List<Joined> AfterComma(Joined before, JointKind kind, Shape shape)
+    {
+        if (kind != JointKind.CommaOr)
+        {
+            return [new Joined(Shape.Join(ConditionKind.All, [before.Shape, shape]), before.Shape, shape)];
+        }
+
+        var joined = new List<Joined> { new(Shape.Join(ConditionKind.Any, [before.Shape, shape]), null, null) };
+        if (before is { Rest: { } rest, Last: { } last })
+        {
+            var either = Shape.Join(ConditionKind.Any, [last, shape]);
+            joined.Add(new Joined(Shape.Join(ConditionKind.All, [rest, either]), rest, either));
+        }
+
+        return joined;
+    }
+
+    // The shape with the parts before it added to each "or" that starts where it starts: "A, B or C and D" is any of A, B, and
+    // C and D; or any of A, B and C, and also D.
+    private static IEnumerable<Shape> Lists(List<Shape> run, Shape shape)
+    {
+        if (shape.Kind == ConditionKind.Any)
+        {
+            yield return Shape.Join(ConditionKind.Any, [.. run, .. shape.Parts]);
+        }
+
+        if (shape.Kind != ConditionKind.One)
+        {
+            foreach (var first in Lists(run, shape.Parts[0]))
+            {
+                yield return Shape.Join(shape.Kind, [first, .. shape.Parts.Skip(1)]);
+            }
+        }
+    }
+
+    // Every order of the joints of the items from one to another, with no comma between them.
+    private List<Shape>? Between(List<Item> items, int from, int to)
+    {
+        var kinds = Enumerable.Range(from, to - from + 1).Select(i => i == from ? ConditionKind.One : IsOr(items[i].Joined) ? ConditionKind.Any : ConditionKind.All).ToArray();
+        if (kinds.Skip(1).Distinct().Count() < 2)
+        {
+            return [Shape.Join(kinds[^1] == ConditionKind.Any ? ConditionKind.Any : ConditionKind.All, [.. Enumerable.Range(from, kinds.Length).Select(Shape.One)])];
+        }
+
+        if (kinds.Length > MaxMixed)
+        {
+            return null;
+        }
+
+        // For each run of items and each kind, the ways to cut it in two or more parts of the other kind. The short runs
+        // come first.
+        var size = kinds.Length;
+        var cut = new Dictionary<(int From, int To, ConditionKind Kind), List<Shape>>();
+        var rows = new Dictionary<(int From, int To, ConditionKind Kind), List<List<Shape>>>();
+        for (var length = 1; length <= size; length++)
+        {
+            for (var start = 0; start + length <= size; start++)
+            {
+                var end = start + length - 1;
+                foreach (var kind in (ConditionKind[])[ConditionKind.All, ConditionKind.Any])
+                {
+                    var other = kind == ConditionKind.All ? ConditionKind.Any : ConditionKind.All;
+                    var found = new List<List<Shape>>();
+                    for (var split = start; split < end; split++)
+                    {
+                        _step();
+                        if (kinds[split + 1] != kind)
+                        {
+                            continue;
+                        }
+
+                        foreach (var first in Whole(start, split, other))
+                        {
+                            foreach (var rest in rows[(split + 1, end, kind)])
+                            {
+                                found.Add([first, .. rest]);
+                                if (found.Count > MaxShapes)
+                                {
+                                    return null;
+                                }
+                            }
+                        }
+                    }
+
+                    cut[(start, end, kind)] = [.. found.Select(f => Shape.Join(kind, f))];
+
+                    // The last part of a row is one item, or a run of the other kind.
+                    rows[(start, end, kind)] = found;
+                }
+
+                foreach (var kind in (ConditionKind[])[ConditionKind.All, ConditionKind.Any])
+                {
+                    var other = kind == ConditionKind.All ? ConditionKind.Any : ConditionKind.All;
+                    rows[(start, end, kind)] = [.. rows[(start, end, kind)], .. Whole(start, end, other).Select(w => new List<Shape> { w })];
+                }
+            }
+        }
+
+        var all = cut[(0, size - 1, ConditionKind.All)].Concat(cut[(0, size - 1, ConditionKind.Any)]).ToList();
+        return all.Count > MaxShapes ? null : all;
+
+        IReadOnlyList<Shape> Whole(int start, int end, ConditionKind kind) => start == end ? [Shape.One(from + start)] : cut[(start, end, kind)];
+    }
+
+    // True when the first "or" after "either" joins a part that starts at the item after it, and no part before it unless
+    // another "or" does: "A, either B or C" is not a list of three.
+    private static bool StartsAt(Shape shape, int either, List<Item> items)
+    {
+        var or = items.FindIndex(either + 1, i => IsOr(i.Joined));
+        foreach (var node in shape.Nodes().Where(n => n.Kind == ConditionKind.Any))
+        {
+            if (node.Parts.Skip(1).Any(p => p.First == or))
+            {
+                return node.Parts[0].First == either || (IsOr(items[either].Joined) && node.Parts.Any(p => p.First == either));
+            }
+        }
+
+        return false;
+    }
+
+    // False when the conditions on a noun are in several parts of a node and the first of those parts also has an item from
+    // before the noun phrase: then the noun phrase would be inside the part, and the others outside.
+    private bool FitsNouns(Shape shape, List<Item> items)
+    {
+        foreach (var noun in _nouns)
+        {
+            var start = _tokens[noun.From].Start;
+            var opening = items.FindIndex(i => i.Start <= start && start < i.End);
+            if (opening < 0)
+            {
+                continue;
+            }
+
+            foreach (var node in shape.Nodes())
+            {
+                _step();
+                var about = node.Parts.Where(p => p.Items().Any(i => items[i].IsAbout(noun))).ToList();
+                if (about.Count >= 2 && about[0].First < opening)
+                {
+                    return false;
+                }
+            }
+        }
+
+        return true;
+    }
+
+    // Takes the adjectives of each noun with conditions in several items out of its item, as an item of its own at the end.
+    private List<(Noun Noun, int Item, int Adjectives)> TakeOutAdjectives(List<Item> items)
+    {
+        var lifts = new List<(Noun Noun, int Item, int Adjectives)>();
+        var count = items.Count;
+        foreach (var noun in Enumerable.Reverse(_nouns))
+        {
+            var (start, end) = (_tokens[noun.From].Start, _tokens[noun.To - 1].End);
+            if (items.Take(count).Count(i => i.IsAbout(noun)) < 2)
+            {
+                continue;
+            }
+
+            for (var i = 0; i < count; i++)
+            {
+                var adjectives = items[i].Criteria.Where(c => ReferenceEquals(c.Noun, noun) && c.Start > start && c.Start < end).ToList();
+                if (adjectives.Count == 0)
+                {
+                    continue;
+                }
+
+                items[i].Criteria.RemoveAll(adjectives.Contains);
+                var item = new Item(items[i].Start);
+                item.Criteria.AddRange(adjectives);
+                lifts.Add((noun, i, items.Count));
+                items.Add(item);
+            }
+        }
+
+        return lifts;
+    }
+
+    // The shape with the adjectives of each noun joined to the smallest part with every condition on the noun; or null when
+    // that does not say what the text says.
+    private static Shape? Lift(Shape shape, List<(Noun Noun, int Item, int Adjectives)> lifts, List<Item> items)
+    {
+        var lifted = shape;
+        foreach (var (noun, item, adjectives) in lifts)
+        {
+            if (Lift(lifted, noun, adjectives, items, items[item].IsEmpty) is not { } next)
+            {
+                return null;
+            }
+
+            lifted = next;
+        }
+
+        return lifted;
+    }
+
+    private static Shape? Lift(Shape shape, Noun noun, int adjectives, List<Item> items, bool onlyAdjectives)
+    {
+        var about = Enumerable.Range(0, shape.Parts.Count).Where(i => shape.Parts[i].Items().Any(p => items[p].IsAbout(noun) || IsEmptyOf(p))).ToList();
+        if (about.Count == 1)
+        {
+            return Lift(shape.Parts[about[0]], noun, adjectives, items, onlyAdjectives) is { } inner
+                ? Shape.Join(shape.Kind, [.. shape.Parts.Select((p, i) => i == about[0] ? inner : p)])
+                : null;
+        }
+
+        if (about.Count == 0)
+        {
+            return null;
+        }
+
+        // "for female patients or named Smith": one side of the "or" has only the noun.
+        var emptyInside = onlyAdjectives && !(shape.Kind == ConditionKind.All && shape.Parts.Any(p => p.Kind == ConditionKind.One && IsEmptyOf(p.First)));
+        if (emptyInside)
+        {
+            return null;
+        }
+
+        var of = Shape.One(adjectives);
+        if (shape.Kind == ConditionKind.All)
+        {
+            return Shape.Join(ConditionKind.All, [.. shape.Parts.Take(about[0]), of, .. shape.Parts.Skip(about[0])]);
+        }
+
+        if (!about.All(i => AlwaysAbout(shape.Parts[i])))
+        {
+            return null;
+        }
+
+        var either = Shape.Join(ConditionKind.Any, [.. about.Select(i => shape.Parts[i])]);
+        var described = Shape.Join(ConditionKind.All, [of, either]);
+        return Shape.Join(ConditionKind.Any, [.. shape.Parts.Take(about[0]), described, .. shape.Parts.Skip(about[0] + 1).Where((_, i) => !about.Contains(i + about[0] + 1))]);
+
+        bool IsEmptyOf(int item) => items[item].IsEmpty;
+
+        bool AlwaysAbout(Shape part) => part.Kind switch
+        {
+            ConditionKind.One => items[part.First].IsAbout(noun),
+            ConditionKind.All => part.Parts.Any(AlwaysAbout),
+            _ => part.Parts.All(AlwaysAbout),
+        };
+    }
+
+    // The conditions of a shape: one for each choice of the arrangements inside brackets.
+    private List<Condition> Conditions(Shape shape, List<Item> items)
+    {
+        if (shape.Kind == ConditionKind.One)
+        {
+            var item = items[shape.First];
+            IEnumerable<IReadOnlyList<Condition>> choices = [item.Criteria.Select(Condition.One).ToList()];
+            foreach (var group in item.Groups)
+            {
+                choices = choices.SelectMany(c => group, (before, inside) => (IReadOnlyList<Condition>)[.. before, inside]).Take(MaxReadings + 1).ToList();
+            }
+
+            return [.. choices.Where(c => c.Count > 0).Select(c => Condition.Join(ConditionKind.All, c))];
+        }
+
+        var all = new List<IReadOnlyList<Condition>> { Array.Empty<Condition>() };
+        foreach (var part in shape.Parts)
+        {
+            _step();
+            var inside = Conditions(part, items);
+            if (inside.Count > 0)
+            {
+                all = [.. all.SelectMany(a => inside, (before, one) => (IReadOnlyList<Condition>)[.. before, one]).Take(MaxReadings + 1)];
+            }
+        }
+
+        return [.. all.Select(a => Condition.Join(shape.Kind, a))];
+    }
+
+    // A shape with what it is made of when its last part came after a comma and "and".
+    private sealed record Joined(Shape Shape, Shape? Rest, Shape? Last);
+
+    // The items inside one bracket, or of the whole text.
+    private sealed class Level(int start)
+    {
+        public List<Item> Items { get; } = [new Item(start)];
+
+        public List<(Item Item, int At)> Eithers { get; } = [];
+    }
+
+    // The criteria and brackets between two joints, which must all match.
+    private sealed class Item(int start)
+    {
+        public int Start { get; } = start;
+
+        public int End { get; set; } = int.MaxValue;
+
+        public JointKind Joined { get; init; }
+
+        public List<ParsedCriterion> Criteria { get; } = [];
+
+        // The arrangements inside each bracket.
+        public List<List<Condition>> Groups { get; } = [];
+
+        public bool IsEmpty => Criteria.Count == 0 && Groups.Count == 0;
+
+        // Each arrangement of a bracket has the same criteria.
+        public bool IsAbout(Noun noun) =>
+            Criteria.Any(c => EitherOr.IsAbout(c, noun)) || Groups.Any(g => g[0].Criteria().Any(c => EitherOr.IsAbout(c, noun)));
+    }
+
+    // One order of the joints: a tree of the numbers of the items.
+    private sealed class Shape
+    {
+        private Shape(ConditionKind kind, int item, IReadOnlyList<Shape> parts)
+        {
+            Kind = kind;
+            Parts = parts;
+            First = parts.Count == 0 ? item : parts[0].First;
+            Key = parts.Count == 0
+                ? item.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                : (kind == ConditionKind.All ? "(" : "[") + string.Join(' ', parts.Select(p => p.Key)) + ")";
+        }
+
+        public ConditionKind Kind { get; }
+
+        public IReadOnlyList<Shape> Parts { get; }
+
+        public int First { get; }
+
+        public string Key { get; }
+
+        public static Shape One(int item) => new(ConditionKind.One, item, []);
+
+        public static Shape Join(ConditionKind kind, IReadOnlyList<Shape> shapes)
+        {
+            var parts = shapes.SelectMany(s => s.Kind == kind ? s.Parts : [s]).ToList();
+            return parts.Count == 1 ? parts[0] : new Shape(kind, -1, parts);
+        }
+
+        public IEnumerable<Shape> Nodes()
+        {
+            var pending = new Stack<Shape>();
+            pending.Push(this);
+            while (pending.Count > 0)
+            {
+                var next = pending.Pop();
+                yield return next;
+                foreach (var part in next.Parts)
+                {
+                    pending.Push(part);
+                }
+            }
+        }
+
+        public IEnumerable<int> Items() => Nodes().Where(n => n.Parts.Count == 0).Select(n => n.First);
+    }
+}

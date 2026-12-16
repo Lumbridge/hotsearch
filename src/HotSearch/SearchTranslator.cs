@@ -114,7 +114,7 @@ public sealed class SearchTranslator
         var rejectedErrors = int.MaxValue;
         foreach (var (request, parserMessages, criteria) in parses)
         {
-            var problems = RequestValidator.ValidateWithSources(request, definitions, strict: true).Select(m => Locate(m.Message, m.Source, criteria)).ToList();
+            var problems = Problems(request, criteria, definitions);
             var errors = problems.Count(m => m.Severity == Severity.Error);
             if (errors > 0)
             {
@@ -124,6 +124,13 @@ public sealed class SearchTranslator
                 }
 
                 continue;
+            }
+
+            // An "or" that cannot be said is the result, also when the text has another reading: that one could be a search for
+            // something else (R143).
+            if (criteria.FirstOrDefault(c => c.Refused is not null) is { Refused: { } refused })
+            {
+                return Failed(refused);
             }
 
             var messages = parserMessages.Concat(problems).Distinct(MessageComparer.Instance).ToList();
@@ -158,10 +165,31 @@ public sealed class SearchTranslator
             return new Translation(Outcome.Success, all[0].Request, all[0].Query, all.AsReadOnly(), readings[0].Messages.AsReadOnly());
         }
 
-        var shared = readings[0].Messages.Where(m => readings.All(r => r.Messages.Contains(m, MessageComparer.Instance))).ToList();
+        // The messages that every reading has.
+        var each = readings.Select(r => r.Messages.Select(RecordGrouping.WithoutQuery).ToHashSet(MessageComparer.Instance)).ToList();
+        var shared = readings[0].Messages.Select(RecordGrouping.WithoutQuery).Where(m => each.TrueForAll(e => e.Contains(m))).ToList();
         return new Translation(Outcome.Ambiguous, null, null, all.AsReadOnly(), shared.AsReadOnly());
 
         static int Warnings(List<Message> messages) => messages.Count(m => m.Severity == Severity.Warning);
+    }
+
+    // The validator's messages, at their places in the text. The conditions in a filter that an "or" gave are checked as the
+    // ordinary conditions they are in the text, those that must all match together.
+    private static List<Message> Problems(SearchRequest request, IReadOnlyList<ParsedCriterion> criteria, FhirDefinitions definitions)
+    {
+        var groups = new List<IReadOnlyList<ParsedCriterion>> { criteria };
+        if (criteria.Any(c => c.Conditions is not null))
+        {
+            groups = [[.. criteria.Where(c => c.Conditions is null)], .. criteria.SelectMany(c => c.Conditions?.Groups(around: false) ?? [])];
+        }
+
+        return
+        [
+            .. groups.SelectMany(group => RequestValidator
+                .ValidateWithSources(groups.Count == 1 ? request : request with { Criteria = [.. group.Select(c => c.Criterion)] }, definitions, strict: true)
+                .Select(m => Locate(m.Message, m.Source, group)))
+                .Distinct(MessageComparer.Instance),
+        ];
     }
 
     /// <summary>
@@ -186,11 +214,22 @@ public sealed class SearchTranslator
             MessagePart.Name when parsed.NameStart >= 0 => (parsed.NameStart, parsed.NameLength),
             MessagePart.Value when parsed.ValueStart >= 0 => (parsed.ValueStart, parsed.ValueLength),
 
+            // A name inside the text of a filter.
+            _ when parsed.Criterion is FilterCriterion && message.Suggestions.Count > 0 && parsed.ValueStart >= 0 => (-1, 0),
+
             // A suggestion replaces a part, so without that part's span there is no safe position.
             _ when message.Suggestions.Count > 0 => (0, 0),
             _ => (parsed.Start, parsed.Length),
         };
-        return message with { Start = start, Length = length };
+        return start < 0
+            ? message with
+            {
+                Text = $"{message.Text} Names like it: {string.Join(", ", message.Suggestions)}.",
+                Start = parsed.ValueStart,
+                Length = parsed.ValueLength,
+                Suggestions = [],
+            }
+            : message with { Start = start, Length = length };
     }
 
     // A message about one link of the path: at the words that name the linked resource, with suggestions that name its

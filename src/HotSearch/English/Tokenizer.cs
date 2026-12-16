@@ -24,7 +24,8 @@ internal readonly record struct Token(string Text, int Start, int Length, bool Q
 
 /// <summary>
 /// Splits English into tokens. Words split at white space only. A comma before white space or the end, and a bracket
-/// at the start or end of a word, are tokens of their own. Other punctuation stays in the word.
+/// at the start or end of a word, are tokens of their own. Other punctuation stays in the word. The text in the brackets
+/// after <c>matching filter</c> is one quoted token (R148).
 /// </summary>
 internal static class Tokenizer
 {
@@ -51,7 +52,10 @@ internal static class Tokenizer
     }
 
     /// <summary>Splits the text into tokens.</summary>
-    /// <returns>The tokens, or no tokens and an <c>unclosed-quote</c> error.</returns>
+    /// <returns>
+    /// The tokens, or no tokens and an <c>unclosed-quote</c> error, or an <c>incomplete</c> error for a filter whose bracket is
+    /// not closed.
+    /// </returns>
     public static (IReadOnlyList<Token> Tokens, Message? Error) Tokenize(string text)
     {
         var s = Normalise(text);
@@ -74,6 +78,28 @@ internal static class Tokenizer
             if (c == ' ')
             {
                 i++;
+            }
+            else if (tokens is [.., var before] && before.Is("matching") && s.AsSpan(i, end - i).StartsWith("filter(", StringComparison.OrdinalIgnoreCase))
+            {
+                tokens.Add(new Token(s.Substring(i, "filter".Length), i, "filter".Length, false));
+                i += "filter".Length;
+            }
+            else if (c == '(' && tokens is [.., var matching, var filter] && matching.Is("matching") && filter.Is("filter"))
+            {
+                var (close, problem) = FilterEnd(s, i, end);
+                if (problem is not null)
+                {
+                    return ([], problem);
+                }
+
+                tokens.Add(new Token("(", i, 1, false));
+                if (close > i + 1)
+                {
+                    tokens.Add(new Token(s[(i + 1)..close], i + 1, close - i - 1, true));
+                }
+
+                tokens.Add(new Token(")", close, 1, false));
+                i = close + 1;
             }
             else if (c is '(' or ')' || (c == ',' && (i + 1 == end || s[i + 1] == ' ')))
             {
@@ -123,6 +149,39 @@ internal static class Tokenizer
         }
 
         return text.EndsWith("s'", StringComparison.OrdinalIgnoreCase) ? text[..^1] : null;
+    }
+
+    // The closing bracket of a filter that opens at the position: the first one that is not in a string and closes no other.
+    private static (int Close, Message? Problem) FilterEnd(string s, int open, int end)
+    {
+        var depth = 0;
+        for (var i = open; i < end; i++)
+        {
+            switch (s[i])
+            {
+                case '(':
+                    depth++;
+                    break;
+                case ')' when --depth == 0:
+                    return (i, null);
+                case '"':
+                    var start = i;
+                    do
+                    {
+                        i += s[i] == '\\' ? 2 : 1;
+                    }
+                    while (i < end && s[i] != '"');
+
+                    if (i >= end)
+                    {
+                        return (-1, UnclosedQuote(start));
+                    }
+
+                    break;
+            }
+        }
+
+        return (-1, new Message(Severity.Error, MessageCodes.Incomplete, "This bracket is not closed.", open, 1, []));
     }
 
     private static Token? ReadDoubleQuoted(string s, int start, int end)

@@ -220,7 +220,7 @@ internal sealed partial class EnglishParser
             AdjectiveFail(
                 context,
                 MessageCodes.OrNeedsFilter,
-                $"\"or\" here joins codes of different parameters ({last!.Parameter.Code} and {parameter.Code}), which needs _filter. That is not supported yet: split the search.",
+                $"\"or\" here joins codes of different parameters ({last!.Parameter.Code} and {parameter.Code}). Put the conditions after the noun, each with its parameter before its code, as in \"with {last.Parameter.Code.Replace('-', ' ')} ... or {parameter.Code.Replace('-', ' ')} ...\".",
                 joinerAt,
                 joinerAt + 1);
             return;

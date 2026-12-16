@@ -249,10 +249,13 @@ public class AttachmentTests
     [InlineData("observations for patient 5 or patients named Jones")]
     [InlineData("observations for patients with gender male or female patients")]
     [InlineData("observations for patients named Smith or female patients named Jones")]
-    [InlineData("observations for patients named Smith or a female patient named Jones")]
-    [InlineData("observations for patients named Smith or for patients named Jones")]
     [InlineData("observations for patients named Smith or (patients named Jones)")]
     public void Or_between_nouns_or_their_clauses_is_an_error(string text) => FailedWith(text, "or-needs-filter");
+
+    [Theory]
+    [InlineData("observations for patients named Smith or for patients named Jones", "Observation?patient.name=Smith,Jones")]
+    [InlineData("observations for patients named Smith or a female patient named Jones", "Observation?_filter=patient.name sw \"Smith\" or (patient.gender eq female and patient.name sw \"Jones\")")]
+    public void Or_between_the_same_links_is_about_each(string text, string query) => Assert.Equal(query, Query(text));
 
     [Fact]
     public void Or_and_the_same_parameter_stays_on_its_noun() =>

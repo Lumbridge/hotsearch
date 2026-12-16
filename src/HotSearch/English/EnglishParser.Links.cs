@@ -341,6 +341,7 @@ internal sealed partial class EnglishParser
         {
             Step();
             group = new NounGroup(noun, i, group);
+            draft = Joined(draft, JointKind.Open, i);
         }
 
         return draft with
@@ -402,16 +403,7 @@ internal sealed partial class EnglishParser
     {
         if (!_reachable.TryGetValue((noun.Key, parameter.Code), out var types))
         {
-            var definitions = _vocabulary.Definitions;
-            types =
-            [
-                .. noun.Types
-                    .Where(t => definitions.Find(t, parameter.Code) is { Type: ParameterType.Reference })
-                    .SelectMany(t => definitions.Find(t, parameter.Code)!.Targets
-                        .Where(to => LinkResolver.AllLinks(definitions, t, to).Any(l => !l.Reverse && l.Parameter.Code == parameter.Code)))
-                    .Distinct(StringComparer.Ordinal)
-                    .Order(StringComparer.Ordinal),
-            ];
+            types = LinkResolver.Targets(_vocabulary.Definitions, noun.Types, parameter.Code);
             _reachable[(noun.Key, parameter.Code)] = types;
         }
 

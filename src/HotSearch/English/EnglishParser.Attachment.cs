@@ -186,6 +186,14 @@ internal sealed partial class EnglishParser
             return true;
         }
 
+        // After a bracket around conditions on a noun, more can be said about it.
+        var joints = Joined(closed, JointKind.Close, position).Joints;
+        if (group.Conditions)
+        {
+            results.Add((closed with { Group = group.Outer, OpenValue = -1, LastComparison = null, List = NoValues(position), Joints = joints }, position + 1));
+            return true;
+        }
+
         // In "((patients named Smith) with identifier X)" the outer bracket keeps the noun open.
         if (!ReferenceEquals(group.Outer?.Floor, group.Floor))
         {
@@ -197,7 +205,7 @@ internal sealed partial class EnglishParser
             closed = outer;
         }
 
-        results.Add((closed with { Group = group.Outer, OpenValue = -1, LastComparison = null, Whose = null, List = NounList(group.Floor, position + 1) }, position + 1));
+        results.Add((closed with { Group = group.Outer, OpenValue = -1, LastComparison = null, Whose = null, List = NounList(group.Floor, position + 1), Joints = joints }, position + 1));
         return true;
     }
 
@@ -259,7 +267,7 @@ internal sealed partial class EnglishParser
 
         Fail(to, Decisive, Error(
             MessageCodes.ScopeConflict,
-            $"\"{Original(from, to)}\" is about the whole search, so it cannot be in the brackets around {NounWords(group.Floor)}. Put it after the brackets.",
+            $"\"{Original(from, to)}\" is about the whole search, so it cannot be in the brackets around {(group.Conditions ? "conditions" : NounWords(group.Floor))}. Put it after the brackets.",
             from,
             to));
         return true;

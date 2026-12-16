@@ -98,11 +98,15 @@ internal sealed class Noun(int id, IReadOnlyList<string> types)
     private string? _key;
 }
 
-/// <summary>An open bracket around a noun phrase.</summary>
+/// <summary>An open bracket around a noun phrase, or around conditions on a noun.</summary>
 /// <param name="Floor">The noun inside it that stays open until it closes. A clause cannot go to a noun outside it.</param>
 /// <param name="OpenAt">The token of the bracket.</param>
 /// <param name="Outer">The bracket around this one, or null. It can have the same floor, as in <c>((patients) named X)</c>.</param>
-internal sealed record NounGroup(Noun Floor, int OpenAt, NounGroup? Outer);
+internal sealed record NounGroup(Noun Floor, int OpenAt, NounGroup? Outer)
+{
+    /// <summary>True for a bracket around conditions, as in <c>with (gender male or language FR)</c>, after which the noun stays open.</summary>
+    public bool Conditions { get; init; }
+}
 
 /// <summary>What the ids after a type name become, as in <c>for patient 23</c>.</summary>
 internal enum LinkIds

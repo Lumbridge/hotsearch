@@ -542,12 +542,18 @@ public class LinkTests
     // A word that comes before a value is quoted in the text that searches by name.
     [Theory]
     [InlineData("observations for patients containing", "Observation?patient.name=containing")]
-    [InlineData("observations for patient either", "Observation?patient.name=either")]
     public void A_keyword_used_as_an_id_is_quoted_as_a_name(string text, string query)
     {
         var message = Assert.Single(Success(text).Messages, m => m.Code == "word-used-as-id");
         Assert.Equal(query, Query(Replace(text, message)));
     }
+
+    // "either" starts conditions, so it is not an id.
+    [Theory]
+    [InlineData("observations for patient either")]
+    [InlineData("observations for patient either with status final or with code X")]
+    public void Either_is_not_an_id(string text) =>
+        Assert.Equal("observations for a patient", text[..FailedWith(text, "missing-value").Start] + FailedWith(text, "missing-value").Suggestions[0]);
 
     [Fact]
     public void The_note_about_a_shared_type_has_the_right_article() =>

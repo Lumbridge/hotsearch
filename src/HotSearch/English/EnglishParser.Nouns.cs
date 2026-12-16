@@ -58,7 +58,7 @@ internal sealed partial class EnglishParser
     {
         var results = new List<(Draft Draft, int Next)>();
         var start = SkipBrackets(position);
-        if (!afterConnector || start == _tokens.Count)
+        if (!afterConnector || _atStart || start == _tokens.Count)
         {
             return results;
         }
@@ -114,7 +114,7 @@ internal sealed partial class EnglishParser
         var last = draft.LastNoun;
         if (last is { Form: not NounForm.Whose })
         {
-            if (ReferenceEquals(last, draft.Group?.Floor))
+            if (draft.Group is { Conditions: false } group && ReferenceEquals(last, group.Floor))
             {
                 // "with (an observation and an encounter)": the new noun takes the place of the bracket's noun.
                 if (CloseTo(draft, last, position) is { } inner && CloseNoun(inner, position) is { } outside)

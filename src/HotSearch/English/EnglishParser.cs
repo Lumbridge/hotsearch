@@ -74,11 +74,16 @@ internal sealed partial class EnglishParser
             AndNounClause, ScopeClause, PassThroughClause,
             (draft, position, afterConnector) => OfSubject(IncludeClause, draft, position, afterConnector),
             (draft, position, afterConnector) => OfSubject(OptionClause, draft, position, afterConnector),
+            .. If("matching", MatchingFilterClause), .. If("either", EitherClause),
         ];
 
         // The clause families about one noun, which run for each open noun. A later task adds its parser here.
         // Comparisons come first, so that at a tie their message about a comparison word wins over "not a parameter".
-        _clauses = [ComparisonClause, SimpleClause, MissingClause, WhoseClause, LinkClause, CommonClause, NearClause];
+        _clauses = [ComparisonClause, SimpleClause, MissingClause, WhoseClause, LinkClause, CommonClause, NearClause, BooleanClause, .. If("(", BracketClause)];
+        _hasOr = tokens.Any(t => t.Is("or"));
+
+        // A clause family that always starts with one word, when the text has that word.
+        ClauseParser[] If(string word, ClauseParser parser) => tokens.Any(t => t.Is(word)) ? [parser] : [];
     }
 
     /// <summary>Reads one clause at a position, with every reading.</summary>
@@ -108,7 +113,7 @@ internal sealed partial class EnglishParser
             var (draft, position, first) = pending.Pop();
             if (position == _tokens.Count)
             {
-                if (Complete(draft) is { } complete && CompleteOptions(complete))
+                foreach (var complete in Complete(draft).Where(CompleteOptions))
                 {
                     yield return complete;
                 }
@@ -117,6 +122,21 @@ internal sealed partial class EnglishParser
             }
 
             results.Clear();
+
+            // Straight after "(" or "either", a clause starts as it does after "and".
+            if (draft.AtStart)
+            {
+                _atStart = true;
+                Clauses(draft with { AtStart = false }, position, true, results);
+                _atStart = false;
+                PushAll(pending, results);
+                continue;
+            }
+
+            if (!first && draft.List is null && (IsWord(position, "or") || (IsWord(position, ",") && IsWord(position + 1, "or"))))
+            {
+                draft = draft with { List = NoValues(position) };
+            }
 
             // A list goes on with "or", "nor", a comma or "and not"; any other clause closes it first. After "or" or
             // "nor" only the list can go on.
@@ -139,7 +159,9 @@ internal sealed partial class EnglishParser
                 continue;
             }
 
+            var before = results.Count;
             Clauses(closed, position, false, results);
+            Joined(results, before, JointKind.None, position);
 
             // Straight after the subject only a comma joins: "patients, summary only".
             if ((!first || _tokens[position].Is(",")) && Connector(position) is { } next)
@@ -150,7 +172,9 @@ internal sealed partial class EnglishParser
                 }
                 else
                 {
+                    before = results.Count;
                     ConnectedClauses(closed, position, next, results);
+                    Joined(results, before, KindOf(position), position);
                 }
             }
 
@@ -176,7 +200,7 @@ internal sealed partial class EnglishParser
         Fail(position, General, Error(
             MessageCodes.UnknownWord,
             $"\"{token.Text}\" cannot be read here."
-            + (token.Is("(") ? " Brackets go around a linked resource and what is said about it, as in \"for (patients named Smith)\"." : string.Empty),
+            + (token.Is("(") ? " Brackets go around conditions, as in \"with (gender male or language FR)\", or a linked resource and what is said about it, as in \"for (patients named Smith)\"." : string.Empty),
             position,
             position + 1));
         if (!afterConnector && draft.OpenValue == position - 1 && IsPlainWord(position) && !Vocabulary.IsClauseStart(token.Text))

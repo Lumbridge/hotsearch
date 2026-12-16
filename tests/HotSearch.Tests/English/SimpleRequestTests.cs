@@ -413,7 +413,7 @@ public class SimpleRequestTests
     [InlineData("observations with code LOINC")]
     [InlineData("observations for patient")]
     [InlineData("find")]
-    [InlineData("patients (named Smith)")]
+    [InlineData("patients (named Smith")]
     [InlineData("patients named Smith or")]
     public void Unread_text_is_failed_with_one_error(string text)
     {
