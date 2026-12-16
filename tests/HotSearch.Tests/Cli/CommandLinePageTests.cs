@@ -50,6 +50,38 @@ public sealed partial class CommandLinePageTests
         Assert.Contains(runs, r => ((string)r[1]).StartsWith("ambiguous: ", StringComparison.Ordinal));
     }
 
+    [Fact]
+    public void Every_run_on_the_page_is_tested()
+    {
+        var rows = RunRow().Count(Page);
+        var terminalRuns = Terminal().Matches(Page).Sum(b => Text(b).Split('\n').Count(l => l.StartsWith("$ hotsearch", StringComparison.Ordinal)));
+
+        // A row written some other way, a command or a printed text outside a row, or a run outside a terminal block
+        // would not be run: each of them is counted here.
+        Assert.Equal(rows, Regex.Count(Page, "class=\"row run"));
+        Assert.Equal(rows, Regex.Count(Page, "class=\"command\""));
+        Assert.Equal(rows, Regex.Count(Page, "class=\"printed\""));
+        Assert.Equal(terminalRuns, Regex.Count(Page, "\\$ hotsearch"));
+        Assert.Equal(Runs().Count, rows + terminalRuns);
+    }
+
+    [Fact]
+    public void A_run_is_in_the_halves_of_its_languages()
+    {
+        foreach (Match row in RunRow().Matches(Page))
+        {
+            var command = CommandHalf().Match(row.Value);
+            var printed = PrintedHalf().Match(row.Value);
+            Assert.True(command.Success && printed.Success, row.Value);
+
+            // An explain run is given a query and prints English. The arrow is in the half it points to.
+            var explain = Text(Command().Match(row.Value)).StartsWith("hotsearch explain ", StringComparison.Ordinal);
+            Assert.Equal(explain ? "query" : "english", command.Groups[1].Value);
+            Assert.Equal(explain ? "english" : "query", printed.Groups[1].Value);
+            Assert.Equal(explain ? "to-left" : "to-right", printed.Groups[2].Value);
+        }
+    }
+
     [Theory]
     [MemberData(nameof(Runs))]
     public void A_run_on_the_page_prints_what_it_shows(string commandLine, string shown)
@@ -96,4 +128,12 @@ public sealed partial class CommandLinePageTests
 
     [GeneratedRegex("<pre class=\"terminal\"><code>(.*?)</code></pre>", RegexOptions.Singleline)]
     private static partial Regex Terminal();
+
+    // The half that a command is in, first in its row.
+    [GeneratedRegex("<div class=\"(english|query)\"><pre class=\"command\">")]
+    private static partial Regex CommandHalf();
+
+    // The half that the printed text is in, with the arrow before it.
+    [GeneratedRegex("<div class=\"(english|query)\"><span class=\"seam (to-right|to-left)\" aria-hidden=\"true\">")]
+    private static partial Regex PrintedHalf();
 }

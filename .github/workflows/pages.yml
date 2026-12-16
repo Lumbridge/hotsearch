@@ -34,6 +34,8 @@ jobs:
         with:
           global-json-file: global.json
       - run: dotnet test tests/HotSearch.Demo.Tests --configuration Release
+      # The command line page shows runs of hotsearch: this checks that each prints what the page shows.
+      - run: dotnet test tests/HotSearch.Tests --configuration Release --filter "FullyQualifiedName~CommandLinePageTests"
       - run: dotnet publish src/HotSearch.Demo --configuration Release --output artifacts/demo
       - uses: actions/upload-pages-artifact@v5
         with:

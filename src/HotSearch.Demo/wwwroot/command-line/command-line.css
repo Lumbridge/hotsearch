@@ -41,10 +41,10 @@
 }
 
 /* Something to type that is not a run of hotsearch, and a terminal with runs whose output is in both languages. */
-.shell, .terminal {
+.command-line .shell, .command-line .terminal {
     padding: .75rem 1rem;
     border-left: 3px solid var(--ink);
-    background: #eef0f5;
+    background: var(--paper-marked);
 }
 
 .command-line dl {
@@ -65,36 +65,32 @@
 }
 
 /* The runs, in the two sheets */
-.guide > .sheet {
+.command-line .guide > .sheet {
     margin-top: .25rem;
 }
 
-.sheet + .row {
+.command-line .sheet + .row {
     margin-top: 1rem;
 }
 
-.run > * {
+.command-line .run > * {
     padding-top: .6rem;
     padding-bottom: .9rem;
 }
 
-.query pre {
-    color: var(--carbon);
-}
-
 /* English that hotsearch prints reads as English. */
-.english .printed, .english .printed code {
+.command-line .english .printed, .command-line .english .printed code {
     font: 1.1875rem/1.5 var(--form);
 }
 
 @media (max-width: 54rem) {
-    .run > * {
+    .command-line .run > * {
         padding-top: .75rem;
         padding-bottom: .75rem;
     }
 
     /* The halves of a run lie one under the other, and the arrow sits where they meet, pointing down. */
-    .run > :has(> .seam) {
+    .command-line .run > :has(> .seam) {
         padding-top: 1.15rem;
     }
 
@@ -107,7 +103,7 @@
     }
 
     /* White between two runs, so that what one prints does not run into the next. */
-    .run + .run {
+    .command-line .run + .run {
         margin-top: 1rem;
     }
 }

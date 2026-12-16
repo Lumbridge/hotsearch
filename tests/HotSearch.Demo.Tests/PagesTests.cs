@@ -6,6 +6,9 @@ public partial class PagesTests
 {
     private const string Current = " aria-current=\"page\"";
 
+    // The pages of the site.
+    private static readonly string[] Pages = ["index.html", "tool/index.html", "command-line/index.html"];
+
     [Fact]
     public void Every_page_has_the_same_bar()
     {
@@ -21,6 +24,17 @@ public partial class PagesTests
         }
 
         Assert.Single(bars.Select(b => b.Replace(Current, "", StringComparison.Ordinal)).Distinct());
+    }
+
+    [Fact]
+    public void Every_page_has_the_same_content_security_policy()
+    {
+        var policies = Pages
+            .Select(page => Assert.Single(Policy().Matches(Html(page))).Groups[1].Value)
+            .ToList();
+
+        Assert.Single(policies.Distinct());
+        Assert.StartsWith("default-src 'self';", policies[0], StringComparison.Ordinal);
     }
 
     [Fact]
@@ -52,11 +66,11 @@ public partial class PagesTests
     }
 
     // The bar of a page of the site, as it is in the repository.
-    private static string Bar(string page)
-    {
-        var html = File.ReadAllText(Path.Combine(Repository().FullName, "src", "HotSearch.Demo", "wwwroot", page));
-        return Assert.Single(NavBar().Matches(html.ReplaceLineEndings("\n"))).Value;
-    }
+    private static string Bar(string page) => Assert.Single(NavBar().Matches(Html(page))).Value;
+
+    // A page of the site, as it is in the repository.
+    private static string Html(string page) =>
+        File.ReadAllText(Path.Combine(Repository().FullName, "src", "HotSearch.Demo", "wwwroot", page)).ReplaceLineEndings("\n");
 
     private static DirectoryInfo Repository()
     {
@@ -71,6 +85,9 @@ public partial class PagesTests
 
     [GeneratedRegex("<nav class=\"bar\".*?</nav>", RegexOptions.Singleline | RegexOptions.CultureInvariant)]
     private static partial Regex NavBar();
+
+    [GeneratedRegex("<meta http-equiv=\"Content-Security-Policy\" content=\"([^\"]*)\"", RegexOptions.CultureInvariant)]
+    private static partial Regex Policy();
 
     // An id, or the Id of a component, that is written out rather than worked out with @.
     [GeneratedRegex("\\b[Ii]d=\"([A-Za-z][\\w-]*)\"", RegexOptions.CultureInvariant)]
