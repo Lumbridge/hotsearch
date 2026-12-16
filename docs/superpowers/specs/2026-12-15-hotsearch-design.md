@@ -4,6 +4,8 @@ Date: 2026-12-15. Status: approach approved; this document is for review.
 
 Items marked **(call)** were decided while writing this document and were not discussed first.
 
+The decisions taken while building it, each with its number and reason, are in [docs/decisions.md](../../decisions.md).
+
 ## Intent
 
 `cdecl` turns "declare x as pointer to int" into C, and back. Hotsearch does the same for FHIR search:
@@ -66,12 +68,14 @@ query   --read---> SearchRequest --write--> English
 
 ### Definitions
 
-A developer tool downloads four official sources for each version and writes one compact data file per
+A developer tool downloads five official sources for each version and writes one compact data file per
 version. The files are committed and embedded in the library.
 
 - `search-parameters.json`: parameters, types, targets and composite parts.
 - `profiles-resources.json`: every resource type (some have no parameters of their own), whether an element can
   repeat, its data type, and the element names for `_elements` (`birthDate`, not `birthdate`).
+- `profiles-types.json`: the data types, such as HumanName and Reference, so that a path through one, such as
+  `Patient.name.family`, can be followed to its last element.
 - `valuesets.json`: the codes of elements that allow only a fixed list, such as gender and status.
 - The compartment definitions.
 
@@ -163,7 +167,7 @@ A request is a subject and then clauses, in any order. Case does not matter outs
 | Near | `within 10 km of 52.48,-1.89` | `near=52.48\|-1.89\|10\|km` |
 | Format | `as JSON`, `as XML` | `_format=` |
 | Filter | `or` between different parameters; `matching filter (name co "pet")` | `_filter=` |
-| Anything else | `raw "name=value"` | passed through, with a note |
+| Anything else | `raw "name=value"` | passed through as it is. What Hotsearch can read is checked like any other condition and has no note; what it cannot read has a note |
 
 The brackets after `matching filter` hold standard `_filter` syntax, which is already close to English. Hotsearch
 checks all of it: every operator, nesting, and the extra parameters on the filter page. Explain shows it in the
