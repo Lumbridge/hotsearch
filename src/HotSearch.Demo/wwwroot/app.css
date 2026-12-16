@@ -31,32 +31,35 @@
     --edge: clamp(1.25rem, 3vw, 3rem);
 }
 
-/* At night the English is written on a dark slate, and the query comes through on a deep rose, in pale blue. */
-:root[data-theme="dark"] {
-    color-scheme: dark;
-    --paper: #12161f;
-    --paper-marked: #1e2432;
-    --copy: #3a1d26;
-    --copy-marked: #4e2533;
-    --ink: #e4e8f1;
-    --ink-soft: #a3adc2;
-    --carbon: #c3caff;
-    --error: #ff8b9b;
-    --warning: #f2b05e;
-    --note: #9fb6e8;
-    --field: #0b0e15;
-    --copy-field: #2a141b;
-    --placeholder: #8a93a8;
-    --copy-placeholder: #8189c4;
-    --error-strong: #ffa3b0;
-    --warning-strong: #f6c27a;
-    --warning-mark: #e39a3b;
-    --underline: #586180;
-    --copy-underline: #6c74b0;
-    --rule: #2a3142;
-    --disabled: #5b6378;
-    --disabled-edge: #3a4153;
-    --focus: #7aa2ff;
+/* At night the English is written on a dark slate, and the query comes through on a deep rose, in pale blue.
+   Only on a screen: a printer leaves the dark out, and prints the light colours on white paper. */
+@media screen {
+    :root[data-theme="dark"] {
+        color-scheme: dark;
+        --paper: #12161f;
+        --paper-marked: #1e2432;
+        --copy: #3a1d26;
+        --copy-marked: #4e2533;
+        --ink: #e4e8f1;
+        --ink-soft: #a3adc2;
+        --carbon: #c3caff;
+        --error: #ff8b9b;
+        --warning: #f2b05e;
+        --note: #9fb6e8;
+        --field: #0b0e15;
+        --copy-field: #2a141b;
+        --placeholder: #8a93a8;
+        --copy-placeholder: #8189c4;
+        --error-strong: #ffa3b0;
+        --warning-strong: #f6c27a;
+        --warning-mark: #e39a3b;
+        --underline: #586180;
+        --copy-underline: #6c74b0;
+        --rule: #2a3142;
+        --disabled: #5b6378;
+        --disabled-edge: #3a4153;
+        --focus: #7aa2ff;
+    }
 }
 
 *, *::before, *::after {
@@ -204,8 +207,11 @@ h1, h2, p, ul, fieldset {
     cursor: pointer;
 }
 
-.bar .theme:hover {
-    border-bottom-color: var(--ink-soft);
+/* Only with a mouse: on a touch screen a tap leaves the hover on, and the switch would look half on. */
+@media (hover: hover) {
+    .bar .theme:hover {
+        border-bottom-color: var(--ink-soft);
+    }
 }
 
 .bar .theme[aria-pressed="true"] {
@@ -897,6 +903,11 @@ footer {
 :is(button, select, textarea, a, .server input):focus-visible, :is(.choice, .heads) :focus-visible + span {
     outline: 3px solid var(--focus);
     outline-offset: 2px;
+}
+
+/* The error bar is the error colour, so its link's focus ring is the paper's. */
+#blazor-error-ui a:focus-visible {
+    outline-color: var(--paper);
 }
 
 .choice :focus-visible + span {

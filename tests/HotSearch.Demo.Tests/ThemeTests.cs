@@ -24,6 +24,8 @@ public partial class ThemeTests
         ("error", "paper"), ("warning", "paper"), ("note", "paper"), ("error-strong", "paper"),
         ("paper", "ink"), ("paper", "carbon"), ("paper", "error"),
         ("placeholder", "field"), ("copy-placeholder", "copy-field"),
+        ("carbon", "paper"), ("error", "paper-marked"), ("warning", "paper-marked"), ("note", "paper-marked"),
+        ("error-strong", "copy-marked"), ("warning-strong", "copy-marked"),
     ];
 
     // Marks that are not text, at 3:1: the focus ring, and the underlines that mark a problem in the box.
@@ -57,6 +59,31 @@ public partial class ThemeTests
         }
 
         Assert.Equal([], written);
+    }
+
+    [Fact]
+    public void The_focus_ring_reads_on_the_error_bar()
+    {
+        var ring = Assert.Single(ErrorBarFocus().Matches(Comment().Replace(Css("app.css"), ""))).Groups[1].Value;
+        foreach (var theme in new[] { Light, Dark })
+        {
+            var ratio = Contrast(Palette(theme)[ring], Palette(theme)["error"]);
+            Assert.True(ratio >= 3, $"The focus ring on the error bar in {theme}: {ratio:0.00}:1, less than 3:1.");
+        }
+    }
+
+    [Fact]
+    public void The_dark_palette_is_only_for_the_screen() =>
+        // A printer leaves the dark backgrounds out, and pale text would be lost on white paper.
+        Assert.Matches(DarkForTheScreen(), Comment().Replace(Css("app.css"), ""));
+
+    [Fact]
+    public void The_switch_is_underlined_on_hover_only_with_a_mouse()
+    {
+        // On a touch screen a tap leaves the hover on, and the underline would show the switch half on.
+        var css = Comment().Replace(Css("app.css"), "");
+        Assert.Equal(1, SwitchHover().Count(css));
+        Assert.Matches(SwitchHoverForAMouse(), css);
     }
 
     [Theory]
@@ -135,6 +162,18 @@ public partial class ThemeTests
     // The declarations of a rule, without the rules around it.
     [GeneratedRegex(@"\{([^{}]*)\}")]
     private static partial Regex Block();
+
+    [GeneratedRegex(@"#blazor-error-ui a:focus-visible\s*\{\s*outline-color:\s*var\(--([\w-]+)\);\s*\}")]
+    private static partial Regex ErrorBarFocus();
+
+    [GeneratedRegex(@"@media screen\s*\{\s*:root\[data-theme=""dark""\]")]
+    private static partial Regex DarkForTheScreen();
+
+    [GeneratedRegex(@"\.bar \.theme:hover")]
+    private static partial Regex SwitchHover();
+
+    [GeneratedRegex(@"@media \(hover: hover\)\s*\{\s*\.bar \.theme:hover")]
+    private static partial Regex SwitchHoverForAMouse();
 
     [GeneratedRegex("^#[0-9a-fA-F]{6}$")]
     private static partial Regex Hex();

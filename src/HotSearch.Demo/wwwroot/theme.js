@@ -15,14 +15,33 @@
         }
     };
 
-    let chosen = kept();
+    let chosen = null;
 
     const show = theme => {
         root.dataset.theme = theme;
         document.querySelector(".bar .theme")?.setAttribute("aria-pressed", String(theme === "dark"));
     };
 
-    show(chosen ?? (device.matches ? "dark" : "light"));
+    /** Shows the choice that is kept now, or the device's setting when there is none. */
+    const follow = () => {
+        chosen = kept() ?? chosen;
+        show(chosen ?? (device.matches ? "dark" : "light"));
+    };
+
+    follow();
+
+    // A page that the browser brings back from the history, or that stays open while another page keeps a new choice,
+    // shows the choice that is kept now.
+    addEventListener("pageshow", event => {
+        if (event.persisted) {
+            follow();
+        }
+    });
+    addEventListener("storage", event => {
+        if (event.key === key) {
+            follow();
+        }
+    });
 
     device.addEventListener("change", event => {
         if (!chosen) {
