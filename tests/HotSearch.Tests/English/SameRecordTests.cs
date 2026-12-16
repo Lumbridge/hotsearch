@@ -652,4 +652,103 @@ public class SameRecordTests
             Assert.NotNull(result);
         }
     }
+
+    // R182: a possessive with no type names the type when its link can refer to one type only.
+    [Fact]
+    public void A_possessive_whose_link_has_one_type_names_the_type()
+    {
+        var (query, warning) = Warned("diagnostic reports whose result's code is K1 and result's status is final");
+        Assert.Equal("DiagnosticReport?result.code=K1&result.status=final", query);
+        Assert.Contains("of an observation one at a time, so they can match different observations", warning.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain("result", warning.Text, StringComparison.Ordinal);
+    }
+
+    // R182: one of the conditions has no type and the link can refer to several, so the warning names the link.
+    [Theory]
+    [InlineData("patients whose GP is an organization named X and whose GP's name is Joe")]
+    [InlineData("patients whose GP's name is Joe and whose GP is an organization named X")]
+    public void A_record_said_with_and_without_a_type_names_the_link(string text)
+    {
+        var warning = Assert.Single(Warnings(Success(text)));
+        Assert.Contains("of a general-practitioner one at a time", warning.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain("organization", warning.Text, StringComparison.OrdinalIgnoreCase);
+    }
+
+    // Where rule 4 meets includes and result options: the conditions on one record stay together around them.
+    [Theory]
+    [InlineData("patients with an observation with code K1 and value over 5, first 10", "Patient?_has:Observation:patient:code-value-quantity=K1$gt5&_count=10")]
+    [InlineData("patients with an observation with code K1 sorted by name and value over 5", "Patient?_has:Observation:patient:code-value-quantity=K1$gt5&_sort=name")]
+    [InlineData("patients with an observation with code K1 and value over 5 including the encounter", "Patient?_has:Observation:patient:code-value-quantity=K1$gt5&_revinclude=Encounter:patient")]
+    [InlineData("observations sorted by status, with component code K1 and component value over 5", "Observation?component-code-value-quantity=K1$gt5&_sort=status")]
+    public void A_composite_next_to_an_option(string text, string query) => Assert.Equal(query, Unwarned(text));
+
+    [Theory]
+    [InlineData("patients with an observation with code K1 and status final, first 10", "page-size-not-limit")]
+    [InlineData("patients with an observation with code K1 including the encounter with status final", "condition-after-include")]
+    [InlineData("patients with an observation with code K1 or procedure with status final", "type-used-as-value")]
+    [InlineData("patients with an observation with code K1 and with a specimen whose code is K2", "clause-of-outer")]
+    [InlineData("encounters for patients with a condition with code K1 and clinical status active", "has-after-chain")]
+    public void A_warning_next_to_another_has_its_own_span(string text, string other)
+    {
+        var result = Success(text);
+        var warning = Assert.Single(Warnings(result));
+        Assert.StartsWith("with a", At(text, warning), StringComparison.Ordinal);
+        var message = Assert.Single(result.Messages, m => m.Code == other);
+        Assert.NotEqual((warning.Start, warning.Length), (message.Start, message.Length));
+    }
+
+    // Each reading of an option is grouped: a sort key with no direction can be about two dates.
+    [Fact]
+    public void Every_reading_next_to_an_option_is_grouped()
+    {
+        var result = R4.Translate("patients with an observation with code K1 newest first and value over 5");
+        Assert.Equal(Outcome.Ambiguous, result.Outcome);
+        Assert.All(result.Readings, r => Assert.Contains("code-value-quantity=K1$gt5", r.Query.Readable, StringComparison.Ordinal));
+    }
+
+    // R127: the reading that ends the list stays an error when it became a composite, since the request is the grouped one.
+    [Fact]
+    public void A_list_condition_that_became_a_composite_is_still_an_error()
+    {
+        var result = R4.Translate("observations sorted by status and component code K1 and component value over 5");
+        Assert.Equal(Outcome.Failed, result.Outcome);
+        Assert.Contains(result.Messages, m => m.Code == "condition-in-list");
+    }
+
+    [Fact]
+    public void An_ambiguous_result_can_have_a_composite_in_one_reading()
+    {
+        var result = R4.Translate("observations for patients with an observation with code K1 and value over 5");
+        Assert.Equal(Outcome.Ambiguous, result.Outcome);
+        var readings = result.Readings.Select(r => r.Query.Readable).ToList();
+        Assert.Contains("Observation?patient._has:Observation:patient:code-value-quantity=K1$gt5", readings);
+        Assert.Contains("Observation?patient._has:Observation:patient:code=K1&value-quantity=gt5", readings);
+    }
+
+    // R189: a clause that goes to an outer record counts for that record.
+    [Fact]
+    public void A_clause_of_an_outer_record_counts_for_it()
+    {
+        const string text = "patients with an encounter with status finished with a practitioner whose class is AMB";
+        var result = Success(text);
+        Assert.Equal("Patient?_has:Encounter:patient:status=finished&_has:Encounter:patient:practitioner:missing=false&_has:Encounter:patient:class=AMB", result.Query!.Readable);
+        var warning = Assert.Single(Warnings(result));
+        Assert.Equal("with an encounter", At(text, warning));
+        Assert.StartsWith("FHIR checks status, practitioner and class of an encounter", warning.Text, StringComparison.Ordinal);
+    }
+
+    // Every reading of these reads back as the same request.
+    [Theory]
+    [InlineData("encounters for patients with a condition with code K1 and clinical status active")]
+    [InlineData("observations for patients with an observation with code K1 and value over 5")]
+    [InlineData("observations for patients with an observation with component code K1 and component value over 5")]
+    public void A_composite_after_a_chain_reads_back(string text)
+    {
+        var result = R4.Translate(text);
+        Assert.NotEqual(Outcome.Failed, result.Outcome);
+        foreach (var reading in result.Readings)
+        {
+            Assert.Equal(reading.Request, QueryReader.Read(reading.Query.Readable, FhirDefinitions.For(FhirVersion.R4)).Request);
+        }
+    }
 }

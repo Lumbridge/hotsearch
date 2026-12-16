@@ -349,7 +349,7 @@ internal static class RecordGrouping
         var (start, length) = SpanOf(conditions);
         var named = string.Join(" or ", element.Alternatives.Select(a =>
             types.Count == 1 ? (a.Length == 0 ? types[0] : types[0] + "." + a) : (a.Length == 0 ? "the resource itself" : a)));
-        var (one, _) = Words(record);
+        var (one, _) = Words(record, types);
         return new Message(
             Severity.Warning,
             MessageCodes.MayMatchDifferentRecords,
@@ -367,11 +367,13 @@ internal static class RecordGrouping
         return (start, conditions.Max(c => c.Start + c.Length) - start);
     }
 
-    // The singular and plural words of a noun: its type, or the link when the text names only that (whose GP's).
-    private static (string One, string Plural) Words(Noun noun, Vocabulary? vocabulary = null) =>
-        noun.Types.Count == 1 && !noun.AnyType
-            ? (string.Join(' ', ResourceNames.Words(noun.Types[0])), vocabulary?.Resources.Plural(noun.Types[0]) ?? noun.Types[0])
-            : noun.Link is { } link ? (link.Code, link.Code + "s") : ("resource", "resources");
+    // The singular and plural words of a record, from the types of all its nouns: the type when they have one, also
+    // when the text names only a link that can refer to one type; else the link (whose GP's), as when one noun has no
+    // type and the link can refer to several (R182).
+    private static (string One, string Plural) Words(Noun record, List<string> types, Vocabulary? vocabulary = null) =>
+        types.Count == 1
+            ? (string.Join(' ', ResourceNames.Words(types[0])), vocabulary?.Resources.Plural(types[0]) ?? types[0])
+            : record.Link is { } link ? (link.Code, link.Code + "s") : ("resource", "resources");
 
     // A warning for each record with two or more conditions written apart, its own or those of nouns inside it (R137).
     // A possessive or "whose P is" said again is the same record (R171). An outer record with exactly the conditions of
@@ -428,7 +430,7 @@ internal static class RecordGrouping
                 yield return new Message(
                     Severity.Warning,
                     MessageCodes.MayMatchDifferentRecords,
-                    WarningText(noun, subject, conditions, vocabulary),
+                    WarningText(noun, [.. same.Where(n => ReferenceEquals(n.Value, noun)).SelectMany(n => n.Key.Types).Distinct(StringComparer.Ordinal)], subject, conditions, vocabulary),
                     span.Start,
                     span.Length,
                     []);
@@ -511,10 +513,10 @@ internal static class RecordGrouping
 
     // R138: the type, the parameters, and what else matches. Never a value: values are health data.
     // Task 12 adds the _filter suggestion for a path of chains to this warning.
-    private static string WarningText(Noun record, Noun subject, List<ParsedCriterion> conditions, Vocabulary vocabulary)
+    private static string WarningText(Noun record, List<string> types, Noun subject, List<ParsedCriterion> conditions, Vocabulary vocabulary)
     {
         var names = conditions.Select(c => RelativeName((ParameterCriterion)c.Criterion, record)).ToList();
-        var (one, plural) = Words(record, vocabulary);
+        var (one, plural) = Words(record, types, vocabulary);
         var subjects = subject.Types.Count == 1 && !subject.AllTypes ? vocabulary.Resources.Plural(subject.Types[0]) : "resources";
         return $"FHIR checks {List(names)} of {ResourceNames.Article(one)} {one} one at a time, so they can match different {plural}: "
             + $"this also finds {subjects} with one {one} with {names[0]} and another with {names[1]}.";
