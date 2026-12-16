@@ -6,6 +6,9 @@ the search syntax. It is a .NET library and a command line.
 
 Hotsearch only writes the query. It does not send it.
 
+Try it in the browser on the [demo site](https://lumbridge.github.io/hotsearch/). The library runs in the page, so what
+you type is not sent anywhere.
+
 ## Install from source
 
 There is no published package yet. You need the .NET 10 SDK.
