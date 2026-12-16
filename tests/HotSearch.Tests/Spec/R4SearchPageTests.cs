@@ -270,6 +270,20 @@ public class R4SearchPageTests
         Assert.Equal(read, translation.Request);
     }
 
+    // The way back: the query is explained, and its English gives an equal request. No example needs raw.
+    [Theory]
+    [MemberData(nameof(Examples))]
+    public void Page_examples_explain_and_translate_back(string section, string english, string query, string? pageForm)
+    {
+        _ = (english, pageForm);
+        var explained = R4.Explain(query);
+        Assert.True(explained.English is not null, $"{section}: {query} has no English");
+        var back = R4.Translate(explained.English);
+        Assert.True(back.Outcome == Outcome.Success, $"{section}: {query}: {explained.English}: {back.Outcome}");
+        Assert.Equal(explained.Request, back.Request);
+        Assert.DoesNotContain("raw \"", explained.English, StringComparison.Ordinal);
+    }
+
     // Examples whose query Hotsearch reads and writes back, but that no English gives.
     [Theory]
     [InlineData("3.1.1.4.17", "Group?characteristic-value=gender$mixed,owner$Eve")] // "or" between two pairs gives _filter.

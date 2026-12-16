@@ -8,9 +8,9 @@ a server does, and not about the query a client writes, the page says so.
 - The `_filter` page: https://hl7.org/fhir/R4/search_filter.html
 
 The tests are in `tests/HotSearch.Tests`. The main one is `Spec/R4SearchPageTests`. It has one row for each example of
-the search page: the section, an English sentence that a person would type, and the query. For each row the test
-checks three things: the query reads with no error, it is written back exactly the same, and the English gives that
-query.
+the search page: the section, an English sentence that a person would type, and the query. For each row the tests
+check four things: the query reads with no error, it is written back exactly the same, the English gives that query,
+and the query is explained in English, without `raw`, that gives an equal search.
 
 ## What the page gets wrong
 
