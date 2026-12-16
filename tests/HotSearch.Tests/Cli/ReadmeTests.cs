@@ -115,7 +115,7 @@ public sealed partial class ReadmeTests
     /// The words of a command line, as bash and PowerShell 7 give them to the program. Only what both read the same is
     /// allowed: single quotes, double quotes with nothing that either shell changes in them, and plain words.
     /// </summary>
-    private static string[] ShellWords(string commandLine)
+    internal static string[] ShellWords(string commandLine)
     {
         var words = new List<string>();
         var i = 0;

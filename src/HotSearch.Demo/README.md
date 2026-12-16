@@ -1,8 +1,9 @@
 # Hotsearch demo site
 
-Two pages. The demo, `index.html`, is where a person who has not used Hotsearch tries it with guided examples. The
+Three pages. The demo, `index.html`, is where a person who has not used Hotsearch tries it with guided examples. The
 everyday tool, `tool/index.html`, is for people who use it every day. Both run the same translator. The library itself
 runs in the browser (Blazor WebAssembly), so there is no server part, and what a person types is not sent anywhere. The
+command line page, `command-line/index.html`, is plain HTML: how to install and use `hotsearch` in a terminal. The
 content security policy of each page makes the browser block requests to other sites.
 
 ## How the pages look
@@ -13,8 +14,12 @@ content security policy of each page makes the browser block requests to other s
   to what you get. On the demo, the heads "English" and "FHIR query" choose the side you write in, and the arrow turns
   the translation around. On the tool, the box stays on the left: while it holds a query its half turns pink and the
   answer's half white, and the arrow swaps the answer into the box.
-- Both pages have the same bar: the demo (Examples), the tool, the command line and the source on GitHub. On the demo,
-  links under the translator go to each section of examples, and after you pick one, "Back to the example" goes back.
+- Every page has the same bar: the demo (Examples), the tool, the command line page, and the source on GitHub, with
+  GitHub's logo. On the demo, links under the translator go to each section of examples, and after you pick one, "Back
+  to the example" goes back.
+- On the command line page, a run of `hotsearch` is a row of the two halves: the command in the half of the language it
+  is given, and the arrow pointing to what it prints. A test runs each one and checks that it prints what the page
+  shows.
 
 Run it:
 
@@ -24,7 +29,7 @@ dotnet run --project src/HotSearch.Demo
 
 Then open the address that it prints. To choose the address, add `--urls http://localhost:5820`. For the tool, open
 `tool/index.html` at that address: this development server answers `tool/` with the demo's page, while a static web
-server, such as GitHub Pages, answers it with the tool.
+server, such as GitHub Pages, answers it with the tool. The same goes for `command-line/index.html`.
 
 ## The everyday tool
 
@@ -61,6 +66,7 @@ demo changes on `main`. It starts to do that when Pages is turned on: Settings, 
 | `Workbench.cs` | What the translator on the page does, without the browser. |
 | `Tool/*.cs` | The tool without the browser: the guess, the URL and curl, the server's statement, the recent list. |
 | `Tool/*.razor`, `wwwroot/tool` | What the tool looks like. |
+| `wwwroot/command-line` | The command line page. Its runs are checked by `tests/HotSearch.Tests/Cli/CommandLinePageTests.cs`. |
 | `Marks.cs`, `QueryParts.cs` | The words to underline, and the parts of a query. |
 | `*.razor`, `wwwroot` | What the page looks like. |
 

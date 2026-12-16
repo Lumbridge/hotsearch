@@ -1,1 +1,104 @@
-/* The command line page. It has the demo's two sheets, and shows what to type and what hotsearch prints. */
+/* The command line page. It has the demo's two sheets: a command is in the half of the language that it is given, and
+   the arrow on the line points to what hotsearch prints, in the half of its language. */
+.command-line main {
+    padding-bottom: 3.5rem;
+}
+
+.command-line .contents {
+    padding-top: .25rem;
+}
+
+.command-line main a {
+    color: inherit;
+    text-underline-offset: .2em;
+}
+
+.command-line pre {
+    margin: 0;
+    font: 400 1rem/1.55 var(--type);
+    font-variant-ligatures: none;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.command-line code {
+    font-family: var(--type);
+    font-size: .9375em;
+    font-variant-ligatures: none;
+}
+
+.command-line pre code {
+    font-size: inherit;
+}
+
+.command-line .guide .english > * + * {
+    margin-top: .75rem;
+}
+
+.command-line .guide p, .command-line dl {
+    max-width: 36em;
+}
+
+/* Something to type that is not a run of hotsearch, and a terminal with runs whose output is in both languages. */
+.shell, .terminal {
+    padding: .75rem 1rem;
+    border-left: 3px solid var(--ink);
+    background: #eef0f5;
+}
+
+.command-line dl {
+    margin-bottom: 0;
+}
+
+.command-line dt {
+    margin-top: .75rem;
+    font-weight: 600;
+}
+
+.command-line dt:first-child {
+    margin-top: 0;
+}
+
+.command-line dd {
+    margin: .15rem 0 0;
+}
+
+/* The runs, in the two sheets */
+.guide > .sheet {
+    margin-top: .25rem;
+}
+
+.sheet + .row {
+    margin-top: 1rem;
+}
+
+.run > * {
+    padding-top: .6rem;
+    padding-bottom: .9rem;
+}
+
+.query pre {
+    color: var(--carbon);
+}
+
+/* English that hotsearch prints reads as English. */
+.english .printed, .english .printed code {
+    font: 1.1875rem/1.5 var(--form);
+}
+
+@media (max-width: 54rem) {
+    .run > * {
+        padding-top: .75rem;
+        padding-bottom: .75rem;
+    }
+
+    /* The halves of a run lie one under the other, and the arrow sits where they meet, pointing down. */
+    .run > :has(> .seam) {
+        padding-top: 1.15rem;
+    }
+
+    /* White between two runs, so that what one prints does not run into the next. */
+    .run + .run {
+        margin-top: 1rem;
+    }
+}
