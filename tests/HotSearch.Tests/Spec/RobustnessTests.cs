@@ -24,6 +24,9 @@ public class RobustnessTests(ITestOutputHelper output)
         "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789      .,;:'\"()[]{}|$\\/-_+*=<>?!&%#@~`^" +
         "‘’“” –—éǘ\t\n\r​﻿😀";
 
+    // The letters, digits and spaces at the start of Characters.
+    private const int Alphabet = 68;
+
     private static readonly string[] Sentences = [.. R4SearchPageTests.Examples().Select(row => (string)row[1])];
 
     private static readonly string[] Types =
@@ -99,6 +102,7 @@ public class RobustnessTests(ITestOutputHelper output)
     [Fact]
     public void The_texts_are_the_same_for_a_seed()
     {
+        Assert.Equal(new string(' ', 6), Characters[62..Alphabet]);
         Assert.Equal(Text(DefaultSeed, 12345), Text(DefaultSeed, 12345));
         Assert.NotEmpty(Words);
         Assert.Contains("with", Words);
@@ -121,10 +125,10 @@ public class RobustnessTests(ITestOutputHelper output)
                 var length = random.Next(1, 80);
                 for (var c = 0; c < length; c++)
                 {
-                    // Mostly letters and spaces, so that some words are read.
+                    // Mostly letters, digits and spaces, so that some words are read.
                     characters.Append(random.Next(4) == 0
                         ? Characters[random.Next(Characters.Length)]
-                        : Characters[random.Next(62)]);
+                        : Characters[random.Next(Alphabet)]);
                 }
 
                 return characters.ToString();

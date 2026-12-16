@@ -14,8 +14,10 @@ query.
 
 ## What the page gets wrong
 
-Some examples on the search page have a mistake. The tests use the corrected form, and a second test
-(`Page_mistakes_as_printed_give_a_message`) checks that the form as printed gives a warning or an error:
+Some examples on the search page have a mistake. The tests use the corrected form. A second test
+(`Page_mistakes_as_printed_give_a_message`) checks that each form as printed that names a parameter or a modifier R4
+does not have gives a warning or an error. The two forms of 3.1.1.4.19 are not in that test: `124%2CValueSet/125` reads
+as a valid query, with no message, for a value the page did not mean; the form with `%58` gives `bad-encoding`.
 
 | Section | As printed | Tested as | Why |
 |---|---|---|---|
@@ -25,7 +27,8 @@ Some examples on the search page have a mistake. The tests use the corrected for
 | 3.1.1.4.13 | `GET {base]/Observation?definition:below=http:http://acme.com/some-profile` | `PlanDefinition?definition:below=http://acme.com/some-profile` | A bracket and the URL are mistyped, and R4 Observation has no `definition` parameter. |
 | 3.1.1.4.14 | `MedicationAdministration?encounter:above=21` | `context:above=21` | In R4 the encounter of a MedicationAdministration is `context`. |
 | 3.1.1.4.16 | `_has:AuditEvent:entity:user=MyUserId` | `...:agent=MyUserId` | R4 AuditEvent has no `user` parameter. |
-| 3.1.1.4.19 | `http%58%47%47acme...` and `124%2CValueSet/125` | the correct percent codes | The percent codes are wrong. |
+| 3.1.1.4.19 | `124%2CValueSet/125` | `124%2C125` | It is given as the other form of `124,125`, so `ValueSet/` is a mistake. |
+| 3.1.1.4.19 | `http%58%47%47acme...` | the correct percent codes | The percent codes are wrong (`%58` for `:`). |
 | 3.1.1.5.4 | `_include:iterate=MedicationRequest:performer` | `MedicationRequest:intended-performer` | R4 MedicationRequest has no `performer` parameter. |
 | 3.1.1.5.4 | `Observation:related-target` | `Observation:has-member` | R4 Observation has no `related-target` parameter. |
 
@@ -96,7 +99,7 @@ throw an exception, and none may take a second. A text longer than 5,000 charact
 The number of texts and the seed are settings, so a longer run is one command (PowerShell):
 
 ```
-$env:HOTSEARCH_ROBUSTNESS_TEXTS=300000; dotnet test -c Release --filter "FullyQualifiedName~RobustnessTests"
+$env:DOTNET_DbgEnableMiniDump=1; $env:HOTSEARCH_ROBUSTNESS_TEXTS=300000; dotnet test -c Release --filter "FullyQualifiedName~RobustnessTests"
 ```
 
 A run shows only that the texts it tried do not throw. It does not show that no text can.

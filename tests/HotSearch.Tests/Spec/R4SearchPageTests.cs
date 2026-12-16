@@ -90,6 +90,10 @@ public class R4SearchPageTests
         { "3.1.1.4.10", "active patients", "Patient?active=true", null },
         { "3.1.1.4.10", "conditions with code http://acme.org/conditions/codes|ha125", "Condition?code=http://acme.org/conditions/codes|ha125", null },
         { "3.1.1.4.10", "conditions with code ha125", "Condition?code=ha125", null },
+
+        // The templates [parameter]=|[code] and [parameter]=[system]|.
+        { "3.1.1.4.10", "conditions with code ha125 with no system", "Condition?code=|ha125", null },
+        { "3.1.1.4.10", "conditions with code http://acme.org/conditions/codes|", "Condition?code=http://acme.org/conditions/codes|", null },
         { "3.1.1.4.10", "conditions with code text headache", "Condition?code:text=headache", null },
         { "3.1.1.4.10", "conditions with code in value set http://snomed.info/sct?fhir_vs=isa/126851005", "Condition?code:in=http://snomed.info/sct?fhir_vs=isa/126851005", "Condition?code:in=http%3A%2F%2Fsnomed.info%2Fsct%3Ffhir_vs%3Disa%2F126851005" },
         { "3.1.1.4.10", "conditions with code under 126851005", "Condition?code:below=126851005", null },
@@ -152,17 +156,19 @@ public class R4SearchPageTests
         { "3.1.1.4.18", "allergies without a clinical status", "AllergyIntolerance?clinical-status:missing=true", null },
         { "3.1.1.4.18", "allergies with clinical status http://terminology.hl7.org/CodeSystem/allergyintolerance-clinical|active and without a clinical status", "AllergyIntolerance?clinical-status=http://terminology.hl7.org/CodeSystem/allergyintolerance-clinical|active&clinical-status:missing=true", null },
 
-        // 3.1.1.4.19 Escaping Search Parameters. The page's percent-encoded ValueSet urls use wrong codes (%58 for ":",
-        // and 124%2CValueSet/125 for 124\,125); the page form here is the right encoding of the same query.
+        // 3.1.1.4.19 Escaping Search Parameters. The page gives 124%2CValueSet/125 as the other form of 124,125: the
+        // ValueSet/ in it is a mistake, so the page form here is 124%2C125. Its last form uses wrong percent codes (%58
+        // for ":"), so the page form of the \, example is the right encoding of the same query.
         { "3.1.1.4.19", "observations with code \"a\" or \"b\"", "Observation?code=a,b", null },
         { "3.1.1.4.19", "observations with code \"a,b\"", "Observation?code=a\\,b", null },
-        { "3.1.1.4.19", "value sets with url http://acme.org/fhir/ValueSet/123 or http://acme.org/fhir/ValueSet/124 or 125", "ValueSet?url=http://acme.org/fhir/ValueSet/123,http://acme.org/fhir/ValueSet/124,125", null },
+        { "3.1.1.4.19", "value sets with url http://acme.org/fhir/ValueSet/123 or http://acme.org/fhir/ValueSet/124 or 125", "ValueSet?url=http://acme.org/fhir/ValueSet/123,http://acme.org/fhir/ValueSet/124,125", "ValueSet?url=http://acme.org/fhir/ValueSet/123,http://acme.org/fhir/ValueSet/124%2C125" },
         { "3.1.1.4.19", "value sets with url http://acme.org/fhir/ValueSet/123 or \"http://acme.org/fhir/ValueSet/124,125\"", "ValueSet?url=http://acme.org/fhir/ValueSet/123,http://acme.org/fhir/ValueSet/124\\,125", "ValueSet?url=http%3A%2F%2Facme.org%2Ffhir%2FValueSet%2F123%2Chttp%3A%2F%2Facme.org%2Ffhir%2FValueSet%2F124%5C%2C125" },
 
         // 3.1.1.4.20 Text Search Parameters.
         { "3.1.1.4.20", "conditions with narrative mentioning \"(bone OR liver) and metastases\"", "Condition?_text=(bone OR liver) and metastases", null },
 
-        // 3.1.1.4.21 Special Parameters: near on Location (_filter is 3.1.1.4.23).
+        // 3.1.1.4.21 Special Parameters: near on Location (_filter is 3.1.1.4.23). The page has no example of near; this
+        // one is made up.
         { "3.1.1.4.21", "locations within 10 km of 52.48,-1.89", "Location?near=52.48|-1.89|10|km", null },
 
         // 3.1.1.4.22 Searching by list.
