@@ -12,6 +12,12 @@ internal enum ArrangeProblem
     /// <summary>A side of an <c>or</c> has no condition on a resource.</summary>
     NoCondition,
 
+    /// <summary>A result option or an include is straight after an <c>or</c>.</summary>
+    OptionAfterOr,
+
+    /// <summary>Only result options and includes are before an <c>or</c>.</summary>
+    OptionBeforeOr,
+
     /// <summary><c>either</c> with no <c>or</c> after it.</summary>
     EitherAlone,
 }
@@ -35,6 +41,10 @@ internal enum ArrangeProblem
 /// <c>with status final or for patients named Smith and born after 1980</c>, both conditions on the patient are on one
 /// side of the <c>or</c>. The adjectives of a noun are about the noun in every condition on it.
 /// </para>
+/// <para>
+/// A result option or an include is about the whole search: it is left out, and the conditions around it are joined as if it
+/// was not there (R186).
+/// </para>
 /// </remarks>
 internal sealed class EitherOr
 {
@@ -50,6 +60,9 @@ internal sealed class EitherOr
     private readonly Action _step;
     private readonly List<Noun> _nouns;
     private readonly HashSet<int> _bound;
+
+    // The place of each result option and include, by the token after it.
+    private readonly Dictionary<int, int> _options;
     private readonly bool _subjectAgain;
     private readonly List<ParsedCriterion> _criteria;
     private readonly List<Joint> _joints;
@@ -61,7 +74,7 @@ internal sealed class EitherOr
         _criteria = [.. criteria.OrderBy(c => c.Start)];
 
         // At one place, what joins a clause comes before "either", and that before a bracket.
-        _joints = [.. joints.OrderBy(j => j.At).ThenBy(j => j.Kind switch { JointKind.Open => 2, JointKind.Either => 1, _ => 0 })];
+        _joints = [.. joints.OrderBy(j => j.At).ThenBy(j => j.Kind switch { JointKind.Search => 3, JointKind.Open => 2, JointKind.Either => 1, _ => 0 })];
         var nouns = new HashSet<Noun>(ReferenceEqualityComparer.Instance);
         foreach (var criterion in _criteria)
         {
@@ -72,18 +85,26 @@ internal sealed class EitherOr
 
         _nouns = [.. nouns.OrderBy(n => n.Id)];
         _bound = [.. _joints.Where(j => j is { SubjectTo: >= 0, AboutBoth: false }).Select(j => j.SubjectTo)];
+        _options = _joints.Where(j => j.Kind == JointKind.Search).ToDictionary(j => j.SearchTo, j => j.At);
         _subjectAgain = _joints.Exists(j => j.SubjectTo >= 0);
     }
 
-    /// <summary>The arrangements, or why there is none.</summary>
+    // The token of the "or" that a problem is about, or -1.
+    private int ProblemAt { get; set; } = -1;
+
+    /// <summary>The arrangements, or why there is none, with the token of the <c>or</c> that this is about, or -1.</summary>
     /// <param name="tokens">The tokens of the text.</param>
     /// <param name="criteria">The criteria of a complete parse.</param>
     /// <param name="joints">How its clauses are joined.</param>
     /// <param name="step">Counts one step of work.</param>
     /// <exception cref="TooComplexException">The brackets are too deep, or <paramref name="step"/> threw it.</exception>
-    public static (List<Condition> Readings, ArrangeProblem Problem) Arrange(
-        IReadOnlyList<Token> tokens, IEnumerable<ParsedCriterion> criteria, IEnumerable<Joint> joints, Action step) =>
-        new EitherOr(tokens, step, criteria, joints).Arrange();
+    public static (List<Condition> Readings, ArrangeProblem Problem, int At) Arrange(
+        IReadOnlyList<Token> tokens, IEnumerable<ParsedCriterion> criteria, IEnumerable<Joint> joints, Action step)
+    {
+        var either = new EitherOr(tokens, step, criteria, joints);
+        var (readings, problem) = either.Arrange();
+        return (readings, problem, either.ProblemAt);
+    }
 
     private (List<Condition> Readings, ArrangeProblem Problem) Arrange()
     {
@@ -122,11 +143,14 @@ internal sealed class EitherOr
                 case JointKind.Either:
                     level.Eithers.Add((level.Items[^1], at));
                     break;
-                case JointKind.None when _bound.Contains(joint.At) || IsAboutNounBefore(joint.At, next):
+                case JointKind.Search:
+                    level.Items[^1].HasOption = true;
+                    break;
+                case JointKind.None when _bound.Contains(BeforeOptions(joint.At)) || IsAboutNounBefore(BeforeOptions(joint.At), next):
                     break;
                 default:
                     level.Items[^1].End = at;
-                    level.Items.Add(new Item(at) { Joined = joint.Kind });
+                    level.Items.Add(new Item(at) { Joined = joint.Kind, JoinedAt = joint.At, SubjectAgain = joint.SubjectTo >= 0 });
                     break;
             }
         }
@@ -135,6 +159,17 @@ internal sealed class EitherOr
         top.Items[^1].Criteria.AddRange(_criteria.Skip(next));
         var found = Finish(top, true, out var readings);
         return (readings, found);
+    }
+
+    // The token, or that of the first result option or include with only others between.
+    private int BeforeOptions(int at)
+    {
+        while (_options.TryGetValue(at, out var before))
+        {
+            at = before;
+        }
+
+        return at;
     }
 
     // True when the clause at the token is straight after a noun phrase and about that noun.
@@ -161,6 +196,7 @@ internal sealed class EitherOr
 
         // The words before the subject are about all that follows, unless the subject is said again (R185).
         var items = level.Items;
+        var start = isTop ? items[0] : null;
         List<ParsedCriterion> before = [];
         if (isTop && (items[0].IsEmpty || !_subjectAgain))
         {
@@ -168,19 +204,9 @@ internal sealed class EitherOr
             items.RemoveAt(0);
         }
 
-        for (var i = items.Count - 1; i >= 0; i--)
+        if (RemoveEmpty(items, start, level) is not ArrangeProblem.None and var problem)
         {
-            if (!items[i].IsEmpty)
-            {
-                continue;
-            }
-
-            if (IsOr(i > 0 ? items[i].Joined : JointKind.None) || IsOr(i + 1 < items.Count ? items[i + 1].Joined : JointKind.None))
-            {
-                return ArrangeProblem.NoCondition;
-            }
-
-            items.RemoveAt(i);
+            return problem;
         }
 
         if (items.Count == 0)
@@ -211,10 +237,13 @@ internal sealed class EitherOr
             eithers.Add(index);
         }
 
-        if (Shapes(items) is not { } shapes)
+        // A comma before an option can be the option's own, or end the part before it: both are readings.
+        if (Shapes(items, false) is not { } shapes || (items.Exists(i => i.AfterComma) ? Shapes(items, true) : []) is not { } ended)
         {
             return ArrangeProblem.Unclear;
         }
+
+        shapes = [.. shapes.Concat(ended).DistinctBy(s => s.Key)];
 
         var lifts = TakeOutAdjectives(items);
         foreach (var shape in shapes)
@@ -240,15 +269,56 @@ internal sealed class EitherOr
 
     private static bool IsOr(JointKind kind) => kind is JointKind.Or or JointKind.CommaOr;
 
-    // Every order of the joints of the items, or null when there are too many.
-    private List<Shape>? Shapes(List<Item> items)
+    // Takes out the items with no condition: the result options and includes, and what joins nothing. The reason when one of
+    // them is a side of an "or".
+    private ArrangeProblem RemoveEmpty(List<Item> items, Item? start, Level level)
     {
+        for (var i = items.Count - 1; i >= 0; i--)
+        {
+            var item = items[i];
+            if (!item.IsEmpty)
+            {
+                continue;
+            }
+
+            if (i > 0 && IsOr(item.Joined))
+            {
+                ProblemAt = item.JoinedAt;
+                return item.HasOption ? ArrangeProblem.OptionAfterOr : ArrangeProblem.NoCondition;
+            }
+
+            if (i + 1 < items.Count && items[i + 1] is var next && IsOr(next.Joined))
+            {
+                // "female patients sorted by name or patients born after 1980": a word before the subject is one side only when
+                // the subject is said again.
+                if (!item.HasOption || level.Eithers.Exists(e => ReferenceEquals(e.Item, item))
+                    || !items.Take(i).Any(b => !b.IsEmpty && (next.SubjectAgain || !ReferenceEquals(b, start))))
+                {
+                    ProblemAt = next.JoinedAt;
+                    return item.HasOption ? ArrangeProblem.OptionBeforeOr : ArrangeProblem.NoCondition;
+                }
+
+                next.AfterComma |= next.Joined == JointKind.Or && item.Joined is JointKind.Comma or JointKind.CommaAnd;
+            }
+
+            items.RemoveAt(i);
+        }
+
+        return ArrangeProblem.None;
+    }
+
+    // Every order of the joints of the items, or null when there are too many. With commas, one before an option ends the
+    // part before it.
+    private List<Shape>? Shapes(List<Item> items, bool commas)
+    {
+        JointKind JoinedBy(int item) => commas && items[item].AfterComma ? JointKind.CommaOr : items[item].Joined;
+
         // A comma ends the part before it, so the parts between commas are arranged first.
         var parts = new List<(JointKind Joined, bool HasOr, List<Shape> Shapes)>();
         for (var from = 0; from < items.Count;)
         {
             var to = from + 1;
-            while (to < items.Count && items[to].Joined is JointKind.None or JointKind.And or JointKind.Or)
+            while (to < items.Count && JoinedBy(to) is JointKind.None or JointKind.And or JointKind.Or)
             {
                 to++;
             }
@@ -258,7 +328,7 @@ internal sealed class EitherOr
                 return null;
             }
 
-            parts.Add((items[from].Joined, Enumerable.Range(from + 1, to - from - 1).Any(i => IsOr(items[i].Joined)), shapes));
+            parts.Add((JoinedBy(from), Enumerable.Range(from + 1, to - from - 1).Any(i => IsOr(items[i].Joined)), shapes));
             from = to;
         }
 
@@ -595,6 +665,18 @@ internal sealed class EitherOr
         public int End { get; set; } = int.MaxValue;
 
         public JointKind Joined { get; init; }
+
+        // The token of what joins it.
+        public int JoinedAt { get; init; } = -1;
+
+        // True after "or" and the subject said again.
+        public bool SubjectAgain { get; init; }
+
+        // True when a result option or an include is in it.
+        public bool HasOption { get; set; }
+
+        // True after "or" with an option before it that has a comma before it.
+        public bool AfterComma { get; set; }
 
         public List<ParsedCriterion> Criteria { get; } = [];
 

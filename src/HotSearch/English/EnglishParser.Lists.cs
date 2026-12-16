@@ -154,7 +154,18 @@ internal sealed partial class EnglishParser
 
         if (joiner == Joiner.Nor && nounEnd < 0)
         {
-            Fail(itemStart, Specific, Error(MessageCodes.AndOrUnclear, NorText, joinerAt, joinerAt + 1));
+            // "nor born after 1980" is a condition; "nor First" is a value that needs quotes.
+            var nor = Error(MessageCodes.AndOrUnclear, NorText, joinerAt, joinerAt + 1);
+            Fail(itemStart, Specific, nor);
+            var kept = _failure;
+            var conditions = new List<(Draft Draft, int Next)>();
+            Clauses(Flush(draft) with { LastComparison = null }, itemStart, true, conditions);
+            _failure = kept;
+            if (conditions.Count > 0)
+            {
+                Fail(conditions.Max(c => c.Next), Decisive, nor);
+            }
+
             return;
         }
 
@@ -169,9 +180,21 @@ internal sealed partial class EnglishParser
         var basis = open with { LastComparison = null };
         var clauses = new List<(Draft Draft, int Next)>();
         var failure = _failure;
+        _failure = null;
         _nounAfterOr = nounEnd >= 0;
         Clauses(basis, itemStart, true, clauses);
         _nounAfterOr = false;
+        var problem = _failure;
+        _failure = failure;
+        if (problem is { } found)
+        {
+            // "observations with code X or born after 1980": what is wrong is that an observation has no birth date, not that
+            // "born" has no quotes.
+            var lacking = found.Position <= itemStart + 1 && found.Message.Code is MessageCodes.UnknownParameter or MessageCodes.NotSharedByTypes
+                && DescribingWords.Any(w => IsWord(itemStart, w));
+            Fail(lacking ? itemStart + 1 : found.Position, lacking ? Decisive : found.Priority, found.Message);
+        }
+
         var merged = clauses
             .Select(c => (Added: Mergeable(basis, list, c.Draft), c.Draft, c.Next))
             .Where(c => c.Added is not null)
@@ -192,10 +215,11 @@ internal sealed partial class EnglishParser
         }
 
         results.AddRange(merged.Count > 0 ? merged : clauses.Select(c => (Join(joinerAt, c.Draft), c.Next)));
+        var afterOption = !list.TakesValues && draft.OptionEnd == list.ClauseStart;
         if (clauses.Count == 0 && nounEnd < 0 && !list.TakesValues)
         {
-            // "in list 42 or 43": nothing names what 43 is about.
-            Fail(itemStart + 1, Decisive, Error(
+            // "in list 42 or 43": nothing names what 43 is about. "only name or practitioner": a type is no condition.
+            Fail(itemStart + 1, Decisive, afterOption && _vocabulary.Resources.Match(_tokens, itemStart).Any() ? OrAfterOption(joinerAt) : Error(
                 MessageCodes.UnknownWord,
                 $"\"{_tokens[itemStart].Text}\" cannot be read here. Write a whole condition after \"{_tokens[joinerAt].Text}\", with its parameter.",
                 itemStart,
@@ -207,7 +231,7 @@ internal sealed partial class EnglishParser
             // "a patient or a group", "patients or practitioners": what is wrong is the "or", unless the word is a value.
             // One type word can be that, as "procedure" in "category imaging or procedure for patient 5".
             var canBeValue = nounAt == itemStart && TakesAnyWord(list);
-            var message = NounAfterOr(draft, joinerAt, nounAt, canBeValue ? Original(nounAt, nounEnd) : null);
+            var message = afterOption ? OrAfterOption(joinerAt) : NounAfterOr(draft, joinerAt, nounAt, canBeValue ? Original(nounAt, nounEnd) : null);
             _failure = failure;
             Fail(nounEnd, Decisive, bare && canBeValue
                 ? Error(message.Code, message.Text, nounAt, nounEnd, [Quote(nounAt, nounEnd)])

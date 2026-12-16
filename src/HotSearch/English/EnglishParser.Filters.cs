@@ -34,35 +34,40 @@ internal sealed partial class EnglishParser
             return [WithFilterNote(WithNotNotes(closed, all), joints)];
         }
 
-        var (readings, problem) = EitherOr.Arrange(_tokens, criteria, joints, Step);
+        var (readings, problem, at) = EitherOr.Arrange(_tokens, criteria, joints, Step);
         if (problem != ArrangeProblem.None)
         {
-            Fail(_tokens.Count, Decisive, Problem(problem, joints));
+            Fail(_tokens.Count, Decisive, Problem(problem, at, joints));
             return [];
         }
 
         return readings.Select(r => WithFilterNote(WithFilters(WithNotNotes(closed, r), r, joints), joints));
     }
 
-    private Message Problem(ArrangeProblem problem, List<Joint> joints)
+    private Message Problem(ArrangeProblem problem, int at, List<Joint> joints)
     {
         if (problem == ArrangeProblem.EitherAlone)
         {
             return EitherAlone(joints.FindLast(j => j.Kind == JointKind.Either)!.At);
         }
 
-        var or = joints.Find(j => j.Kind is JointKind.Or or JointKind.CommaOr)!.At;
-        return problem == ArrangeProblem.NoCondition
-            ? Error(
+        var or = at >= 0 ? at : joints.Find(j => j.Kind is JointKind.Or or JointKind.CommaOr)!.At;
+        var (code, text) = problem switch
+        {
+            ArrangeProblem.NoCondition => (
                 MessageCodes.OrNeedsFilter,
-                "\"or\" needs a condition on a resource on each side. A part that is about the whole search, such as whose record to search, cannot be one side: write it after \"and\".",
-                or,
-                or + 1)
-            : Error(
+                "\"or\" needs a condition on a resource on each side. A part that is about the whole search, such as whose record to search, cannot be one side: write it after \"and\"."),
+            ArrangeProblem.OptionAfterOr => (
+                MessageCodes.OrNeedsFilter,
+                "What is after this \"or\" is about the whole search, as sorting, a page size and an include are, so it cannot be one side of \"or\". Write a comma in place of \"or\"."),
+            ArrangeProblem.OptionBeforeOr => (
+                MessageCodes.OrNeedsFilter,
+                "What is before this \"or\" is about the whole search, as sorting, a page size and an include are, so it cannot be one side of \"or\". Write a condition before it, or a comma in place of \"or\"."),
+            _ => (
                 MessageCodes.AndOrUnclear,
-                "It is not clear which conditions \"and\" and \"or\" join here. Put brackets around the conditions that belong together, as in \"with (gender male or language FR) and born after 1980\".",
-                or,
-                or + 1);
+                "It is not clear which conditions \"and\" and \"or\" join here. Put brackets around the conditions that belong together, as in \"with (gender male or language FR) and born after 1980\"."),
+        };
+        return Error(code, text, or, or + 1);
     }
 
     // The notes that "not" also finds resources with no value (design rule 7), for the conditions in their places.

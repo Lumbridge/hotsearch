@@ -328,7 +328,8 @@ public static class MessageCodes
 
     /// <summary>
     /// Error: a type that is twice in the list of types to search, as in <c>patients or patients with gender female</c>, which
-    /// is not the same as the type once.
+    /// is not the same as the type once. A warning where the text is only a list of types, as <c>patients, observations,
+    /// patients</c> is: each type is then read once.
     /// </summary>
     public const string RepeatedType = "repeated-type";
 

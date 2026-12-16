@@ -54,8 +54,16 @@ internal sealed partial class EnglishParser
 
             if (HasTypeTwice(run))
             {
-                // No longer list can be read either.
-                RepeatedType(run);
+                // No longer list can be read either, unless the text is only the list.
+                if (OnlyTypes(run) is { } read)
+                {
+                    subjects.Add((read, _tokens.Count));
+                }
+                else
+                {
+                    RepeatedType(run);
+                }
+
                 continue;
             }
 
@@ -109,6 +117,43 @@ internal sealed partial class EnglishParser
     // made longer.
     private static bool HasTypeTwice(List<SubjectNoun> run) => run.Take(run.Count - 1).Any(n => n.Type == run[^1].Type);
 
+    // "observations, devices, devices": a list of two or more types with only commas, which the last type of the run repeats,
+    // and nothing else up to the end of the text. Then nothing that the text says is lost when each type is read once, and a
+    // warning says that it is. Else null.
+    private Draft? OnlyTypes(List<SubjectNoun> run)
+    {
+        if (run.Exists(n => n.From < n.NounStart) || run.Skip(1).Any(n => !IsWord(n.From - 1, ",")))
+        {
+            return null;
+        }
+
+        var types = run.Select(n => n.Type).ToList();
+        for (var position = run[^1].Next; position < _tokens.Count;)
+        {
+            Step();
+            if (!IsWord(position, ",") || _vocabulary.Resources.Match(_tokens, position + 1).OrderBy(m => m.Next).LastOrDefault() is not { Type: not null } last)
+            {
+                return null;
+            }
+
+            types.Add(last.Type);
+            position = last.Next;
+        }
+
+        types = [.. types.Distinct(StringComparer.Ordinal)];
+        if (types.Count < 2)
+        {
+            return null;
+        }
+
+        return Draft.ForTypes(new AllTypesScope([.. types]), types).Add(Message(
+            Severity.Warning,
+            MessageCodes.RepeatedType,
+            $"This list of types has {_vocabulary.Resources.Plural(run[^1].Type)} in it twice. Each type is read once.",
+            run[^1].From,
+            run[^1].Next));
+    }
+
     // "patients or patients with gender female": by R185 that is all patients or the female ones, so the type is never read as
     // if it were there once. "female patients or patients born after 1980" is not a list of types: something is said on both
     // sides, and the subject is said again (EnglishParser.EitherOr.cs).
@@ -125,7 +170,7 @@ internal sealed partial class EnglishParser
             return;
         }
 
-        Fail(run[^1].Next, Specific, Error(
+        Fail(run[^1].Next, Decisive, Error(
             MessageCodes.RepeatedType,
             $"This list of types has {_vocabulary.Resources.Plural(run[^1].Type)} in it twice. Write each type once, and what you say about it after it.",
             run[0].From,

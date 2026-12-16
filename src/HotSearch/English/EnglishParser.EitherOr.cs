@@ -128,11 +128,12 @@ internal sealed partial class EnglishParser
         return [(Joined(Starting(draft) with { Group = group }, JointKind.Open, at), at + 1)];
     }
 
-    // "and active": the name of a parameter that is true or false, with nothing after it.
+    // "and active": the name of a parameter that is true or false, with nothing after it. "deceased before 2020" is not that: the
+    // date would be read as another one.
     private List<(Draft Draft, int Next)> BooleanClause(Draft draft, int position, bool afterConnector)
     {
         var results = new List<(Draft Draft, int Next)>();
-        if (!afterConnector)
+        if (!afterConnector || draft.ListItemAt == position)
         {
             return results;
         }
@@ -140,7 +141,7 @@ internal sealed partial class EnglishParser
         foreach (var (parameter, _, next) in Names(draft, position))
         {
             if (parameter.Type != ParameterType.Token || !IsBoolean(parameter) || Vocabulary.IsNotAdjective(parameter.Code)
-                || !EndsClause(next) || IsWords.Match(_tokens, next).Any())
+                || !EndsClause(next) || StartsUnnamed(next) || IsWords.Match(_tokens, next).Any())
             {
                 continue;
             }
@@ -197,7 +198,7 @@ internal sealed partial class EnglishParser
         // "female patients or male patients born after 1980": with only a word before the noun on both sides, what follows can
         // be about both.
         var kind = OrAt(joinerAt);
-        var before = first || draft.Joints?.Head.SubjectTo == (kind == JointKind.CommaOr ? joinerAt - 1 : joinerAt);
+        var before = first || OnlyDescribed(draft);
         foreach (var (_, next, adjectives) in nouns)
         {
             var again = AddAdjectives(closed with { LastNoun = null, With = null, OpenValue = -1, LastComparison = null, List = null }, adjectives);
@@ -206,6 +207,19 @@ internal sealed partial class EnglishParser
         }
 
         return true;
+    }
+
+    // True when nothing is said about the subject after it was last named, but for result options and includes.
+    private bool OnlyDescribed(Draft draft)
+    {
+        var node = draft.Joints;
+        while (node is { Head.SubjectTo: < 0, Tail: { } tail })
+        {
+            node = tail;
+        }
+
+        return draft.LastNoun is null && draft.Criteria is { Head: var last } && node is { Head: var joint }
+            && last.Start < _tokens[Math.Max(joint.SubjectTo, joint.At)].Start;
     }
 
     // "patients named Smith or practitioners named Jones", "a patient or a group". With a word that could be meant as a

@@ -203,6 +203,12 @@ internal sealed record Draft(
     public Message? ListCondition { get; init; }
 
     /// <summary>
+    /// The token of the word after <c>and</c>, a comma or <c>or</c> that can go on with the list of the option or include
+    /// before it, or -1. A true-or-false word there, as in <c>only name and active</c>, is not a condition.
+    /// </summary>
+    public int ListItemAt { get; init; } = -1;
+
+    /// <summary>
     /// The dates that a sort key with no direction, or the last element after <c>only</c>, names, with the token after
     /// it; or null. A date with no name of its own straight after it can be about those dates (R169). For an element
     /// that no parameter searches, such as Observation.issued, the dates are empty, with the first token of the
@@ -474,6 +480,12 @@ internal enum JointKind
 
     /// <summary><c>either</c> before a clause.</summary>
     Either,
+
+    /// <summary>
+    /// The clause at this place is a result option or an include: it is about the whole search, and never part of an <c>or</c>
+    /// (R186). It has the joint of any clause too.
+    /// </summary>
+    Search,
 }
 
 /// <summary>What joins a clause to the one before it, or a bracket, at its place in the text.</summary>
@@ -486,6 +498,9 @@ internal sealed record Joint(JointKind Kind, int At)
 {
     /// <summary>For <c>or</c> and the subject said again, as in <c>or patients</c>, the token after that noun; else -1 (R185).</summary>
     public int SubjectTo { get; init; } = -1;
+
+    /// <summary>For a result option or an include, the token after it; else -1.</summary>
+    public int SearchTo { get; init; } = -1;
 
     /// <summary>
     /// True when a clause straight after that noun can also be about the side before, as in <c>female patients or male

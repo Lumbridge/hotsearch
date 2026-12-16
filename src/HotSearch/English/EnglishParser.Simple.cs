@@ -228,10 +228,10 @@ internal sealed partial class EnglishParser
             ? "the " + string.Join(" or ", types.Select(t => string.Join(' ', ResourceNames.Words(t))))
             : NounWords(noun);
 
-    // The warning about the clause between two tokens. The comma goes before any "and".
+    // The warning about the clause between two tokens. The comma goes before any "and" or "or".
     private Message OfOuter(OuterClause outer, int clauseStart, int end)
     {
-        var from = clauseStart - (IsWord(clauseStart - 1, "and") ? 1 : 0);
+        var from = clauseStart - (IsWord(clauseStart - 1, "and") || IsWord(clauseStart - 1, "or") ? 1 : 0);
         return Message(
             Severity.Warning,
             outer.Code,

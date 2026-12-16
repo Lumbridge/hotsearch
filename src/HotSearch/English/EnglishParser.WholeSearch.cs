@@ -43,7 +43,15 @@ internal sealed partial class EnglishParser
 
         _open = open;
         _inner = [];
-        return [.. results.Select(r => (r.Draft with { Noun = draft.Noun, OptionEnd = r.Next }, r.Next))];
+        return
+        [
+            .. results.Select(r => (r.Draft with
+            {
+                Noun = draft.Noun,
+                OptionEnd = r.Next,
+                Joints = _hasOr ? new Chain<Joint>(new Joint(JointKind.Search, position) { SearchTo = r.Next }, r.Draft.Joints) : null,
+            }, r.Next)),
+        ];
     }
 
     // The open nouns but the subject, and the resource whose id is straight before: "for patient 23".

@@ -328,6 +328,28 @@ public class ScopeTests
         Assert.Empty(message.Suggestions);
     }
 
+    // A list that is the whole text, with only commas, can lose nothing when each type is read once; a warning says so.
+    [Theory]
+    [InlineData("observations, devices, devices", "?_type=Observation,Device", "devices")]
+    [InlineData("find observations, devices, observations, patients, devices", "?_type=Observation,Device,Patient", "observations")]
+    public void A_type_twice_in_a_list_that_is_the_whole_text_is_read_once(string text, string query, string type)
+    {
+        var result = Success(text);
+        Assert.Equal(query, result.Query!.Readable);
+        var message = Assert.Single(result.Messages);
+        Assert.Equal("repeated-type", message.Code);
+        Assert.Equal(Severity.Warning, message.Severity);
+        Assert.Equal(type, At(text, message));
+        Assert.Equal(text.LastIndexOf(type, StringComparison.Ordinal), message.Start);
+    }
+
+    [Theory]
+    [InlineData("observations, devices, devices with id 5")]
+    [InlineData("observations, devices, devices, first 10")]
+    [InlineData("observations, devices and devices")]
+    [InlineData("final observations, devices, devices")]
+    public void A_type_twice_with_anything_else_is_an_error(string text) => FailedWith(text, "repeated-type");
+
     [Fact]
     public void The_longest_type_name_wins_over_an_adjective()
     {

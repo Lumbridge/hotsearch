@@ -621,7 +621,7 @@ internal sealed partial class EnglishParser
                     if (separator >= 0)
                     {
                         // R127: the reading that ends before "and" would start a condition with this key.
-                        readings[before] = EndsBeforeItem(readings[before], ConditionInListError(clauseStart, separator, at, end).Error);
+                        readings[before] = EndsBeforeItem(readings[before], ConditionInListError(clauseStart, separator, at, end).Error, at);
                         if (ValueAfterListItem(end))
                         {
                             ConditionInList(clauseStart, separator, at, end);
@@ -638,7 +638,8 @@ internal sealed partial class EnglishParser
                     List<SortKey> moreKeys = [.. keys, key];
                     List<Message> moreNotes = note is null ? notes : [.. notes, note];
                     var sorted = Sorted(draft, moreKeys) with { NamedDates = date is null ? null : ([date], end, -1, null) };
-                    readings.Add((moreNotes.Aggregate(sorted, (d, m) => d.Add(m)), end));
+                    readings.Add(EndsBeforeOr(
+                        (moreNotes.Aggregate(sorted, (d, m) => d.Add(m)), end), clauseStart, item => SortKeyReadings(draft, clauseStart, item).Select(k => k.Next)));
                     foreach (var (word, after) in ThenWords.Match(_tokens, end))
                     {
                         if (after < _tokens.Count)
@@ -780,7 +781,7 @@ internal sealed partial class EnglishParser
     }
 
     // The error of R115, and the position after the value.
-    private (Message Error, int To) ConditionInListError(int listStart, int separator, int item, int end)
+    private (Message Error, int To) ConditionInListError(int listStart, int separator, int item, int end, string joiner = "")
     {
         var to = end;
         while (to < Math.Min(end + 4, _tokens.Count) && ValueAfterListItem(to))
@@ -789,7 +790,7 @@ internal sealed partial class EnglishParser
         }
 
         var condition = Original(item, to);
-        var suggestion = $"{Original(listStart, separator)}, with {condition}";
+        var suggestion = $"{Original(listStart, separator)}, {joiner}with {condition}";
         return (Error(
             MessageCodes.ConditionInList,
             $"\"{_tokens[item].Text}\" goes on with the list, so \"{condition}\" is not a condition. To add a condition, start it with \"with\", as in \"{suggestion}\".",
@@ -800,8 +801,41 @@ internal sealed partial class EnglishParser
 
     // R127: the reading that ends a list before "and" or a comma and a list item would start a condition with the item.
     // It is kept, so that the text is ambiguous, but alone it is the error of R115.
-    private static (Draft Draft, int Next)? EndsBeforeItem((Draft Draft, int Next)? reading, Message error) =>
-        reading is { } r && r.Draft.ListCondition is null ? (r.Draft with { ListCondition = error }, r.Next) : reading;
+    private static (Draft Draft, int Next)? EndsBeforeItem((Draft Draft, int Next)? reading, Message error, int item) =>
+        reading is { } r ? (r.Draft with { ListCondition = r.Draft.ListCondition ?? error, ListItemAt = item }, r.Next) : reading;
+
+    // "only name or gender": a list goes on with "and". A condition can start with the word after "or", but that reading too is
+    // not a result alone (R127).
+    private (Draft Draft, int Next) EndsBeforeOr((Draft Draft, int Next) reading, int listStart, Func<int, IEnumerable<int>> itemEnds)
+    {
+        var end = reading.Next;
+        var or = IsWord(end, ",") ? end + 1 : end;
+        if (!IsWord(or, "or") || or + 1 == _tokens.Count)
+        {
+            return reading;
+        }
+
+        var failure = _failure;
+        var to = itemEnds(or + 1).DefaultIfEmpty(-1).Max();
+        _failure = failure;
+        if (to < 0)
+        {
+            return reading;
+        }
+
+        Fail(to, Decisive, OrAfterOption(or, suggest: true));
+        var item = IsWord(or + 1, "the") ? or + 2 : or + 1;
+        var (error, _) = ConditionInListError(listStart, end, item, to, "or ");
+        return EndsBeforeItem(reading, error, item)!.Value;
+    }
+
+    private Message OrAfterOption(int or, bool suggest = false) =>
+        Error(
+            MessageCodes.UnknownWord,
+            "\"or\" goes between two conditions, and what is before it here is about the whole search. A list of elements, sort keys or included resources goes on with \"and\".",
+            or,
+            or + 1,
+            suggest ? ["and"] : []);
 
     // "only identifier, active and link": the elements to return (R82).
     private void ElementsClause(Draft draft, int position, List<(Draft Draft, int Next)> results)
@@ -836,7 +870,7 @@ internal sealed partial class EnglishParser
                         var error = ConditionInListError(position, separator, item, found[0].Next).Error;
                         foreach (var index in before)
                         {
-                            readings[index] = EndsBeforeItem(readings[index], error);
+                            readings[index] = EndsBeforeItem(readings[index], error, item);
                         }
                     }
 
@@ -868,12 +902,13 @@ internal sealed partial class EnglishParser
                         List<string> more = elements.Contains(element) ? elements : [.. elements, element];
                         var first = readings.Count;
                         var dates = ElementDates(draft, element);
-                        readings.Add((draft with
+                        var only = draft with
                         {
                             Options = draft.Options with { Elements = new ValueList<string>(more) },
                             OpenValue = -1,
                             NamedDates = dates.Count > 0 || !Searched(draft, element) ? (dates, end, position, element) : null,
-                        }, end));
+                        };
+                        readings.Add(EndsBeforeOr((only, end), position, next => ElementsAt(draft, IsWord(next, "the") ? next + 1 : next).Select(e => e.Next)));
                         if (bare && more.Count == 1)
                         {
                             readings.AddRange(OnlyAsCriterion(draft, position, item, end).Select(r => ((Draft, int)?)r));
@@ -990,7 +1025,7 @@ internal sealed partial class EnglishParser
     // "patients, only active": the element, and also "with active true" (R82).
     private IEnumerable<(Draft Draft, int Next)> OnlyAsCriterion(Draft draft, int clauseStart, int from, int to)
     {
-        if (to < _tokens.Count && !_tokens[to].IsPunctuation && !_tokens[to].Is("and")
+        if (to < _tokens.Count && !_tokens[to].IsPunctuation && !_tokens[to].Is("and") && !_tokens[to].Is("or")
             && !(!_tokens[to].Quoted && Vocabulary.IsClauseStart(_tokens[to].Text)))
         {
             yield break;
