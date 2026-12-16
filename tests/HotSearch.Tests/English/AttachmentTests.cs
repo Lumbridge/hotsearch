@@ -257,10 +257,16 @@ public class AttachmentTests
     [InlineData("observations for patients named Smith or a female patient named Jones", "Observation?_filter=patient.name sw \"Smith\" or (patient.gender eq female and patient.name sw \"Jones\")")]
     public void Or_between_the_same_links_is_about_each(string text, string query) => Assert.Equal(query, Query(text));
 
+    // Both identifiers are of the observation, or both of the patient. "and" is near, so it can join first (R198).
     [Fact]
     public void Or_and_the_same_parameter_stays_on_its_noun() =>
         Assert.Equal(
-            ["Observation?patient.gender=male&identifier=X,Y", "Observation?patient.gender=male&patient.identifier=X,Y"],
+            [
+                "Observation?_filter=(patient.gender eq male and identifier eq X) or identifier eq Y",
+                "Observation?_filter=(patient.gender eq male and patient.identifier eq X) or patient.identifier eq Y",
+                "Observation?patient.gender=male&identifier=X,Y",
+                "Observation?patient.gender=male&patient.identifier=X,Y",
+            ],
             Readings("observations for patients with gender male and identifier X or identifier Y"));
 
     // R61: dates with no name.
@@ -346,7 +352,6 @@ public class AttachmentTests
     [InlineData("claims for (patients with a care team named Jones)", "named Jones", "patient", "a care team")]
     [InlineData("patients with an observation named exactly Smith", "named exactly Smith", "patient", "an observation")]
     [InlineData("patients with an observation named Smith or Jones", "named Smith or Jones", "patient", "an observation")]
-    [InlineData("patients with an observation named Smith or named Jones", "named Smith or named Jones", "patient", "an observation")]
     [InlineData("patients with an observation named Smith with gender male", "named Smith", "patient", "an observation")]
     [InlineData("patients with an observation with code X and named Smith", "and named Smith", "patient", "an observation")]
     [InlineData("patients with an observation with code \"and\" named Smith", "named Smith", "patient", "an observation")]

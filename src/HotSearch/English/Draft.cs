@@ -379,19 +379,16 @@ internal sealed record ListState(ItemReader Reader, string Code, int ClauseStart
     /// <summary>Whether <c>without a system</c> covers the other codes of the list (R101).</summary>
     public NoSystemShare NoSystem { get; init; }
 
-    /// <summary>
-    /// The index of the first value of the group: the values since the name was last said (R108). Nothing is shared
-    /// across a group.
-    /// </summary>
-    public int GroupStart { get; init; }
-
-    /// <summary>The parts that a value of this group has: a system, a unit, a type.</summary>
+    /// <summary>The parts that a value of this list has: a system, a unit, a type.</summary>
     public Parts Had { get; init; }
 
-    /// <summary>The parts that a value of an earlier group had, which this group does not share (R108).</summary>
+    /// <summary>
+    /// The parts that a value had before the condition was said again, as in <c>code LOINC 1234-5 or code 5678-9</c>: they
+    /// are not shared (R108).
+    /// </summary>
     public Parts Earlier { get; init; }
 
-    /// <summary>The first and next token of the ids with no type after an earlier group had one, or null.</summary>
+    /// <summary>The first and next token of the ids with no type when one had it before the condition was said again, or null.</summary>
     public (int From, int To)? TypeNotShared { get; init; }
 
     /// <summary>The resource type that was named, which the ids after it with none share; or null.</summary>

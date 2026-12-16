@@ -90,6 +90,19 @@ internal sealed partial class EnglishParser
             }
         }
 
+        // "for patient 5 or patient 6": the type can be there again before an id, which is one more value. "or for patient 6"
+        // says the condition again.
+        if (joiner == Joiner.Or && list.Reader.LinkType is { } linked
+            && _vocabulary.Resources.Match(_tokens, itemStart).Where(m => m.Type == linked && m.Next < _tokens.Count && IdToken(m.Next) is not null).ToList() is { Count: > 0 } named)
+        {
+            foreach (var value in named.SelectMany(m => ReadItem(draft, list.Reader with { Negated = false }, m.Next)))
+            {
+                AddItem(draft, list, joinerAt, itemStart, value, ListNeeds.None, results);
+            }
+
+            return;
+        }
+
         // "or a patient born after 1980" is the subject, unless a patient linked to it was named before.
         var again = joiner == Joiner.Or && SubjectAgain(draft, joinerAt, itemStart, results);
         if (again && !NounsAround(draft.LastNoun).Any(n => n.Types.Contains(SubjectOf(draft).Types[0])))
@@ -169,8 +182,8 @@ internal sealed partial class EnglishParser
             return;
         }
 
-        // "or" and a clause: the same parameter and modifier adds to the list; else the clauses are joined with "or",
-        // which needs _filter.
+        // "or" and a clause: the clauses are joined with "or". Where nothing else is near, the same parameter and modifier is
+        // one list at the end (WithFilters); else the "or" needs _filter.
         // A noun with nothing said about it ends here, as it does before "and".
         if (CloseUnused(Flush(draft), itemStart) is not { } open)
         {
@@ -195,26 +208,23 @@ internal sealed partial class EnglishParser
             Fail(lacking ? itemStart + 1 : found.Position, lacking ? Decisive : found.Priority, found.Message);
         }
 
-        var merged = clauses
-            .Select(c => (Added: Mergeable(basis, list, c.Draft), c.Draft, c.Next))
-            .Where(c => c.Added is not null)
-            .Select(c => (MergeClause(draft, list, basis, c.Draft, c.Added!, c.Next, needs), c.Next))
-            .ToList();
-
-        // "identifier X or identifier Y" is one list, not a condition on another noun that also has an identifier.
-        if (merged.Count == 0 && joiner == Joiner.Or && list.Needs != ListNeeds.Nor)
+        if (joiner == Joiner.Or && list.Needs != ListNeeds.Nor)
         {
-            clauses = SameLink(basis, AfterComma(basis, joinerAt, itemStart, clauses));
+            clauses = AfterComma(basis, joinerAt, itemStart, clauses);
         }
 
+        // "identifier X or identifier Y" says the same condition again, not one on another noun that also has an identifier.
+        var same = clauses.Where(c => SaysAgain(basis, list, c.Draft)).Select(c => (SaidAgain(list, c.Draft), c.Next)).ToList();
+        clauses = same.Count > 0 ? same : SameLink(basis, clauses);
+
         // "neither male or born after 1980" and "neither male nor an observation" are not read as either.
-        if (merged.Count == 0 && clauses.Count > 0 && (joiner == Joiner.Nor || list.Needs == ListNeeds.Nor))
+        if (same.Count == 0 && clauses.Count > 0 && (joiner == Joiner.Nor || list.Needs == ListNeeds.Nor))
         {
             Fail(clauses.Max(c => c.Next), Decisive, Error(MessageCodes.AndOrUnclear, NorText, joinerAt, joinerAt + 1));
             return;
         }
 
-        results.AddRange(merged.Count > 0 ? merged : clauses.Select(c => (Join(joinerAt, c.Draft), c.Next)));
+        results.AddRange(clauses.Select(c => (Join(joinerAt, c.Draft), c.Next)));
         var afterOption = !list.TakesValues && draft.OptionEnd == list.ClauseStart;
         if (clauses.Count == 0 && nounEnd < 0 && !list.TakesValues)
         {
@@ -479,7 +489,7 @@ internal sealed partial class EnglishParser
         // An id of a linked resource, or one with the type that the link names, shares only that type.
         if (list.Reader is { LinkType: { } linked, LinkIds: not LinkIds.Reference })
         {
-            if (!_tokens[value.From].Text.Contains('/', StringComparison.Ordinal))
+            if (plainValue && !_tokens[value.From].Text.Contains('/', StringComparison.Ordinal))
             {
                 notes.Add(TypeNote(value, linked));
             }
@@ -586,7 +596,7 @@ internal sealed partial class EnglishParser
                 return [(value, draft, next, notes)];
             }
 
-            var all = MapList(draft, list, list.GroupStart, v => v is TokenValue { System: null, Code: not null } t ? t with { System = string.Empty } : v);
+            var all = MapList(draft, list, 0, v => v is TokenValue { System: null, Code: not null } t ? t with { System = string.Empty } : v);
             return
             [
                 (value, all, next with { NoSystem = NoSystemShare.Shared }, notes),
@@ -633,6 +643,14 @@ internal sealed partial class EnglishParser
             run.From,
             run.To);
 
+    private Message UnitNotShared(UnitRun run) =>
+        Message(
+            Severity.Note,
+            MessageCodes.UnitNotShared,
+            $"\"{Original(run.From, run.To)}\" is read with no unit: a unit is not shared across a name that is said again. Give the unit for each number, or name the parameter once.",
+            run.From,
+            run.To);
+
     private Message NotSharedNote((int From, int To) run) =>
         Message(
             Severity.Note,
@@ -643,22 +661,17 @@ internal sealed partial class EnglishParser
 
     // The draft and list with what the list left open settled before it closes or another clause joins it: numbers
     // with no unit after a unit take that unit, and codes, numbers and ids that did not take a part of an earlier group
-    // get their note. True for laterUnit when the clause after it, with the name said again, has a unit (R108).
-    private (Draft Draft, ListState List) Settle(Draft draft, ListState list, bool laterUnit = false)
+    // get their note (R108).
+    private (Draft Draft, ListState List) Settle(Draft draft, ListState list)
     {
         if (list.Unitless is { } run && list.Unit is { } unit)
         {
             draft = GiveUnit(draft, list, run, unit).Add(UnitRunNote(run, unit, "given before it"));
             list = list with { Unitless = null };
         }
-        else if (list.Unitless is { } numbers && (laterUnit || list.Earlier.HasFlag(Parts.Unit)))
+        else if (list.Unitless is { } numbers && list.Earlier.HasFlag(Parts.Unit))
         {
-            draft = draft.Add(Message(
-                Severity.Note,
-                MessageCodes.UnitNotShared,
-                $"\"{Original(numbers.From, numbers.To)}\" is read with no unit: a unit is not shared across a name that is said again. Give the unit for each number, or name the parameter once.",
-                numbers.From,
-                numbers.To));
+            draft = draft.Add(UnitNotShared(numbers));
             list = list with { Unitless = null };
         }
 
@@ -805,69 +818,40 @@ internal sealed partial class EnglishParser
         }
     }
 
-    // The criterion that a clause after "or" added, when it can be a value of the list: one value of the same
-    // parameter of the same noun with the same modifier, on a list that is not negated and has no range. Else null.
-    // "for observation 5 or for observation 6" names two nouns, but asks for one of either id.
-    private static ParsedCriterion? Mergeable(Draft basis, ListState list, Draft read)
-    {
-        if (list.Reader.Negated || list.Range || !list.TakesValues
-            || read.Criteria is not { } criteria || !ReferenceEquals(criteria.Tail, basis.Criteria)
-            || read.List is not { Reader.Negated: false, Range: false, Needs: ListNeeds.None, TakesValues: true }
-            || criteria.Head.Criterion is not ParameterCriterion { Values.Count: 1 } criterion
-            || criterion.Code != list.Code || criterion.Modifier != list.Reader.Modifier
-            || basis.Criteria is not { Head: { Criterion: ParameterCriterion before } } || !criterion.Steps.Equals(before.Steps)
-            || !(ReferenceEquals(criteria.Head.Noun, basis.Criteria.Head.Noun) || (list.Reader.LinkType is not null && read.List.Reader.LinkType is not null)))
-        {
-            return null;
-        }
+    // True when a clause after "or" says the condition of the list again: one value of the same parameter of the same noun with
+    // the same modifier, on a list that is not negated and has no range (R42). "for observation 5 or for observation 6" names
+    // two nouns, but asks for one of either id.
+    private static bool SaysAgain(Draft basis, ListState list, Draft read) =>
+        !list.Reader.Negated && !list.Range && list.TakesValues
+        && read.Criteria is { } criteria && ReferenceEquals(criteria.Tail, basis.Criteria)
+        && read.List is { Reader.Negated: false, Range: false, Needs: ListNeeds.None, TakesValues: true }
+        && criteria.Head.Criterion is ParameterCriterion { Values.Count: 1 } criterion
+        && criterion.Code == list.Code && criterion.Modifier == list.Reader.Modifier
+        && basis.Criteria is { Head: { Criterion: ParameterCriterion before } head } && criterion.Steps.Equals(before.Steps)
+        && (ReferenceEquals(criteria.Head.Noun, head.Noun) || (list.Reader.LinkType is not null && read.List.Reader.LinkType is not null));
 
-        return criteria.Head;
-    }
-
-    // The list with the value of a clause after "or", and the messages of the clause.
-    private Draft MergeClause(Draft draft, ListState list, Draft basis, Draft read, ParsedCriterion added, int next, ListNeeds needs)
+    // The clause that says the condition of the list again. It shares nothing with the values before it (R108), and the notes
+    // say so for a part that one of them has and the other has not.
+    private Draft SaidAgain(ListState list, Draft read)
     {
-        // A clause with its own name starts a new group, which shares nothing with the values before it (R108).
         var own = read.List!;
-        (draft, list) = Settle(draft, list, own.Had.HasFlag(Parts.Unit));
-        var messages = new List<Message>();
-        for (var node = read.Messages; node is not null && !ReferenceEquals(node, basis.Messages); node = node.Tail)
+        if (own.Had.HasFlag(Parts.Unit) && list is { Unitless: { } numbers, Unit: null } && !list.Earlier.HasFlag(Parts.Unit))
         {
-            messages.Add(node.Head);
+            read = read.Add(UnitNotShared(numbers));
         }
 
-        var merged = Merge(draft, ((ParameterCriterion)added.Criterion).Values[0], added.Start + added.Length, added.ValueStart + added.ValueLength);
-        for (var i = messages.Count - 1; i >= 0; i--)
-        {
-            merged = merged.Add(messages[i]);
-        }
-
-        var value = ((ParameterCriterion)added.Criterion).Values[0];
+        var value = ((ParameterCriterion)read.Criteria!.Head.Criterion).Values[0];
         var earlier = list.Earlier | list.Had;
         var noSystem = earlier.HasFlag(Parts.System) && value is TokenValue { System: null, Code: not null };
         var noType = earlier.HasFlag(Parts.Type) && value is ReferenceValue { Type: null } && own.Reader.LinkType is null;
-        return merged with
+        return read with
         {
-            OpenValue = read.OpenValue,
-            DateOrder = read.DateOrder,
-            LastComparison = read.LastComparison,
-            List = list with
+            List = own with
             {
-                Values = list.Values + 1,
-                End = next,
-                Needs = needs,
-                Compared = own.Compared,
-                System = own.System,
+                Earlier = earlier,
                 Written = own.Written || noSystem,
                 NotShared = noSystem ? (own.HeadTo, own.End) : null,
-                NoSystem = own.NoSystem,
-                GroupStart = list.Values,
-                Had = own.Had,
-                Earlier = earlier,
-                Type = own.Type,
                 TypeNotShared = noType ? (own.HeadTo, own.End) : null,
-                Unit = own.Unit,
-                Unitless = own.Unitless is { } run ? run with { Index = list.Values } : null,
             },
         };
     }

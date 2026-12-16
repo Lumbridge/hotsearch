@@ -26,6 +26,7 @@ internal sealed partial class EnglishParser
             return [];
         }
 
+        closed = WithValuesOnce(closed);
         var criteria = closed.CriteriaInOrder();
         var joints = Chain<Joint>.InOrder(closed.Joints);
         if (!joints.Exists(j => j.Kind is JointKind.Or or JointKind.CommaOr or JointKind.Either))
@@ -43,6 +44,25 @@ internal sealed partial class EnglishParser
 
         return readings.Select(r => WithFilterNote(WithFilters(WithNotNotes(closed, r), r, joints), joints));
     }
+
+    // "female patients or female patients", "named Smith or Smith": a value that is there twice is written once.
+    private static Draft WithValuesOnce(Draft draft)
+    {
+        Chain<ParsedCriterion>? criteria = null;
+        var changed = false;
+        foreach (var parsed in draft.CriteriaInOrder())
+        {
+            var once = parsed.Criterion is ParameterCriterion { Values.Count: > 1 } criterion && Once(criterion.Values) is var values && values.Count < criterion.Values.Count
+                ? parsed with { Criterion = criterion with { Values = values } }
+                : parsed;
+            changed |= !ReferenceEquals(once, parsed);
+            criteria = new Chain<ParsedCriterion>(once, criteria);
+        }
+
+        return changed ? draft with { Criteria = criteria } : draft;
+    }
+
+    private static ValueList<SearchValue> Once(IEnumerable<SearchValue> values) => [.. values.Distinct()];
 
     private Message Problem(ArrangeProblem problem, int at, List<Joint> joints)
     {
@@ -113,7 +133,7 @@ internal sealed partial class EnglishParser
         foreach (var part in conditions.Kind == ConditionKind.All ? conditions.Parts : [conditions])
         {
             Step();
-            criteria = new Chain<ParsedCriterion>(part.Criterion ?? AsList(part, all) ?? AsFilter(part, all, subject, joints), criteria);
+            criteria = new Chain<ParsedCriterion>(part.Criterion ?? AsList(part, all) ?? AsFilter(part.Once(), all, subject, joints), criteria);
         }
 
         return draft with { Criteria = criteria, Joints = null };
@@ -147,10 +167,12 @@ internal sealed partial class EnglishParser
         }
 
         var end = parts.Max(p => p.Start + p.Length);
-        return new ParsedCriterion(
-            first with { Values = [.. parts.SelectMany(p => ((ParameterCriterion)p.Criterion).Values)] }, head.Start, end - head.Start, head.Noun)
+        return head with
         {
-            LinkType = head.LinkType,
+            Criterion = first with { Values = Once(parts.SelectMany(p => ((ParameterCriterion)p.Criterion).Values)) },
+            Length = end - head.Start,
+            ValueLength = head.ValueStart < 0 ? 0 : parts.Max(p => p.ValueStart + p.ValueLength) - head.ValueStart,
+            Raw = parts.Exists(p => p.Raw),
         };
 
         bool IsInside(Noun? noun)
@@ -184,6 +206,11 @@ internal sealed partial class EnglishParser
         var ors = joints.FindAll(j => j.Kind is JointKind.Or or JointKind.CommaOr);
         var at = (ors.Find(j => _tokens[j.At].Start > start) ?? ors[0]).At;
         var text = $"\"or\" here needs _filter, which cannot say {what}.";
+        if (SaysAgain(either))
+        {
+            advice += " To give one condition several values, write its name once, as in \"gender male or female\".";
+        }
+
         return new ParsedCriterion(new RawCriterion(string.Empty, string.Empty), start, end - start, subject)
         {
             Conditions = either,
@@ -191,6 +218,13 @@ internal sealed partial class EnglishParser
             RefusedWithLink = builder.RefusedReverse is { } link ? [.. OtherDirection(link, text)] : [],
         };
     }
+
+    // True where the condition after an "or" is the one before it with another value, as in "with gender male or with gender
+    // female with an observation".
+    private static bool SaysAgain(Condition either) =>
+        either.Parts.Zip(either.Parts.Skip(1)).Any(p => p.First.Criteria().Last() is { Criterion: ParameterCriterion before } first
+            && p.Second.Criteria().First() is { Criterion: ParameterCriterion after } second
+            && ReferenceEquals(first.Noun, second.Noun) && before.Code == after.Code && before.Modifier == after.Modifier);
 
     // "observations with an encounter": the encounter that the observation refers to, or one that refers to the observation,
     // which _filter cannot say. For each parameter of the first direction, the error that names it with "via". None when the

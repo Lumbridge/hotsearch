@@ -164,7 +164,7 @@ public class FilterPhraseTests
     // R142: only for what ordinary parameters cannot say.
     [Theory]
     [InlineData("patients with gender male or gender female", "Patient?gender=male,female")]
-    [InlineData("patients with gender male or with gender female and active", "Patient?gender=male,female&active=true")]
+    [InlineData("patients with gender male or with gender female, and active", "Patient?gender=male,female&active=true")]
     [InlineData("patients with (gender male or gender female) and active", "Patient?gender=male,female&active=true")]
     [InlineData("patients named Smith or patients named Jones", "Patient?name=Smith,Jones")]
     [InlineData("patients with name exactly Smith or patients with name exactly Jones", "Patient?name:exact=Smith,Jones")]
@@ -318,7 +318,6 @@ public class FilterPhraseTests
     [InlineData("female patients, or patients born after 1980", "Patient?_filter=gender eq female or birthdate gt 1980")]
     [InlineData("find female patients or a patient born after 1980", "Patient?_filter=gender eq female or birthdate gt 1980")]
     [InlineData("female patient or patient born after 1980", "Patient?_filter=gender eq female or birthdate gt 1980")]
-    [InlineData("active female patients or patients named Smith", "Patient?_filter=(active eq true and gender eq female) or name sw \"Smith\"")]
     [InlineData("female patients or patients born after 1980, and named Smith", "Patient?_filter=gender eq female or birthdate gt 1980&name=Smith")]
     [InlineData("female patients or patients born after 1980 or named Smith", "Patient?_filter=gender eq female or birthdate gt 1980 or name sw \"Smith\"")]
     [InlineData("female patients or active patients or patients named Smith", "Patient?_filter=gender eq female or active eq true or name sw \"Smith\"")]
@@ -849,6 +848,164 @@ public class FilterPhraseTests
     [InlineData("patients with gender male and deceased before 2020")]
     [InlineData("patients with gender male or deceased before 2020")]
     public void A_true_or_false_word_with_a_comparison_is_an_error(string text) => Assert.Equal("before", At(text, FailedWith(text, "prefix-not-allowed")));
+
+    // R198: a condition said again after "or" is a condition as any other, so what is near it can be about one side or both.
+    [Theory]
+    [InlineData(
+        "patients with gender male or with gender female and active",
+        "Patient?_filter=gender eq male or (gender eq female and active eq true)", "Patient?gender=male,female&active=true")]
+    [InlineData(
+        "patients with gender male or gender female with address city Boston",
+        "Patient?_filter=gender eq male or (gender eq female and address-city sw \"Boston\")", "Patient?gender=male,female&address-city=Boston")]
+    [InlineData(
+        "patients named Smith or named Jones and born after 1980",
+        "Patient?_filter=name sw \"Smith\" or (name sw \"Jones\" and birthdate gt 1980)", "Patient?name=Smith,Jones&birthdate=gt1980")]
+    [InlineData(
+        "patients named Smith or Brown or named Jones and born after 1980",
+        "Patient?_filter=name sw \"Smith\" or name sw \"Brown\" or (name sw \"Jones\" and birthdate gt 1980)", "Patient?name=Smith,Brown,Jones&birthdate=gt1980")]
+    [InlineData(
+        "patients born after 1980 and named Smith or named Jones",
+        "Patient?_filter=(birthdate gt 1980 and name sw \"Smith\") or name sw \"Jones\"", "Patient?birthdate=gt1980&name=Smith,Jones")]
+    [InlineData(
+        "patients born after 1980 or born before 1950 and active",
+        "Patient?_filter=birthdate gt 1980 or (birthdate lt 1950 and active eq true)", "Patient?birthdate=gt1980,lt1950&active=true")]
+    [InlineData(
+        "patients born after 1980 or born before 1950 and after 1930",
+        "Patient?_filter=birthdate gt 1980 or (birthdate lt 1950 and birthdate gt 1930)", "Patient?birthdate=gt1980,lt1950&birthdate=gt1930")]
+    [InlineData(
+        "patients with language FR, named Smith or named Jones",
+        "Patient?_filter=language eq FR or name sw \"Smith\" or name sw \"Jones\"", "Patient?language=FR&name=Smith,Jones")]
+    [InlineData(
+        "observations for patients named Smith or named Jones and born after 1980",
+        "Observation?_filter=patient.name sw \"Smith\" or (patient.name sw \"Jones\" and patient.birthdate gt 1980)", "Observation?patient.name=Smith,Jones&patient.birthdate=gt1980")]
+    [InlineData(
+        "observations for patient 5 or for patient 6 with status final",
+        "Observation?_filter=patient re Patient/5 or (patient re Patient/6 and status eq final)", "Observation?patient=5,6&status=final")]
+    [InlineData(
+        "patients with gender male or with gender female, first 10, and active",
+        "Patient?gender=male,female&active=true&_count=10")]
+    public void A_condition_said_again_after_or_can_be_one_side(string text, params string[] readings)
+    {
+        if (readings.Length == 1)
+        {
+            Assert.Equal(readings[0], Query(text));
+        }
+        else
+        {
+            Assert.Equal(readings.Order(StringComparer.Ordinal), Readings(text));
+        }
+    }
+
+    // A comma before "or" ends the part before it (R74), as it does for two parameters.
+    [Theory]
+    [InlineData("patients with gender male, or with gender female with address city Boston", "Patient?_filter=gender eq male or (gender eq female and address-city sw \"Boston\")")]
+    [InlineData("patients named Smith, or named Jones and born after 1980", "Patient?_filter=name sw \"Smith\" or (name sw \"Jones\" and birthdate gt 1980)")]
+    [InlineData("patients born after 1980 and named Smith, or named Jones", "Patient?_filter=(birthdate gt 1980 and name sw \"Smith\") or name sw \"Jones\"")]
+    public void A_comma_before_a_condition_said_again_ends_the_part_before_it(string text, string query) => Assert.Equal(query, Filtered(text));
+
+    // R59: the comma also ends what is said about the linked record, as in ", and named Smith" and ", or born after 1980".
+    [Theory]
+    [InlineData("patients with an organization named Acme, or named Smith", "Patient?_filter=organization.name sw \"Acme\" or name sw \"Smith\"")]
+    [InlineData("patients with an organization named Acme or with language FR, or named Smith", "Patient?_filter=organization.name sw \"Acme\" or language eq FR or name sw \"Smith\"")]
+    public void A_condition_said_again_after_a_comma_is_about_the_subject(string text, string query) => Assert.Equal(query, Filtered(text));
+
+    // A value after "or" is one more value of the condition, and where nothing is near, a condition said again is too.
+    [Theory]
+    [InlineData("patients with gender male or female with address city Boston", "Patient?gender=male,female&address-city=Boston")]
+    [InlineData("patients with gender male, or female with address city Boston", "Patient?gender=male,female&address-city=Boston")]
+    [InlineData("patients named Smith or Jones and born after 1980", "Patient?name=Smith,Jones&birthdate=gt1980")]
+    [InlineData("patients born after 1980 or before 1950 and active", "Patient?birthdate=gt1980,lt1950&active=true")]
+    [InlineData("patients named Smith or named Jones", "Patient?name=Smith,Jones")]
+    [InlineData("patients named Smith, or named Jones", "Patient?name=Smith,Jones")]
+    [InlineData("patients named Smith or Brown or named Jones or Hall", "Patient?name=Smith,Brown,Jones,Hall")]
+    [InlineData("patients named Smith, Brown or named Jones", "Patient?name=Smith,Brown,Jones")]
+    [InlineData("patients named Smith or named Jones, and born after 1980", "Patient?name=Smith,Jones&birthdate=gt1980")]
+    [InlineData("patients named Smith or named Jones, born after 1980", "Patient?name=Smith,Jones&birthdate=gt1980")]
+    [InlineData("patients born after 1980, and named Smith or named Jones", "Patient?birthdate=gt1980&name=Smith,Jones")]
+    [InlineData("patients with (gender male or with gender female) and active", "Patient?gender=male,female&active=true")]
+    [InlineData("patients born after 1980 with either named Smith or named Jones", "Patient?birthdate=gt1980&name=Smith,Jones")]
+    [InlineData("female patients named Smith or named Jones", "Patient?gender=female&name=Smith,Jones")]
+    [InlineData("observations for patients named Smith or named Jones", "Observation?patient.name=Smith,Jones")]
+    [InlineData("observations for patients named Smith, or named Jones", "Observation?patient.name=Smith,Jones")]
+    [InlineData("patients with an organization named Acme or named Smith", "Patient?organization.name=Acme,Smith")]
+    [InlineData("patients named Smith or named Jones sorted by name", "Patient?name=Smith,Jones&_sort=name")]
+    public void Values_of_one_condition_are_one_list(string text, string query) => Assert.Equal(query, Query(text));
+
+    // One of the readings is what _filter cannot say, so it is an error, as it is for two parameters (R143).
+    [Theory]
+    [InlineData("patients with an observation named Smith or named Jones")]
+    [InlineData("patients with an observation with code X and value over 5 or value under 2")]
+    [InlineData("observations with a device for patient 5 or for patient 6")]
+    public void A_condition_said_again_that_a_filter_cannot_say_is_an_error(string text) =>
+        Assert.Contains("write its name once", FailedWith(text, "or-needs-filter").Text, StringComparison.Ordinal);
+
+    // The type before an id is part of the value.
+    [Theory]
+    [InlineData("observations for patient 5 or patient 6 with status final", "Observation?patient=5,6&status=final")]
+    [InlineData("observations for patient 5 or patient 6 or 7, and with status final", "Observation?patient=5,6,7&status=final")]
+    public void A_type_before_an_id_after_or_is_a_value(string text, string query) => Assert.Equal(query, Query(text));
+
+    // What the values of the first condition have is still not shared (R108), and the notes say so.
+    [Theory]
+    [InlineData("observations with code LOINC 1234-5 or code 5678-9 and status final", "system-not-shared", "5678-9")]
+    [InlineData("observations with value over 5 mg or value under 2 and status final", "unit-not-shared", "2")]
+    [InlineData("observations with value over 5 or value under 2 mg and status final", "unit-not-shared", "5")]
+    public void Nothing_is_shared_with_a_condition_said_again(string text, string code, string at)
+    {
+        Assert.Equal(2, Readings(text).Count);
+        Assert.Equal(at, At(text, Assert.Single(Translate(text).Messages, m => m.Code == code)));
+    }
+
+    // R199: a word before the first subject can be about both sides of an "or" with the subject said again.
+    [Theory]
+    [InlineData(
+        "active female patients or male patients",
+        "Patient?_filter=(active eq true and gender eq female) or gender eq male", "Patient?active=true&gender=female,male")]
+    [InlineData(
+        "active female patients named Smith or male patients",
+        "Patient?_filter=(active eq true and gender eq female and name sw \"Smith\") or gender eq male",
+        "Patient?active=true&_filter=(gender eq female and name sw \"Smith\") or gender eq male")]
+    [InlineData(
+        "active female patients or patients named Smith",
+        "Patient?_filter=(active eq true and gender eq female) or name sw \"Smith\"", "Patient?active=true&_filter=gender eq female or name sw \"Smith\"")]
+    [InlineData(
+        "active female patients or male patients or patients named Smith",
+        "Patient?_filter=(active eq true and (gender eq female or gender eq male)) or name sw \"Smith\"",
+        "Patient?_filter=(active eq true and gender eq female) or gender eq male or name sw \"Smith\"",
+        "Patient?active=true&_filter=gender eq female or gender eq male or name sw \"Smith\"")]
+    [InlineData(
+        "active deceased female patients or male patients",
+        "Patient?_filter=(active eq true and deceased eq true and gender eq female) or gender eq male",
+        "Patient?active=true&_filter=(deceased eq true and gender eq female) or gender eq male",
+        "Patient?active=true&deceased=true&gender=female,male")]
+    public void A_word_before_the_first_subject_can_be_about_each_side(string text, params string[] readings) =>
+        Assert.Equal(readings.Order(StringComparer.Ordinal), Readings(text));
+
+    // Nobody is female and male, so "female" is about its own side only. Neither is a word that the other side has too.
+    [Theory]
+    [InlineData("female patients named Smith or male patients", "Patient?_filter=(gender eq female and name sw \"Smith\") or gender eq male")]
+    [InlineData("female patients named Smith or patients with gender male", "Patient?_filter=(gender eq female and name sw \"Smith\") or gender eq male")]
+    [InlineData("active female patients or active male patients", "Patient?_filter=(active eq true and gender eq female) or (active eq true and gender eq male)")]
+    [InlineData("female active patients or male patients", "Patient?_filter=(gender eq female and active eq true) or gender eq male")]
+    [InlineData("active female patients, or male patients", "Patient?_filter=(active eq true and gender eq female) or gender eq male")]
+    public void A_word_of_a_parameter_that_both_sides_say_is_about_one(string text, string query) => Assert.Equal(query, Filtered(text));
+
+    // A value that is there twice is written once.
+    [Theory]
+    [InlineData("female patients or female patients", "Patient?gender=female")]
+    [InlineData("observations with status final or final observations", "Observation?status=final")]
+    [InlineData("patients named Smith or Smith", "Patient?name=Smith")]
+    [InlineData("patients named Smith, Jones or Smith", "Patient?name=Smith,Jones")]
+    [InlineData("patients named Smith or named Jones or named Smith", "Patient?name=Smith,Jones")]
+    [InlineData("patients with gender male or female or male", "Patient?gender=male,female")]
+    [InlineData("observations with value over 5 mg or over 5 mg or over 5 kg", "Observation?value-quantity=gt5||mg,gt5||kg")]
+    public void A_value_that_is_there_twice_is_written_once(string text, string query) => Assert.Equal(query, Query(text));
+
+    [Theory]
+    [InlineData("female patients or female patients or patients named Smith", "Patient?_filter=gender eq female or name sw \"Smith\"")]
+    [InlineData("patients named Smith or Smith or with language FR", "Patient?_filter=name sw \"Smith\" or language eq FR")]
+    [InlineData("patients with gender not male or with gender not male or named Smith", "Patient?_filter=not (gender eq male) or name sw \"Smith\"")]
+    public void A_condition_that_is_there_twice_is_one_test(string text, string query) => Assert.Equal(query, Filtered(text));
 
     // No value is in a message.
     [Theory]

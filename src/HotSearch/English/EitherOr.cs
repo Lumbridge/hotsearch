@@ -45,6 +45,10 @@ internal enum ArrangeProblem
 /// A result option or an include is about the whole search: it is left out, and the conditions around it are joined as if it
 /// was not there (R186).
 /// </para>
+/// <para>
+/// Where the subject is said again after <c>or</c>, a word before the first one can be about both: <c>active female patients or
+/// male patients</c> has a reading where the men are active too (R199). But <c>female</c> is about the first side only.
+/// </para>
 /// </remarks>
 internal sealed class EitherOr
 {
@@ -219,6 +223,7 @@ internal sealed class EitherOr
             return ArrangeProblem.None;
         }
 
+        var words = ReferenceEquals(items[0], start) ? SplitWords(items) : 0;
         var eithers = new List<int>();
         foreach (var (item, at) in level.Eithers)
         {
@@ -244,6 +249,10 @@ internal sealed class EitherOr
         }
 
         shapes = [.. shapes.Concat(ended).DistinctBy(s => s.Key)];
+        if (shapes.FindAll(s => !IsAboutBothInVain(s, words, items)) is { Count: > 0 } sensible)
+        {
+            shapes = sensible;
+        }
 
         var lifts = TakeOutAdjectives(items);
         foreach (var shape in shapes)
@@ -268,6 +277,51 @@ internal sealed class EitherOr
     }
 
     private static bool IsOr(JointKind kind) => kind is JointKind.Or or JointKind.CommaOr;
+
+    // "active female patients or male patients": makes an item of each word before the first subject that can be about the side
+    // after the "or" too, and one of the words from the first that cannot, because that side says the same parameter (R199).
+    // Gives the number of items with these words, or 0 where a comma is before the "or": the words are then about one side.
+    private static int SplitWords(List<Item> items)
+    {
+        var or = items.FindIndex(i => IsOr(i.Joined));
+        if (or < 0 || items.Take(or + 1).Any(i => i.Joined is JointKind.Comma or JointKind.CommaAnd or JointKind.CommaOr))
+        {
+            return 0;
+        }
+
+        var end = items.FindIndex(or + 1, i => IsOr(i.Joined));
+        var side = items.GetRange(or, (end < 0 ? items.Count : end) - or);
+        var first = items[0];
+        var words = 1;
+        while (first.Criteria.Count > 1 && !side.Exists(i => i.Says(first.Criteria[0])))
+        {
+            var word = new Item(first.Start) { End = first.Criteria[1].Start };
+            word.Criteria.Add(first.Criteria[0]);
+            var rest = new Item(word.End) { End = first.End };
+            rest.Criteria.AddRange(first.Criteria.Skip(1));
+            items[words - 1] = word;
+            items.Insert(words, rest);
+            first = rest;
+            words++;
+        }
+
+        return words;
+    }
+
+    // True when a word before the first subject is also about a side that says the same parameter, as "female" is in "female,
+    // and named Smith or male".
+    private static bool IsAboutBothInVain(Shape shape, int words, List<Item> items)
+    {
+        if (words == 0)
+        {
+            return false;
+        }
+
+        var or = items.FindIndex(i => IsOr(i.Joined));
+        return shape.Nodes().Where(n => n.Kind == ConditionKind.All).Any(n =>
+            n.Parts.Where(p => p.Kind == ConditionKind.One && p.First < words).SelectMany(p => items[p.First].Criteria) is var said
+            && n.Items().Where(i => i >= or).Any(i => said.Any(items[i].Says)));
+    }
 
     // Takes out the items with no condition: the result options and includes, and what joins nothing. The reason when one of
     // them is a side of an "or".
@@ -684,6 +738,11 @@ internal sealed class EitherOr
         public List<List<Condition>> Groups { get; } = [];
 
         public bool IsEmpty => Criteria.Count == 0 && Groups.Count == 0;
+
+        // True when it has a condition on the same parameter of the same record.
+        public bool Says(ParsedCriterion word) =>
+            Criteria.Concat(Groups.SelectMany(g => g[0].Criteria())).Any(c => ReferenceEquals(c.Noun, word.Noun)
+                && c.Criterion is ParameterCriterion criterion && word.Criterion is ParameterCriterion said && criterion.Code == said.Code);
 
         // Each arrangement of a bracket has the same criteria.
         public bool IsAbout(Noun noun) =>

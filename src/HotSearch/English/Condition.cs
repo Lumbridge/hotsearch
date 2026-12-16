@@ -69,6 +69,18 @@ internal sealed class Condition
         return parts.Count == 1 ? parts[0] : new Condition(kind, null, parts);
     }
 
+    /// <summary>The same conditions, with each one that can match written once: not again for the same record.</summary>
+    public Condition Once()
+    {
+        if (Kind == ConditionKind.One)
+        {
+            return this;
+        }
+
+        var said = new HashSet<(Noun, Criterion)>();
+        return Join(Kind, Parts.Select(p => p.Once()).Where(p => Kind == ConditionKind.All || p.Criterion is not { } c || said.Add((c.Noun, c.Criterion))));
+    }
+
     /// <summary>The criteria, in the order of the text.</summary>
     public IEnumerable<ParsedCriterion> Criteria()
     {
