@@ -7,16 +7,31 @@ public partial class PagesTests
     private const string Current = " aria-current=\"page\"";
 
     [Fact]
-    public void Both_pages_have_the_same_bar()
+    public void Every_page_has_the_same_bar()
     {
-        var demo = Bar("index.html");
-        var tool = Bar("tool/index.html");
+        // Each page, and the link of the bar that it marks as the current page.
+        (string Page, string Link)[] pages =
+            [("index.html", "./"), ("tool/index.html", "tool/index.html"), ("command-line/index.html", "command-line/index.html")];
+        var bars = pages.Select(p => Bar(p.Page)).ToList();
 
-        Assert.Single(Regex.Matches(demo, Current));
-        Assert.Contains($"<a href=\"./\"{Current}>Examples</a>", demo, StringComparison.Ordinal);
-        Assert.Single(Regex.Matches(tool, Current));
-        Assert.Contains($"<a href=\"tool/index.html\"{Current}>", tool, StringComparison.Ordinal);
-        Assert.Equal(demo.Replace(Current, "", StringComparison.Ordinal), tool.Replace(Current, "", StringComparison.Ordinal));
+        for (var i = 0; i < pages.Length; i++)
+        {
+            Assert.Single(Regex.Matches(bars[i], Current));
+            Assert.Contains($"<a href=\"{pages[i].Link}\"{Current}>", bars[i], StringComparison.Ordinal);
+        }
+
+        Assert.Single(bars.Select(b => b.Replace(Current, "", StringComparison.Ordinal)).Distinct());
+    }
+
+    [Fact]
+    public void The_source_link_has_the_github_logo()
+    {
+        var bar = Bar("index.html");
+
+        Assert.Contains("<a href=\"command-line/index.html\">Command line</a>", bar, StringComparison.Ordinal);
+        Assert.Matches(new Regex("<a href=\"https://github.com/Lumbridge/hotsearch\"><svg class=\"mark\"[^>]*aria-hidden=\"true\""
+            + "[^>]*>.*?</svg>Source<span class=\"away\" aria-hidden=\"true\">&#8599;</span><span class=\"unseen\"> \\(on GitHub\\)</span></a>",
+            RegexOptions.Singleline), bar);
     }
 
     [Fact]

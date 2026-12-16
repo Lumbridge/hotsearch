@@ -150,6 +150,15 @@ h1, h2, p, ul, fieldset {
     font-size: .875em;
 }
 
+/* GitHub's logo, before the link to the source. */
+.bar .mark {
+    width: 1.1em;
+    height: 1.1em;
+    margin-right: .4em;
+    vertical-align: -.15em;
+    fill: currentColor;
+}
+
 /* The introduction is on white across the whole page. The two sheets start under it, with the translator. */
 .intro {
     padding: clamp(1.75rem, 4vw, 3.25rem) 0 clamp(1.5rem, 3vw, 2.5rem);
