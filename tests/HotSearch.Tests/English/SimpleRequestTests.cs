@@ -493,6 +493,35 @@ public class SimpleRequestTests
     public void Longer_names_and_quoted_values_still_work(string text, string query) =>
         Assert.Equal(query, Success(text).Query!.Readable);
 
+    // R214: a later word of a name with a capital that the first word does not have can begin the value.
+    [Theory]
+    [InlineData("patients with address State Street", "Patient?address-state=Street", "address State Street", "address \"State Street\"", "Patient?address=State Street")]
+    [InlineData("patients with address City Road", "Patient?address-city=Road", "address City Road", "address \"City Road\"", "Patient?address=City Road")]
+    [InlineData("patients with address Country Lane", "Patient?address-country=Lane", "address Country Lane", "address \"Country Lane\"", "Patient?address=Country Lane")]
+    [InlineData("patients named Smith and address State Street", "Patient?name=Smith&address-state=Street", "address State Street", "address \"State Street\"", "Patient?name=Smith&address=State Street")]
+    [InlineData("patients with family Name Smith", "Patient?family=Smith", "family Name Smith", "family \"Name Smith\"", "Patient?family=Name Smith")]
+    public void A_capital_in_a_name_can_begin_the_value(string text, string query, string at, string suggestion, string quoted)
+    {
+        var result = Success(text);
+        Assert.Equal(query, result.Query!.Readable);
+        var warning = Assert.Single(result.Messages);
+        Assert.Equal(("name-or-value", Severity.Warning), (warning.Code, warning.Severity));
+        Assert.Equal(at, At(text, warning));
+        Assert.Equal([suggestion], warning.Suggestions);
+        Assert.DoesNotContain(at.Split(' ')[^1], warning.Text, StringComparison.Ordinal);
+        Assert.Equal(quoted, Success(Replace(text, warning)).Query!.Readable);
+    }
+
+    [Theory]
+    [InlineData("patients with address state MA")]
+    [InlineData("patients with Address State MA")]
+    [InlineData("patients with address-state MA")]
+    [InlineData("patients with address State \"Street\"")]
+    [InlineData("patients whose address State is MA")]
+    [InlineData("patients with general Practitioner Practitioner/5")]
+    public void A_name_with_no_other_reading_has_no_warning(string text) =>
+        Assert.DoesNotContain(Success(text).Messages, m => m.Code == "name-or-value");
+
     // R50: a clause word is not an id.
     [Theory]
     [InlineData("observations with subject born after 1980", "born")]

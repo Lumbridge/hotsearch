@@ -687,7 +687,7 @@ public class SameRecordTests
     [InlineData("patients with an observation with code K1 including the encounter with status final", "condition-after-include")]
     [InlineData("patients with an observation with code K1 or procedure with status final", "type-used-as-value")]
     [InlineData("patients with an observation with code K1 and with a specimen whose code is K2", "clause-of-outer")]
-    [InlineData("encounters for patients with a condition with code K1 and clinical status active", "has-after-chain")]
+    [InlineData("encounters for (patients with a condition with code K1 and clinical status active)", "has-after-chain")]
     public void A_warning_next_to_another_has_its_own_span(string text, string other)
     {
         var result = Success(text);

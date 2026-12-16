@@ -126,10 +126,11 @@ public class WholeSearchTests
         Assert.Contains($"is about the {subject} here, not about the {noun}", warning.Text, StringComparison.Ordinal);
         Assert.StartsWith("including ", At(text, warning), StringComparison.Ordinal);
 
-        // After a comma the linked noun is closed, so the same query has no warning.
+        // After a comma the linked noun is closed, so the same query has no warning about it. One about the include before
+        // it can stay (R213).
         var plain = Success(Replace(text, warning));
         Assert.Equal(query, plain.Query!.Readable);
-        Assert.DoesNotContain(plain.Messages, m => m.Code == "include-of-subject");
+        Assert.DoesNotContain(plain.Messages, m => m.Code == "include-of-subject" && !m.Text.Contains("not about the included ", StringComparison.Ordinal));
     }
 
     [Theory]
@@ -271,6 +272,58 @@ public class WholeSearchTests
         var message = Assert.Single(Translate(text).Messages, m => m.Code is "include-of-subject" or "no-link");
         Assert.Equal(count, message.Suggestions.Count);
         Assert.All(Enumerable.Range(0, count), i => Assert.NotEqual(Outcome.Failed, Translate(Replace(text, message, i)).Outcome));
+    }
+
+    // R213: "their" and "the" after another include can be about what that one brings in.
+    [Theory]
+    [InlineData("observations including the encounter and its location", "observations", "the included encounter", "Observation?_include=Observation:encounter&_include=Observation:subject:Location", "including the encounter, then including its location")]
+    [InlineData("encounters including the participant and their organization", "encounters", "the included practitioner role", "Encounter?_include=Encounter:participant&_include=Encounter:service-provider", "including the participant, then including their organization")]
+    [InlineData("patients including their encounters and their practitioners", "patients", "the included encounter", "Patient?_revinclude=Encounter:patient&_include=Patient:general-practitioner:Practitioner", "including their encounters, then including their practitioners")]
+    [InlineData("observations including the encounter and the location", "observations", "the included encounter", "Observation?_include=Observation:encounter&_include=Observation:subject:Location", "including the encounter, then including the location")]
+    [InlineData("observations including the encounter, its location", "observations", "the included encounter", "Observation?_include=Observation:encounter&_include=Observation:subject:Location", "including the encounter, then including its location")]
+    [InlineData("observations including the encounter and including its location", "observations", "the included encounter", "Observation?_include=Observation:encounter&_include=Observation:subject:Location", "then including its location")]
+    [InlineData("observations including the encounter, including its location", "observations", "the included encounter", "Observation?_include=Observation:encounter&_include=Observation:subject:Location", "then including its location")]
+    public void Their_after_another_include_warns(string text, string subject, string included, string query, string through)
+    {
+        var result = Success(text);
+        Assert.Equal(query, result.Query!.Readable);
+        var warning = Assert.Single(result.Messages, m => m.Code == "include-of-subject");
+        Assert.Equal(Severity.Warning, warning.Severity);
+        Assert.Contains($"is about the {subject} here, not about {included}.", warning.Text, StringComparison.Ordinal);
+        Assert.Equal([through], warning.Suggestions);
+        var other = Translate(Replace(text, warning));
+        Assert.NotEqual(Outcome.Failed, other.Outcome);
+        Assert.All(other.Readings, r => Assert.Contains(":iterate=", r.Query.Readable, StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("observations including the encounter and the patient")]
+    [InlineData("observations including the encounter and locations")]
+    [InlineData("observations including the specimen and their encounter")]
+    [InlineData("observations including the encounter, then including its location")]
+    [InlineData("patients including their encounters and the GP")]
+    public void Their_that_the_include_before_does_not_have_does_not_warn(string text) =>
+        Assert.DoesNotContain(Success(text).Messages, m => m.Code == "include-of-subject");
+
+    // What comes after would be about the include too, so there is no suggestion.
+    [Theory]
+    [InlineData("observations including the encounter and its location and the patient")]
+    [InlineData("observations including the encounter, its location, the patient")]
+    [InlineData("observations including the focus and their encounter")]
+    public void Their_after_another_include_has_a_suggestion_only_where_it_says_the_other_meaning(string text)
+    {
+        var warning = Assert.Single(Success(text).Messages, m => m.Code == "include-of-subject");
+        Assert.Empty(warning.Suggestions);
+    }
+
+    // After "then", the first of two nouns can have the second.
+    [Fact]
+    public void Their_in_a_list_after_then_warns()
+    {
+        var warning = Assert.Single(
+            Success("observations including the encounter, then including the participant and their organization").Messages, m => m.Code == "include-of-subject");
+        Assert.Contains("is about the encounters here, not about the included practitioner role.", warning.Text, StringComparison.Ordinal);
+        Assert.Equal(["then including the participant, then including their organization"], warning.Suggestions);
     }
 
     // 3. "with" and an option is never a noun, and a noun is never an option.

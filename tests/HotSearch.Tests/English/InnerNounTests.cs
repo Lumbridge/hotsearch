@@ -62,7 +62,7 @@ public class InnerNounTests
     [InlineData("patients with an observation and an active condition", "Patient?_has:Observation:patient:_id:missing=false&_has:Condition:patient:clinical-status=active")]
     [InlineData("patients with (a final observation with code 123)", "Patient?_has:Observation:patient:status=final&_has:Observation:patient:code=123")]
     [InlineData("observations for (female patients) with code 123", "Observation?patient.gender=female&code=123")]
-    [InlineData("observations for patients with an active care team", "Observation?patient._has:CareTeam:patient:status=active")]
+    [InlineData("observations for (patients with an active care team)", "Observation?patient._has:CareTeam:patient:status=active")]
     [InlineData("patients with a final observation via performer", "Patient?_has:Observation:performer:status=final")]
     [InlineData("observations with an in progress encounter via encounter", "Observation?encounter.status=in-progress")]
     [InlineData("final observations for female patients", "Observation?status=final&patient.gender=female")]
@@ -292,7 +292,7 @@ public class InnerNounTests
     [InlineData("patients with an observation using query high-risk with a=1 and b=2", "Patient?_has:Observation:patient:_id:missing=false&_query=high-risk&a=1&b=2")]
     [InlineData("patients with an observation raw \"foo=bar\" raw \"a=b\"", "Patient?_has:Observation:patient:_id:missing=false&foo=bar&a=b")]
     [InlineData("observations with a specimen raw \"foo=bar\"", "Observation?specimen:missing=false&foo=bar")]
-    [InlineData("observations for patients with a practitioner raw \"foo=bar\"", "Observation?patient.general-practitioner:Practitioner._id:missing=false&foo=bar")]
+    [InlineData("patients with an observation with a practitioner raw \"foo=bar\"", "Patient?_has:Observation:patient:performer:Practitioner._id:missing=false&foo=bar")]
     [InlineData("patients with an observation raw \"foo=bar\" with code 123", "Patient?_has:Observation:patient:code=123&foo=bar")]
     public void Raw_and_a_named_query_keep_the_linked_resource(string english, string query) =>
         Assert.Equal(Parts(query), Parts(Query(english)));

@@ -5,7 +5,8 @@ namespace HotSearch.English;
 // Includes and result options with linked nouns. They are about the subject (R75), whatever nouns are open, and they
 // close none, so a clause after them can still be about an open noun. "their" in an include can mean an open noun too, and
 // so can "the" before words that are not the name of a link of the subject: a warning says whose it was read as, and when
-// only that noun has the link, the error says how to write it (R184, R192).
+// only that noun has the link, the error says how to write it (R184, R192). The same words can mean what the include
+// before brings in (R213).
 internal sealed partial class EnglishParser
 {
     private static readonly string[] PossessiveWords = ["their", "its", "his", "her"];
@@ -120,6 +121,69 @@ internal sealed partial class EnglishParser
             from,
             next,
             suggestions);
+    }
+
+    /// <summary>
+    /// The warning for "including the encounter and its location", where "its" can mean the encounter's, or null (R213). The
+    /// include just before, in the list or straight before the clause, also has a link of that name; the noun is read from
+    /// the types the include starts from. The suggestion includes from the one before with "then", unless another noun of
+    /// the list follows, which would then start from it too.
+    /// </summary>
+    /// <param name="draft">The draft where the include clause starts.</param>
+    /// <param name="current">The draft with the nouns of the list before this one.</param>
+    /// <param name="sources">The types the include starts from.</param>
+    /// <param name="iterate">True after "then".</param>
+    /// <param name="clauseStart">The first token of the clause: "including" or "then".</param>
+    /// <param name="nounStart">The first token of the noun, with "the" or "their".</param>
+    /// <param name="separator">The "and" or comma before the noun in the list, or -1 for the first noun.</param>
+    /// <param name="next">The token after the noun.</param>
+    private Message? TheirOfInclude(
+        Draft draft, Draft current, IReadOnlyList<string> sources, bool iterate, int clauseStart, int nounStart, int separator, int next)
+    {
+        var first = separator < 0;
+        var before = first
+            ? iterate || draft.LastInclude is not { } last || !OnlyConnectorsBetween(last.End, clauseStart) ? null : last
+            : current.LastInclude;
+        if (before is null || !SaysWhose(sources, nounStart, next))
+        {
+            return null;
+        }
+
+        var linked = before.Types?.Where(t => IncludeEnds(t, nounStart).Contains(next)).ToList();
+        if (linked is { Count: 0 })
+        {
+            return null;
+        }
+
+        var names = linked?.Select(t => string.Join(' ', ResourceNames.Words(t))).ToList();
+        var included = names is null ? "what the include before it brings in"
+            : names.Count == 1 ? "the included " + names[0]
+            : $"the included {string.Join(", ", names.Take(names.Count - 1))} or {names[^1]}";
+        string? through = null;
+        if (linked is not null && !ListGoesOn(sources, iterate, next))
+        {
+            through = first
+                ? $"then {Original(clauseStart, next)}"
+                : $"{Original(clauseStart, separator)}, then including {Original(nounStart, next)}";
+        }
+
+        return Message(
+            Severity.Warning,
+            MessageCodes.IncludeOfSubject,
+            $"\"{Original(nounStart, next)}\" is about the {string.Join(" and ", sources.Select(s => _vocabulary.Resources.Plural(s)))} here, not about {included}."
+                + (through is null ? string.Empty : $" To include those of {included}, write \"{through}\"."),
+            clauseStart,
+            next,
+            through is null ? [] : [through]);
+    }
+
+    // True when another noun of an include list can follow the position.
+    private bool ListGoesOn(IReadOnlyList<string> sources, bool iterate, int position)
+    {
+        var failure = _failure;
+        var goesOn = AndWords.Match(_tokens, position).Any(m => m.Next < _tokens.Count && IncludeNoun(sources, iterate, m.Next, quiet: true).Count > 0);
+        _failure = failure;
+        return goesOn;
     }
 
     // True when the words before the noun of an include can mean those of one resource: "their", or "the" unless every type

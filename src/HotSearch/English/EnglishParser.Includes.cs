@@ -154,7 +154,8 @@ internal sealed partial class EnglishParser
                     }
 
                     result = notes.Aggregate(result, (d, m) => d.Add(m));
-                    if (!iterate && TheirOfSubject(draft, position, at, separator, next) is { } warning)
+                    var whose = iterate ? null : TheirOfSubject(draft, position, at, separator, next);
+                    if ((whose ?? TheirOfInclude(draft, current, sources, iterate, position, at, separator, next)) is { } warning)
                     {
                         result = result.Add(warning);
                     }

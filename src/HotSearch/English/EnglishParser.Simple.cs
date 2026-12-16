@@ -304,6 +304,11 @@ internal sealed partial class EnglishParser
         }
 
         var result = draft.Add(parsed);
+        if (CapitalInName(draft.Noun, code, nameFrom, nameTo, value) is { } capital)
+        {
+            result = result.Add(capital);
+        }
+
         if (value.Second is { } second)
         {
             result = result.Add(parsed with { Criterion = new ParameterCriterion(draft.Noun.Steps, code, value.Modifier, [second]) });
@@ -334,6 +339,38 @@ internal sealed partial class EnglishParser
             LastComparison = compared,
             List = NewList(draft, named, code, value, clauseStart, nameFrom, nameTo, reader),
         };
+    }
+
+    // R214: "address State Street" is address-state, but the capital can begin the value of a shorter name that takes text:
+    // the warning suggests "address "State Street"". Only when the value follows the name and is not in quotes. The text
+    // names no word of the value.
+    private Message? CapitalInName(Noun noun, string code, int nameFrom, int nameTo, ValueParse value)
+    {
+        if (nameFrom < 0 || nameTo - nameFrom < 2 || value.From != nameTo || _tokens[value.From].Quoted || StartsWithCapital(nameFrom))
+        {
+            return null;
+        }
+
+        for (var capital = nameFrom + 1; capital < nameTo; capital++)
+        {
+            if (!StartsWithCapital(capital))
+            {
+                continue;
+            }
+
+            var shorter = NamesOf(noun, nameFrom).FirstOrDefault(n => n.Next == capital && n.Parameter.Type is ParameterType.String or ParameterType.Token).Parameter;
+            return shorter is null ? null : Message(
+                Severity.Warning,
+                MessageCodes.NameOrValue,
+                $"This is read as {code}, but a later word of the name has a capital, so it may begin a value of {shorter.Code}. If it does, put the value in quotes.",
+                nameFrom,
+                value.To,
+                [$"{Original(nameFrom, capital)} {Quote(capital, value.To)}"]);
+        }
+
+        return null;
+
+        bool StartsWithCapital(int position) => _tokens[position].Text is [var first, ..] && char.IsUpper(first);
     }
 
     // The parameter names at the position that the draft's noun has.

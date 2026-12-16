@@ -187,6 +187,13 @@ public static class MessageCodes
     /// <summary>Warning: a name given as an id, such as <c>for patient Smith</c>. The suggestion searches by name.</summary>
     public const string WordUsedAsId = "word-used-as-id";
 
+    /// <summary>
+    /// Warning: a parameter name of several words whose later word has a capital that the first does not, as in
+    /// <c>address State Street</c>, which is read as address-state. The capital can begin the value of a shorter name:
+    /// the suggestion puts the value in quotes after it, as in <c>address "State Street"</c>.
+    /// </summary>
+    public const string NameOrValue = "name-or-value";
+
     /// <summary>Error: the text has too many possible readings to check.</summary>
     public const string TooComplex = "too-complex";
 
@@ -389,7 +396,9 @@ public static class MessageCodes
     /// named Smith including their encounter</c>, is read as that of the resources searched for. So is <c>the</c> before
     /// words that are not the name of a link of those, as in <c>patients with an observation including the encounter</c>.
     /// The suggestions say that plainly, with a comma, and the nearest to the other meaning, with <c>then including</c>:
-    /// that brings in those of every linked resource, and not only of those that match.
+    /// that brings in those of every linked resource, and not only of those that match. Both words can also follow another
+    /// include that has the link too, as in <c>observations including the encounter and its location</c>; the suggestion
+    /// then says the other meaning with <c>then including</c>, unless more of the list follows.
     /// </summary>
     public const string IncludeOfSubject = "include-of-subject";
 

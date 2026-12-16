@@ -10,7 +10,8 @@ internal sealed partial class EnglishParser
     private static readonly string[] BirthAndDeath = ["birthdate", "death-date"];
 
     // The words of a clause that describes the noun straight before it: "a practitioner named Jones". Not "for", which can
-    // go on about an outer noun, as in "encounters with a practitioner for patient 5" (R151).
+    // go on about an outer noun, as in "encounters with a practitioner for patient 5" (R151), and not "with a", which
+    // does so after "for" or an adjective (R212).
     private static readonly string[] DescribingWords = ["named", "born", "aged", "older", "younger", "whose", "referred"];
 
     // The open nouns where the clause families now run, innermost first, for messages.
@@ -48,6 +49,11 @@ internal sealed partial class EnglishParser
         var whose = IsWord(position, "whose");
         var underWhose = !whose && afterConnector && IsWord(position - 1, "and") && !IsWord(position - 2, ",") ? draft.Whose : null;
         var straightAfter = !afterConnector && !isFor && draft.Noun.Parent is not null && position == draft.Noun.To;
+
+        // A phrase that opens a noun is about the noun straight before it only when nothing is said about that one, not
+        // even an adjective, and "for" did not bring it in (R212): "encounters for patients with a practitioner" can mean
+        // the encounter's practitioner too.
+        var opensOnItsNoun = straightAfter && draft.Noun.Form != NounForm.For && IsUnused(draft);
         for (var focused = draft; ;)
         {
             var before = results.Count;
@@ -82,7 +88,7 @@ internal sealed partial class EnglishParser
                 }
             }
 
-            var describes = straightAfter && results.Count > before && (opened || DescribingWords.Any(w => IsWord(position, w)));
+            var describes = straightAfter && results.Count > before && ((opened && opensOnItsNoun) || DescribingWords.Any(w => IsWord(position, w)));
             if (_blocked || describes || IsFloor(focused))
             {
                 break;

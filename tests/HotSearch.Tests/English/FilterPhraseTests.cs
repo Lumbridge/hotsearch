@@ -916,7 +916,11 @@ public class FilterPhraseTests
     [InlineData(
         "diagnostic reports for patients named Smith sorted by issued (after 2024)",
         "DiagnosticReport?patient.name=Smith&date=gt2024&_sort=issued", "DiagnosticReport?patient.name=Smith&issued=gt2024&_sort=issued")]
-    [InlineData("claims for encounters with a patient named Smith sorted by created (after 2020)", "Claim?encounter.patient.name=Smith&encounter.date=gt2020&_sort=created", "Claim?encounter.patient.name=Smith&created=gt2020&_sort=created")]
+    [InlineData(
+        "claims for encounters with a patient named Smith sorted by created (after 2020)",
+        "Claim?encounter.patient.name=Smith&encounter.date=gt2020&_sort=created",
+        "Claim?encounter.patient.name=Smith&created=gt2020&_sort=created",
+        "Claim?encounter:missing=false&patient.name=Smith&created=gt2020&_sort=created")]
     public void Brackets_around_a_date_after_a_date_key_change_nothing(string text, params string[] readings)
     {
         Assert.Equal(readings.Order(StringComparer.Ordinal), OneOrMore(text));
@@ -1281,8 +1285,8 @@ public class FilterPhraseTests
 
     // With no comma, with only a value, and where no noun around it can have the condition, it is about the innermost noun.
     [Theory]
-    [InlineData("observations for patients with an organization named Acme or named Smith", "Observation?patient.organization.name=Acme,Smith")]
-    [InlineData("observations for patients with an organization named Acme, or Smith", "Observation?patient.organization.name=Acme,Smith")]
+    [InlineData("observations for (patients with an organization named Acme or named Smith)", "Observation?patient.organization.name=Acme,Smith")]
+    [InlineData("observations for (patients with an organization named Acme, or Smith)", "Observation?patient.organization.name=Acme,Smith")]
     [InlineData("observations for patients with an encounter with status finished, or with status planned", "Observation?patient._has:Encounter:patient:status=finished,planned")]
     public void A_condition_that_only_the_innermost_record_can_have_stays_about_it(string text, string query) => Assert.Equal(query, Query(text));
 

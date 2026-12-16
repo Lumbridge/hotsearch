@@ -96,7 +96,6 @@ public class AttachmentTests
     [InlineData("patients with a practitioner named Jones", "Patient?general-practitioner:Practitioner.name=Jones")]
     [InlineData("patients with a practitioner whose name is Jones", "Patient?general-practitioner:Practitioner.name=Jones")]
     [InlineData("observations for patients whose identifier is X", "Observation?patient.identifier=X")]
-    [InlineData("observations for patients with an encounter", "Observation?patient._has:Encounter:patient:_id:missing=false")]
     [InlineData("patients with an observation born after 1980", "Patient?_has:Observation:patient:_id:missing=false&birthdate=gt1980")]
     public void Some_words_describe_the_noun_before_them(string text, string query) => Assert.Equal(query, Query(text));
 
@@ -127,6 +126,46 @@ public class AttachmentTests
     [InlineData("encounters with a practitioner, for patient 5", "Encounter?practitioner:missing=false&patient=5")]
     [InlineData("encounters for patient 5 with a practitioner", "Encounter?patient=5&practitioner:missing=false")]
     public void For_after_a_noun_is_clear_where_one_noun_can_have_it(string text, string query) => Assert.Equal(query, Query(text));
+
+    // R212: after "for patients", so can "with a practitioner".
+    [Theory]
+    [InlineData(
+        "encounters for female patients with a practitioner named Jones",
+        "Encounter?patient.gender=female&patient.general-practitioner:Practitioner.name=Jones", "Encounter?patient.gender=female&practitioner.name=Jones")]
+    [InlineData(
+        "encounters for patients with a practitioner named Jones",
+        "Encounter?patient.general-practitioner:Practitioner.name=Jones", "Encounter?patient:missing=false&practitioner.name=Jones")]
+    [InlineData(
+        "encounters for a female patient with an active practitioner",
+        "Encounter?patient.gender=female&patient.general-practitioner:Practitioner.active=true", "Encounter?patient.gender=female&practitioner.active=true")]
+    [InlineData(
+        "observations for patients with an encounter",
+        "Observation?patient._has:Encounter:patient:_id:missing=false",
+        "Observation?patient:missing=false&_has:Encounter:reason-reference:_id:missing=false",
+        "Observation?patient:missing=false&encounter:missing=false")]
+
+    // Something is said about the observation, so the specimen can be the patient's.
+    [InlineData(
+        "patients with a final observation with a specimen with type X",
+        "Patient?_has:Observation:patient:status=final&_has:Observation:patient:specimen.type=X", "Patient?_has:Observation:patient:status=final&_has:Specimen:patient:type=X")]
+    public void With_after_a_noun_can_be_about_an_outer_noun(string text, params string[] readings)
+    {
+        Assert.Equal(readings, Readings(text));
+        foreach (var reading in Translate(text).Readings)
+        {
+            Assert.Equal(reading.Query.Readable, Query(reading.English));
+        }
+    }
+
+    [Theory]
+    [InlineData("patients with an observation with a specimen", "Patient?_has:Observation:patient:specimen:missing=false")]
+    [InlineData("encounters for female patients with a GP named Jones", "Encounter?patient.gender=female&patient.general-practitioner.name=Jones")]
+    [InlineData("encounters for female patients named Jones", "Encounter?patient.gender=female&patient.name=Jones")]
+    [InlineData("patients with an active practitioner named Jones", "Patient?general-practitioner:Practitioner.active=true&general-practitioner:Practitioner.name=Jones")]
+    [InlineData("encounters for female patients whose GP is a practitioner named Jones", "Encounter?patient.gender=female&patient.general-practitioner:Practitioner.name=Jones")]
+    [InlineData("encounters for (female patients with a practitioner named Jones)", "Encounter?patient.gender=female&patient.general-practitioner:Practitioner.name=Jones")]
+    [InlineData("encounters for (female patients) with a practitioner named Jones", "Encounter?patient.gender=female&practitioner.name=Jones")]
+    public void With_after_a_noun_is_clear_where_one_noun_can_have_it(string text, string query) => Assert.Equal(query, Query(text));
 
     [Theory]
     [InlineData("patients with an observation with code X, status final", "X, status", "X and status")]
