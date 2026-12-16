@@ -9,39 +9,20 @@
     padding-bottom: .35rem;
 }
 
-/* The bar at the top. Each row's spacing names .tool, so that it wins over the dense default above. */
-.tool .toolbar > * {
-    padding-top: 1.1rem;
-    padding-bottom: 1rem;
-}
-
-.brand {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: .35rem 1rem;
-}
-
-.brand .name {
-    font-size: 2rem;
-    font-weight: 700;
-    font-stretch: 75%;
-    line-height: 1;
-}
-
+/* The settings, under the bar. Each row's spacing names .tool, so that it wins over the dense default above. */
 .tool a {
     color: inherit;
     text-underline-offset: .2em;
 }
 
-.toolbar .settings {
+.band .settings {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: .5rem .6rem;
 }
 
-.toolbar .settings label {
+.band .settings label {
     margin-right: 0;
 }
 
@@ -55,7 +36,13 @@
     cursor: pointer;
 }
 
-.server-button[aria-expanded="true"], .server-button:hover, .server-panel button:hover {
+.server-button[aria-expanded="true"], .server-button:hover {
+    background: var(--ink);
+    border-color: var(--ink);
+    color: var(--paper);
+}
+
+.server-panel button:hover {
     background: var(--carbon);
     border-color: var(--carbon);
     color: #fff;
@@ -135,7 +122,16 @@
     accent-color: var(--carbon);
 }
 
-/* The box and the result */
+/* The heads, the box and the result */
+.tool .heads > :is(.english, .query) {
+    padding-top: 1rem;
+    padding-bottom: .25rem;
+}
+
+.tool .heads > .seam {
+    top: calc(1rem + 1.175rem);
+}
+
 .tool .work > * {
     padding-top: .75rem;
     padding-bottom: 1rem;
@@ -152,7 +148,7 @@
     font-size: 1.3125rem;
 }
 
-.tool .as-query .echo, .tool .as-query textarea {
+.tool .query .echo, .tool .query .editor textarea {
     font: 400 1.0625rem/1.65 var(--type);
     font-variant-ligatures: none;
 }
@@ -267,6 +263,7 @@ kbd {
 }
 
 .phrase.as-query {
+    color: var(--carbon);
     font-family: var(--type);
     font-size: .9375rem;
     font-variant-ligatures: none;
@@ -337,12 +334,17 @@ kbd {
     line-height: 1.45;
 }
 
-.tool footer {
+.tool > footer {
     padding-top: 2rem;
+    padding-bottom: 2.5rem;
 }
 
-.tool footer .query {
-    color: var(--ink-soft);
+.tool > footer p {
+    max-width: 48em;
+}
+
+.tool > footer p + p {
+    margin-top: .5rem;
 }
 
 :is(input[type="url"], input[type="search"], input[type="file"], .field textarea):focus-visible {
@@ -351,7 +353,7 @@ kbd {
 }
 
 @media (max-width: 54rem) {
-    .tool .toolbar > *, .tool .work > *, .tool .lower > *, .tool .server-panel > * {
+    .tool .work > *, .tool .lower > *, .tool .server-panel > * {
         padding-top: .75rem;
         padding-bottom: .75rem;
     }

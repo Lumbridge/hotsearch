@@ -77,6 +77,26 @@ h1, h2, p, ul, fieldset {
     color: var(--carbon);
 }
 
+/* A row whose halves swap colours, because the query is on the left. */
+.flipped {
+    background: linear-gradient(90deg, var(--copy) 50%, var(--paper) 50%);
+}
+
+.flipped > .query {
+    grid-column: 1;
+    justify-self: end;
+}
+
+.flipped > .english {
+    grid-column: 2;
+    justify-self: start;
+}
+
+/* White across the whole page, lined up with the English column, like the bar. */
+.band {
+    padding: .65rem var(--edge) .65rem max(var(--edge), calc(50% - 44rem + var(--edge)));
+}
+
 /* The bar. Its content lines up with the English column, which ends at the middle of the page. */
 .bar {
     display: flex;
@@ -217,6 +237,18 @@ h2 {
 }
 
 .heads > .query {
+    padding-left: 2.25rem;
+}
+
+.heads.flipped > .query {
+    justify-content: flex-end;
+    padding-right: 2.25rem;
+    padding-left: var(--edge);
+}
+
+.heads.flipped > .english {
+    justify-content: flex-start;
+    padding-right: var(--edge);
     padding-left: 2.25rem;
 }
 
@@ -807,6 +839,10 @@ footer {
     /* The heads stay side by side, a small copy of the two sheets. */
     .heads {
         display: grid;
+    }
+
+    .flipped {
+        background: none;
     }
 
     .english, .query, .intro .about {

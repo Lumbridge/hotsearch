@@ -6,27 +6,29 @@
     var toQuery = _bench.Direction == Direction.ToQuery;
     // Until the text is translated the old positions are wrong, so nothing is underlined.
     IReadOnlyList<Mark> marks = _text == _bench.Text ? result.Marks : [new Mark(_text, null)];
+    // The colours follow the language: the half with the query is pink. The box stays on the left, so while it holds a
+    // query the two halves swap colours. Only class names change, so the box keeps the focus and the caret.
+    var boxSide = toQuery ? "english" : "query";
+    var answerSide = toQuery ? "query" : "english";
+    var flipped = toQuery ? null : "flipped";
 }
 
-<header class="row toolbar">
-    <div class="english">
-        <div class="brand"><h1 class="name">Hotsearch</h1> <a href="./">Examples and how it works</a></div>
-    </div>
-    <div class="query">
-        <p class="settings">
-            <label for="version">FHIR version</label>
-            <select id="version" value="@_bench.Version" @onchange="e => SetVersionAsync((string)e.Value!)">
-                <option value="@FhirVersion.R4">R4</option>
-                <option value="@FhirVersion.Stu3">STU3 (less tested)</option>
-                <option value="@FhirVersion.R5">R5 (less tested)</option>
-            </select>
-            <button type="button" id="server-button" class="server-button" aria-expanded="@(_serverOpen ? "true" : "false")"
-                    aria-controls="@(_serverOpen ? "server" : null)" @onclick="ToggleServer">Your server: @ServerLabel</button>
-        </p>
-    </div>
+@* Settings, on white: they are not English or a query. *@
+<header class="band">
+    <h1 class="unseen">Hotsearch tool</h1>
+    <p class="settings">
+        <label for="version">FHIR version</label>
+        <select id="version" value="@_bench.Version" @onchange="e => SetVersionAsync((string)e.Value!)">
+            <option value="@FhirVersion.R4">R4</option>
+            <option value="@FhirVersion.Stu3">STU3 (less tested)</option>
+            <option value="@FhirVersion.R5">R5 (less tested)</option>
+        </select>
+        <button type="button" id="server-button" class="server-button" aria-expanded="@(_serverOpen ? "true" : "false")"
+                aria-controls="@(_serverOpen ? "server" : null)" @onclick="ToggleServer">Your server: @ServerLabel</button>
+    </p>
 </header>
 
-<main>
+<main class="sheet">
 @if (_serverOpen)
 {
     <ServerPanel AddressText="@_addressText" Address="@_address" AddressProblem="@_addressProblem" Statement="_statement"
@@ -36,10 +38,17 @@
                  OnClose="CloseServer" />
 }
 
-<section class="row work" aria-label="Translator">
-    <div class="english write">
+@* The heads name what the box holds and what the answer is. The arrow points from the box to the answer, and swaps them. *@
+<div class="row heads @flipped">
+    <div class="@boxSide head"><p class="head-name writes">@(toQuery ? "English" : "FHIR query")</p></div>
+    <div class="@answerSide head"><h2 class="head-name">@(toQuery ? "FHIR query" : "English")</h2></div>
+    <Seam OnTurn="Swap" Label="Swap: put the answer in the box" Disabled="@(result.Other is null)" />
+</div>
+
+<section class="row work @flipped" aria-label="Translator">
+    <div class="@boxSide write">
         <label class="caption" for="text">Write what you want to find, or paste a query</label>
-        <div class="box @(toQuery ? null : "as-query")">
+        <div class="box">
             <Editor Id="text" Text="@_text" Marks="marks" OnText="Typed" DescribedBy="messages"
                     Placeholder="patients named Smith, or Patient?name=Smith" />
         </div>
@@ -61,8 +70,7 @@
             <p class="other-words">In other words: @otherWords</p>
         }
     </div>
-    <div class="query">
-        <h2 class="caption">@(toQuery ? "FHIR search" : "What it asks for")</h2>
+    <div class="@answerSide">
         @if (toQuery)
         {
             @switch (result.Kind)
@@ -139,7 +147,7 @@
             }
             <Messages Items="reading.Messages" OnFix="Use" />
         </div>
-        <div class="query"><QueryText Query="@reading.Query" /></div>
+        <div class="query"><Seam /><QueryText Query="@reading.Query" /></div>
     </div>
 }
 
@@ -346,6 +354,20 @@
     }
 
     private void Use(string text) => Change(() => _bench.Text = text);
+
+    // The answer goes in the box, and is read the other way.
+    private void Swap()
+    {
+        Change(() => { });
+        if (_bench.Result.Other is not { } other)
+        {
+            return;
+        }
+
+        _readAs = ReadAsChoice.For(other, _bench.Direction == Direction.ToQuery ? Direction.ToEnglish : Direction.ToQuery);
+        Use(other);
+        _focusNext = "text";
+    }
 
     private void UseEnglish(string english)
     {
