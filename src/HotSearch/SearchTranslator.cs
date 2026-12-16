@@ -16,13 +16,15 @@ public sealed class SearchTranslator
     private readonly FhirDefinitions _definitions;
     private readonly Vocabulary _vocabulary;
     private readonly TimeProvider _clock;
+    private readonly int _maxTextLength;
 
     /// <summary>Makes a translator.</summary>
     /// <param name="version">The FHIR version of the searches.</param>
     /// <param name="options">The options, or null for the defaults.</param>
     /// <exception cref="ArgumentOutOfRangeException">The version is not a known value.</exception>
     /// <exception cref="ArgumentException">
-    /// An option is null, a code system has a blank name or URL, or an extra parameter is not valid.
+    /// An option is null, a code system has a blank name or URL, an extra parameter is not valid, or the longest text is
+    /// less than 1.
     /// </exception>
     public SearchTranslator(FhirVersion version, TranslatorOptions? options = null)
     {
@@ -32,10 +34,16 @@ public sealed class SearchTranslator
             throw new ArgumentException("The clock, the extra code systems and the extra parameters cannot be null.", nameof(options));
         }
 
+        if (options.MaxTextLength < 1)
+        {
+            throw new ArgumentException("The longest text must be at least 1 character.", nameof(options));
+        }
+
         var definitions = FhirDefinitions.For(version);
         _definitions = options.ExtraParameters.Count > 0 ? definitions.WithParameters(options.ExtraParameters) : definitions;
         _vocabulary = new Vocabulary(_definitions, options);
         _clock = options.Clock;
+        _maxTextLength = options.MaxTextLength;
     }
 
     /// <summary>Translates English into a search.</summary>
@@ -54,6 +62,17 @@ public sealed class SearchTranslator
     // Translates says whether the text with the suggestion of a message translates, or is null not to look.
     private Translation Translate(string text, Func<Message, bool>? translates)
     {
+        if (text.Length > _maxTextLength)
+        {
+            return Failed(new Message(
+                Severity.Error,
+                MessageCodes.TooLong,
+                $"The text is longer than {_maxTextLength} characters. Make it shorter.",
+                _maxTextLength,
+                text.Length - _maxTextLength,
+                []));
+        }
+
         var (tokens, error) = Tokenizer.Tokenize(text);
         if (error is not null)
         {

@@ -6,7 +6,8 @@ namespace HotSearch.Tests.English;
 
 public class SimpleRequestTests
 {
-    private static readonly SearchTranslator R4 = new(FhirVersion.R4);
+    // The longest text is off: the tests of long texts check the parser itself.
+    private static readonly SearchTranslator R4 = new(FhirVersion.R4, new TranslatorOptions { MaxTextLength = int.MaxValue });
 
     private static Translation Translate(string text) => R4.Translate(text);
 
@@ -597,6 +598,7 @@ public class SimpleRequestTests
         Assert.Throws<ArgumentException>(() => new SearchTranslator(FhirVersion.R4, new TranslatorOptions { Clock = null! }));
         Assert.Throws<ArgumentException>(() => new SearchTranslator(FhirVersion.R4, new TranslatorOptions { ExtraCodeSystems = null! }));
         Assert.Throws<ArgumentException>(() => new SearchTranslator(FhirVersion.R4, new TranslatorOptions { ExtraParameters = null! }));
+        Assert.Throws<ArgumentException>(() => new SearchTranslator(FhirVersion.R4, new TranslatorOptions { MaxTextLength = 0 }));
         Assert.Throws<ArgumentException>(() => new SearchTranslator(FhirVersion.R4, new TranslatorOptions
         {
             ExtraCodeSystems = new Dictionary<string, string> { [" "] = "http://acme.org" },

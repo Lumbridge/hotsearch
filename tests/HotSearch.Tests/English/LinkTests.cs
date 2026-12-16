@@ -9,7 +9,8 @@ namespace HotSearch.Tests.English;
 // clock is 2026-12-15T09:00Z, in UTC. Which noun a clause belongs to is in AttachmentTests.
 public class LinkTests
 {
-    private static readonly SearchTranslator R4 = new(FhirVersion.R4, new TranslatorOptions { Clock = FixedClock.Default });
+    // The longest text is off: the tests of long texts check the parser itself.
+    private static readonly SearchTranslator R4 = new(FhirVersion.R4, new TranslatorOptions { Clock = FixedClock.Default, MaxTextLength = int.MaxValue });
     private static readonly string[] NamedTypes = ["Patient", "Practitioner", "Organization", "Location", "Encounter"];
 
     private static Translation Translate(string text) => R4.Translate(text);

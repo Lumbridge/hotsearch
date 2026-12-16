@@ -17,6 +17,12 @@ internal sealed class ResourceNames
         ["requirements"] = ["requirements"],
     };
 
+    // Everyday names of a type, singular and plural, beside the names that its type name gives.
+    private static readonly (string Singular, string Plural, string Type)[] Everyday =
+    [
+        ("allergy", "allergies", "AllergyIntolerance"),
+    ];
+
     private readonly PhraseTable<string> _table;
     private readonly PhraseTable<string> _plurals;
     private readonly List<string> _spoken = [];
@@ -41,6 +47,14 @@ internal sealed class ResourceNames
                 pluralEntries.Add((plural, type));
                 pluralEntries.Add((plural.Replace(" ", string.Empty, StringComparison.Ordinal), type));
             }
+        }
+
+        foreach (var (singular, plural, type) in Everyday.Where(e => _plural.ContainsKey(e.Type)))
+        {
+            _spoken.Add(singular);
+            _spoken.Add(plural);
+            entries.Add((singular, type));
+            pluralEntries.Add((plural, type));
         }
 
         _table = new PhraseTable<string>(entries.Concat(pluralEntries));

@@ -6,7 +6,8 @@ namespace HotSearch.Tests.English;
 // Dates, numbers and quantities. The clock is 2026-12-15T09:00Z, in UTC.
 public class ComparisonTests
 {
-    private static readonly SearchTranslator R4 = new(FhirVersion.R4, new TranslatorOptions { Clock = FixedClock.Default });
+    // The longest text is off: the tests of long texts check the parser itself.
+    private static readonly SearchTranslator R4 = new(FhirVersion.R4, new TranslatorOptions { Clock = FixedClock.Default, MaxTextLength = int.MaxValue });
 
     private static Translation Translate(string text, SearchTranslator? translator = null) => (translator ?? R4).Translate(text);
 

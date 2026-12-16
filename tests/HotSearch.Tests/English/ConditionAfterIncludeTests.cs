@@ -11,7 +11,8 @@ public class ConditionAfterIncludeTests
     private const string AfterInclude = "condition-after-include";
     private const string OfOuter = "clause-of-outer";
 
-    private static readonly SearchTranslator R4 = new(FhirVersion.R4, new TranslatorOptions { Clock = FixedClock.Default });
+    // The longest text is off: the tests of long texts check the parser itself.
+    private static readonly SearchTranslator R4 = new(FhirVersion.R4, new TranslatorOptions { Clock = FixedClock.Default, MaxTextLength = int.MaxValue });
 
     private static Translation Translate(string text) => R4.Translate(text);
 

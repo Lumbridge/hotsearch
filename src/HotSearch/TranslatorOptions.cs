@@ -17,4 +17,13 @@ public sealed record TranslatorOptions
 
     /// <summary>More search parameters, such as those of a server. One with the code of an existing parameter replaces it.</summary>
     public IReadOnlyList<ParameterDefinition> ExtraParameters { get; init; } = [];
+
+    /// <summary>
+    /// The longest text that is translated, in characters. A longer text gives the error <c>too-long</c>. The default is
+    /// <see cref="DefaultMaxTextLength"/>.
+    /// </summary>
+    public int MaxTextLength { get; init; } = DefaultMaxTextLength;
+
+    /// <summary>The default of <see cref="MaxTextLength"/>.</summary>
+    public const int DefaultMaxTextLength = 5000;
 }

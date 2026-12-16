@@ -27,6 +27,7 @@ internal sealed class ParameterNames(FhirDefinitions definitions, CodeSystems co
         ("birth date", "birthdate"),
         ("DOB", "birthdate"),
         ("GP", "general-practitioner"),
+        ("content type", "contenttype"),
         ("id", "_id"),
     ];
 
