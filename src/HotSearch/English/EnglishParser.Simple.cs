@@ -157,47 +157,37 @@ internal sealed partial class EnglishParser
             yield break;
         }
 
-        var nameless = Nameless(draft, position);
+        var outer = AboutOuter(draft, position, "named", "name", n => ParameterOf(n, "name") is not null);
         foreach (var value in ModifiedValues(draft, parameter, position, position + 1, null, IsForm.None))
         {
             var result = Criterion(draft, parameter.Code, value, position, -1, -1);
-            yield return (result with { List = result.List! with { Nameless = nameless } }, value.Next);
+            yield return (result with { List = result.List! with { Outer = outer } }, value.Next);
         }
     }
 
-    // The words for the resource that "named" follows when it has no name, so that the name is that of the draft's noun
-    // (R173): the innermost open noun, or the one that an id straight before gives. Else null.
-    private string? Nameless(Draft draft, int position)
+    // The warning for a clause about the draft's noun that follows a resource which does not have what the clause names
+    // (R173, R189): the resource that an id straight before gives, or the innermost open noun. Null when it has that.
+    // After a comma, the clause is about the subject or the noun of the bracket, so that form is suggested only when the
+    // clause is already about it.
+    private OuterClause? AboutOuter(Draft draft, int position, string words, string name, Func<Noun, bool> has)
     {
+        var other = _open[0];
         if (draft.Criteria?.Head is { LinkType: { } type } id && id.Start + id.Length == _tokens[position - 1].End
-            && _vocabulary.Definitions.Find(type, "name") is null)
+            && new Noun(-1, [type]) is var linked && !has(linked))
         {
-            return ResourceNames.WithArticle(type);
+            other = linked;
+        }
+        else if (ReferenceEquals(other, draft.Noun) || has(other))
+        {
+            return null;
         }
 
-        var inner = _open[0];
-        return ReferenceEquals(inner, draft.Noun) || ParameterOf(inner, "name") is not null ? null
-            : inner.Types.Count == 1 ? ResourceNames.WithArticle(inner.Types[0])
-            : NounWords(inner);
-    }
-
-    // The warning that a name is not that of the resource it follows. After a comma, the clause is about the subject or
-    // the noun of the bracket, so that form is suggested only when the name is already about it.
-    private Message NameOfOuter(Draft draft, ListState list, string nameless)
-    {
         var owner = draft.Noun is { AnyType: false, Types: { Count: > 1 } types }
             ? "the " + string.Join(" or ", types.Select(t => string.Join(' ', ResourceNames.Words(t))))
             : NounWords(draft.Noun);
-
-        // The comma goes before "and".
-        var from = list.ClauseStart - (IsWord(list.ClauseStart - 1, "and") ? 1 : 0);
-        return Message(
-            Severity.Warning,
-            MessageCodes.NameOfOuter,
-            $"\"named\" is read as the name of {owner}, because {nameless} cannot be searched by name.",
-            from,
-            list.End,
-            ReferenceEquals(draft.Noun, Floor(draft)) ? [", " + Original(from, list.End)] : []);
+        var without = other.Types.Count == 1 ? ResourceNames.WithArticle(other.Types[0]) : NounWords(other);
+        return new OuterClause(
+            $"\"{words}\" is read as the {name} of {owner}, because {without} cannot be searched by {name}.", ReferenceEquals(draft.Noun, Floor(draft)));
     }
 
     // "with any LOINC code": any code of the system.

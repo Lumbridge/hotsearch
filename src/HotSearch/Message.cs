@@ -339,10 +339,11 @@ public static class MessageCodes
     public const string TypeUsedAsValue = "type-used-as-value";
 
     /// <summary>
-    /// Warning: <c>named</c> after a resource that cannot be searched by name, as in <c>patients with an observation named
-    /// Smith</c>, is read as the name of one before it. The suggestion says that plainly, with a comma.
+    /// Warning: <c>named</c> or <c>whose ... is</c> after a resource that cannot be searched by that, as in <c>patients
+    /// with an observation named Smith</c> and <c>patients with an observation whose gender is male</c>, is read as that of
+    /// one before it. The suggestion says that plainly, with a comma.
     /// </summary>
-    public const string NameOfOuter = "name-of-outer";
+    public const string ClauseOfOuter = "clause-of-outer";
 
     /// <summary>
     /// Note: other parameters also link the two types and are not used, such as performer for <c>observations for

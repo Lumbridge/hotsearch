@@ -263,6 +263,11 @@ internal sealed record ItemReader(ParameterDefinition Parameter, Modifier? Modif
     public bool IsAge { get; init; }
 }
 
+/// <summary>A clause that is about a noun around the one it follows.</summary>
+/// <param name="Text">The text of the warning.</param>
+/// <param name="AfterComma">True when the clause would be about the same noun after a comma, which the warning suggests.</param>
+internal sealed record OuterClause(string Text, bool AfterComma);
+
 /// <summary>
 /// The values of the clause just read, as a list that <c>or</c> can add to. The list's criteria are the newest of the
 /// draft: one criterion with every value, or one for each value when <see cref="ItemReader.Negated"/>.
@@ -292,10 +297,10 @@ internal sealed record ListState(ItemReader Reader, string Code, int ClauseStart
     public ListNeeds Needs { get; init; }
 
     /// <summary>
-    /// For <c>named</c> after a resource that has no name, the words for that resource, such as <c>an observation</c>: the
-    /// clause is about an outer noun, which a warning says when the list ends (R173). Else null.
+    /// For <c>named</c> or <c>whose</c> after a resource that cannot be searched by that: the clause is about an outer
+    /// noun, which a warning says when the list ends (R173, R189). Else null.
     /// </summary>
-    public string? Nameless { get; init; }
+    public OuterClause? Outer { get; init; }
 
     /// <summary>False for a clause that takes no values, such as <c>without a gender</c>: only a clause can follow <c>or</c>.</summary>
     public bool TakesValues { get; init; } = true;

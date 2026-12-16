@@ -916,7 +916,7 @@ internal sealed partial class EnglishParser
         return Flush(draft);
     }
 
-    // The draft with its list closed: the warning for a name that is not about the noun before it is given, the note for
+    // The draft with its list closed: the warning for a clause that is not about the noun before it is given, the note for
     // "not" on a token is kept for the end, and a comparison with no name after a list of several values cannot repeat it.
     private Draft Flush(Draft draft)
     {
@@ -927,9 +927,12 @@ internal sealed partial class EnglishParser
 
         (draft, list) = Settle(draft, list);
         var result = draft with { List = null };
-        if (list.Nameless is { } nameless)
+        if (list.Outer is { } outer)
         {
-            result = result.Add(NameOfOuter(draft, list, nameless));
+            // The comma goes before "and".
+            var from = list.ClauseStart - (IsWord(list.ClauseStart - 1, "and") ? 1 : 0);
+            result = result.Add(Message(
+                Severity.Warning, MessageCodes.ClauseOfOuter, outer.Text, from, list.End, outer.AfterComma ? [", " + Original(from, list.End)] : []));
         }
 
         var parameter = FindParameter(draft, list.Code);

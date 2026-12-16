@@ -62,6 +62,31 @@ internal sealed partial class EnglishParser
         return results;
     }
 
+    // A clause with "whose" that was read for the draft's noun, with the warning when it is about a noun around the one it
+    // follows (R189).
+    private Draft WhoseOfOuter(Draft draft, int position, Draft read)
+    {
+        if (read.List is not { } list || list.ClauseStart != position)
+        {
+            return read;
+        }
+
+        // The name after "whose": that of the value, or that of the link, which can end in a possessive.
+        var start = position + 1;
+        var end = list.NameFrom == start ? list.NameTo
+            : Names(draft, start).Select(n => n.Next).Concat(Possessives(draft, start).Select(p => p.Next)).Where(e => e <= list.End).DefaultIfEmpty(-1).Max();
+        if (end < 0)
+        {
+            return read;
+        }
+
+        var name = Stem(start, end);
+        var last = _tokens[end - 1];
+        Token[] words = [.. _tokens.Skip(start).Take(end - 1 - start), Tokenizer.PossessiveStem(last) is { } stem ? last with { Text = stem } : last];
+        var outer = AboutOuter(draft, position, $"whose {name}", name, n => NamesOf(n, words, 0).Any(x => x.Next == words.Length));
+        return outer is null ? read : read with { List = list with { Outer = outer } };
+    }
+
     // "P is a T", and "P is named ..." with no type.
     private void ReferenceIs(Draft draft, ParameterDefinition parameter, int clauseStart, int nameAt, int isAt, List<(Draft Draft, int Next)> results)
     {

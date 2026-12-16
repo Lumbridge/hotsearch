@@ -31,6 +31,7 @@ internal sealed partial class EnglishParser
 
         var with = WithWords.Match(_tokens, position).Any();
         var isFor = IsWord(position, "for");
+        var whose = IsWord(position, "whose");
         var straightAfter = !afterConnector && !isFor && draft.Noun.Parent is not null && position == draft.Noun.To;
         for (var focused = draft; ;)
         {
@@ -44,6 +45,11 @@ internal sealed partial class EnglishParser
             var opened = false;
             for (var i = before; i < results.Count; i++)
             {
+                if (whose)
+                {
+                    results[i] = (WhoseOfOuter(focused, position, results[i].Draft), results[i].Next);
+                }
+
                 var read = results[i].Draft;
                 if (!ReferenceEquals(read.LastNoun, focused.LastNoun))
                 {
