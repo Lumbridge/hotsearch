@@ -50,6 +50,7 @@ internal sealed class EitherOr
     private readonly Action _step;
     private readonly List<Noun> _nouns;
     private readonly HashSet<int> _bound;
+    private readonly bool _subjectAgain;
     private readonly List<ParsedCriterion> _criteria;
     private readonly List<Joint> _joints;
 
@@ -70,7 +71,8 @@ internal sealed class EitherOr
         }
 
         _nouns = [.. nouns.OrderBy(n => n.Id)];
-        _bound = [.. _joints.Where(j => j.SubjectTo >= 0).Select(j => j.SubjectTo)];
+        _bound = [.. _joints.Where(j => j is { SubjectTo: >= 0, AboutBoth: false }).Select(j => j.SubjectTo)];
+        _subjectAgain = _joints.Exists(j => j.SubjectTo >= 0);
     }
 
     /// <summary>The arrangements, or why there is none.</summary>
@@ -160,7 +162,7 @@ internal sealed class EitherOr
         // The words before the subject are about all that follows, unless the subject is said again (R185).
         var items = level.Items;
         List<ParsedCriterion> before = [];
-        if (isTop && (items[0].IsEmpty || _bound.Count == 0))
+        if (isTop && (items[0].IsEmpty || !_subjectAgain))
         {
             before = items[0].Criteria;
             items.RemoveAt(0);

@@ -560,11 +560,14 @@ internal static class RecordGrouping
             return null;
         }
 
+        // A type in the text is left out, and a quantity has no format that the filter page gives.
+        var parameters = all.Criteria().Select(c => c.Criterion).OfType<ParameterCriterion>().ToList();
         return (
             QueryWriter.Write(request).Readable,
             QueryNote + " its _filter asks for one record with all of them."
-                + (builder.DroppedType ? " It cannot name the type of the record." : string.Empty)
-                + " Many servers do not support _filter.");
+                + (parameters.Exists(p => p.Steps.Any(s => s is ChainStep { TargetType: not null })) ? " It cannot name the type of the record." : string.Empty)
+                + " Many servers do not support _filter."
+                + (parameters.Exists(p => p.Values.Any(v => v is QuantityValue)) ? " FHIR does not say how to write a quantity in _filter." : string.Empty));
     }
 
     // R138: the type, the parameters, and what else matches. Never a value: values are health data.

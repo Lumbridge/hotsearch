@@ -172,22 +172,44 @@ internal sealed partial class EnglishParser
             return new ParsedCriterion(new FilterCriterion(expression), start, end - start, subject)
             {
                 Conditions = either,
-                HasNumberWithNoUnit = builder.HasNumberWithNoUnit,
             };
         }
 
         var (what, advice) = builder.Refusal!.Value;
         var ors = joints.FindAll(j => j.Kind is JointKind.Or or JointKind.CommaOr);
         var at = (ors.Find(j => _tokens[j.At].Start > start) ?? ors[0]).At;
+        var text = $"\"or\" here needs _filter, which cannot say {what}.";
         return new ParsedCriterion(new RawCriterion(string.Empty, string.Empty), start, end - start, subject)
         {
             Conditions = either,
-            Refused = Error(MessageCodes.OrNeedsFilter, $"\"or\" here needs _filter, which cannot say {what}. {advice}", at, at + 1),
+            Refused = Error(MessageCodes.OrNeedsFilter, $"{text} {advice}", at, at + 1),
+            RefusedWithLink = builder.RefusedReverse is { } link ? [.. OtherDirection(link, text)] : [],
         };
     }
 
+    // "observations with an encounter": the encounter that the observation refers to, or one that refers to the observation,
+    // which _filter cannot say. For each parameter of the first direction, the error that names it with "via". None when the
+    // text says the direction.
+    private IEnumerable<Message> OtherDirection(Noun link, string text)
+    {
+        if (link.Form is not (NounForm.With or NounForm.For) || link.Parent is not { Types.Count: > 0 } parent
+            || Enumerable.Range(link.From, link.To - link.From).Any(i => IsWord(i, "via")))
+        {
+            return [];
+        }
+
+        var type = link.Types[0];
+        var links = parent.Types.Count == 1 ? LinkResolver.Resolve(_vocabulary.Definitions, parent.Types[0], type) : SharedLinks(parent, type);
+        return links.Where(l => !l.Reverse).Select(l => l.Parameter.Code).Distinct(StringComparer.Ordinal).Take(Suggestions.Limit).Select(code => Error(
+            MessageCodes.OrNeedsFilter,
+            $"{text} The text can also mean {ResourceNames.WithArticle(type)} that {NounWords(parent)} refers to: for that one only, write \"via {code}\" after it.",
+            link.From,
+            link.To,
+            [$"{Original(link.From, link.To)} via {code}"]));
+    }
+
     // The warning that many servers do not support _filter (R146). It is at the first "or" between conditions or "matching
-    // filter", so it is the same for each reading with a filter.
+    // filter", so it is the same for each reading with a filter. A quantity has a message of its own.
     private Draft WithFilterNote(Draft draft, List<Joint> joints)
     {
         var filters = draft.CriteriaInOrder().Where(c => c.Criterion is FilterCriterion).ToList();
@@ -199,15 +221,33 @@ internal sealed partial class EnglishParser
         var from = joints.Where(j => j.Kind is JointKind.Or or JointKind.CommaOr).Select(j => j.At)
             .Concat(Enumerable.Range(0, _tokens.Count).Where(IsMatchingFilter))
             .Min();
-        return draft.Add(Message(
+        draft = draft.Add(Message(
             Severity.Warning,
             MessageCodes.FilterSupport,
-            "This needs the _filter parameter, which many servers do not support. A server that does not know it can return an error, or ignore it and find too much."
-                + (filters.Exists(f => f.HasNumberWithNoUnit)
-                    ? " FHIR does not say whether a number with no unit matches a value with one in _filter. Give the unit to be sure."
-                    : string.Empty),
+            "This needs the _filter parameter, which many servers do not support. A server that does not know it can return an error, or ignore it and find too much.",
             from,
             IsWord(from, "or") ? from + 1 : from + 2));
+        return filters.SelectMany(f => f.Conditions?.Criteria() ?? []).SelectMany(QuantityWarnings).Aggregate(draft, (d, warning) => d.Add(warning));
+    }
+
+    // The filter page gives no format for a quantity, so what was written is a choice (R194, R197). A filter that the text
+    // gives as it is has none: the user chose the format.
+    private static IEnumerable<Message> QuantityWarnings(ParsedCriterion parsed)
+    {
+        var quantities = parsed.Criterion is ParameterCriterion criterion ? criterion.Values.OfType<QuantityValue>() : [];
+        foreach (var hasUnit in quantities.Select(q => q is not { System: null, Unit: null }).Distinct())
+        {
+            yield return new Message(
+                Severity.Warning,
+                MessageCodes.FilterQuantity,
+                "FHIR does not say how to write a quantity in _filter. "
+                    + (hasUnit
+                        ? "One with a unit is written as in an ordinary parameter, number|system|unit, and a server can read that in another way."
+                        : "One with no unit is written as the number alone, and a server can leave out the values that have a unit."),
+                parsed.ValueStart >= 0 ? parsed.ValueStart : parsed.Start,
+                parsed.ValueStart >= 0 ? parsed.ValueLength : parsed.Length,
+                []);
+        }
     }
 
     private bool IsMatchingFilter(int position) => IsWord(position, "matching") && IsWord(position + 1, "filter");

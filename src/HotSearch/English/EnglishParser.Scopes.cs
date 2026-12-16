@@ -52,6 +52,13 @@ internal sealed partial class EnglishParser
                 continue;
             }
 
+            if (HasTypeTwice(run))
+            {
+                // No longer list can be read either.
+                RepeatedType(run);
+                continue;
+            }
+
             foreach (var (_, after) in TypeJoiners.Match(_tokens, run[^1].Next))
             {
                 foreach (var noun in Nouns(after).Where(ReadableAdjectives))
@@ -76,17 +83,19 @@ internal sealed partial class EnglishParser
                 continue;
             }
 
+            if (HasTypeTwice(run))
+            {
+                continue;
+            }
+
             if (run.Any(n => n.From < n.NounStart))
             {
                 AdjectiveOnSeveralTypes(run);
                 continue;
             }
 
-            var types = run.Select(n => n.Type).Distinct(StringComparer.Ordinal).ToList();
-            var draft = types.Count == 1
-                ? Draft.ForType(types[0])
-                : Draft.ForTypes(new AllTypesScope([.. types]), types);
-            subjects.Add((draft, run[^1].Next));
+            var types = run.Select(n => n.Type).ToList();
+            subjects.Add((Draft.ForTypes(new AllTypesScope([.. types]), types), run[^1].Next));
         }
 
         return subjects;
@@ -95,6 +104,33 @@ internal sealed partial class EnglishParser
     // True when the noun has no adjectives, or adjectives that can be read.
     private bool ReadableAdjectives(SubjectNoun noun) =>
         noun.From == noun.NounStart || Adjectives(noun.Type, noun.From, noun.NounStart, noun.Next, quiet: true).Count > 0;
+
+    // True when the last type of the list is in it before. Only the last can be, because a list with a type twice is not
+    // made longer.
+    private static bool HasTypeTwice(List<SubjectNoun> run) => run.Take(run.Count - 1).Any(n => n.Type == run[^1].Type);
+
+    // "patients or patients with gender female": by R185 that is all patients or the female ones, so the type is never read as
+    // if it were there once. "female patients or patients born after 1980" is not a list of types: something is said on both
+    // sides, and the subject is said again (EnglishParser.EitherOr.cs).
+    private void RepeatedType(List<SubjectNoun> run)
+    {
+        if (run is [{ } first, { } second] && first.From < first.NounStart && IsWord(second.From - 1, "or") && SaysSomething(second.From < second.NounStart, second.Next))
+        {
+            return;
+        }
+
+        // As for an adjective before several types, other words before a noun fail in other ways.
+        if (run.Any(n => n.From < n.NounStart && Adjectives(n.Type, n.From, n.NounStart, n.Next, quiet: true).Count == 0))
+        {
+            return;
+        }
+
+        Fail(run[^1].Next, Specific, Error(
+            MessageCodes.RepeatedType,
+            $"This list of types has {_vocabulary.Resources.Plural(run[^1].Type)} in it twice. Write each type once, and what you say about it after it.",
+            run[0].From,
+            run[^1].Next));
+    }
 
     // "female patients and practitioners": female can belong to the patients only or to both, and FHIR can say only
     // the second. The suggestion says it after the nouns, when the adjectives come before the first noun only.

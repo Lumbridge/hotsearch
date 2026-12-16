@@ -41,8 +41,11 @@ internal sealed record ParsedCriterion(Criterion Criterion, int Start, int Lengt
     /// </summary>
     public Message? Refused { get; init; }
 
-    /// <summary>True for a filter from an <c>or</c> that has a quantity with no unit.</summary>
-    public bool HasNumberWithNoUnit { get; init; }
+    /// <summary>
+    /// The errors to give in place of <see cref="Refused"/> when their suggestion translates: each names one link between two
+    /// types that are linked in both directions.
+    /// </summary>
+    public IReadOnlyList<Message> RefusedWithLink { get; init; } = [];
 }
 
 /// <summary>How a comparison clause compared, so that a comparison with no name after it can repeat it.</summary>
@@ -483,6 +486,12 @@ internal sealed record Joint(JointKind Kind, int At)
 {
     /// <summary>For <c>or</c> and the subject said again, as in <c>or patients</c>, the token after that noun; else -1 (R185).</summary>
     public int SubjectTo { get; init; } = -1;
+
+    /// <summary>
+    /// True when a clause straight after that noun can also be about the side before, as in <c>female patients or male
+    /// patients born after 1980</c>; else it is about its own side only.
+    /// </summary>
+    public bool AboutBoth { get; init; }
 }
 
 /// <summary>A note to give at the end that <c>not</c> also finds resources with no value.</summary>

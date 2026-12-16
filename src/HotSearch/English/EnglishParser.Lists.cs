@@ -333,7 +333,7 @@ internal sealed partial class EnglishParser
             var code = value.Code ?? NamedCode(list);
             foreach (var (item, basis, shared, notes) in ShareAfterOr(flushed, list, next, value))
             {
-                var read = Criterion(basis, code, item with { Modifier = word.Modifier, Head = next }, itemStart, -1, -1, reader);
+                var read = WithValueWarning(Criterion(basis, code, item with { Modifier = word.Modifier, Head = next }, itemStart, -1, -1, reader), code, item);
                 results.Add((Join(joinerAt, WithShared(read, shared, notes), needs), value.Next));
             }
         }
@@ -419,21 +419,22 @@ internal sealed partial class EnglishParser
                 result = result.Add(note);
             }
 
-            if (item.Warning != ValueWarning.None)
-            {
-                result = result.Add(Message(
-                    Severity.Warning,
-                    item.Warning == ValueWarning.WordAsCode ? MessageCodes.WordUsedAsCode : MessageCodes.WordUsedAsId,
-                    item.Warning == ValueWarning.WordAsCode
-                        ? $"\"{_tokens[item.From].Text}\" is used as a code of {code}. A code is not a word: give the code, such as LOINC 1234-5, or search the text of the code."
-                        : $"\"{_tokens[item.From].Text}\" is read as the id of a resource, not as its name.",
-                    item.From,
-                    item.To));
-            }
-
-            results.Add((result, item.Next));
+            results.Add((WithValueWarning(result, code, item), item.Next));
         }
     }
+
+    // The draft with the warning that a value of a list is a word used as a code, or as an id.
+    private Draft WithValueWarning(Draft draft, string code, ValueParse value) =>
+        value.Warning == ValueWarning.None
+            ? draft
+            : draft.Add(Message(
+                Severity.Warning,
+                value.Warning == ValueWarning.WordAsCode ? MessageCodes.WordUsedAsCode : MessageCodes.WordUsedAsId,
+                value.Warning == ValueWarning.WordAsCode
+                    ? $"\"{_tokens[value.From].Text}\" is used as a code of {code}. A code is not a word: give the code, such as LOINC 1234-5, or search the text of the code."
+                    : $"\"{_tokens[value.From].Text}\" is read as the id of a resource, not as its name.",
+                value.From,
+                value.To));
 
     // The code that the values of the list are given to, unless a value has its own.
     private static string NamedCode(ListState list) => list.Reader.LinkType is null ? list.Reader.Parameter.Code : list.Code;
@@ -774,7 +775,7 @@ internal sealed partial class EnglishParser
                     continue;
                 }
 
-                var result = Criterion(variant, code, negative, notAt, -1, -1, list.Reader with { Negated = true });
+                var result = WithValueWarning(Criterion(variant, code, negative, notAt, -1, -1, list.Reader with { Negated = true }), code, item);
                 results.Add((WithShared(result, shared, notes), negative.Next));
             }
         }

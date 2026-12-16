@@ -153,9 +153,25 @@ internal sealed partial class EnglishParser
         return results;
     }
 
+    // "female patients or patients born after 1980": a word before the subject is a condition too, so the subject can be said
+    // again straight after it.
+    private void SubjectAfterSubject(Draft draft, int position, List<(Draft Draft, int Next)> results)
+    {
+        var joinerAt = IsWord(position, ",") ? position + 1 : position;
+        if (draft.Criteria is not null && IsWord(joinerAt, "or") && joinerAt + 1 < _tokens.Count)
+        {
+            SubjectAgain(draft, joinerAt, joinerAt + 1, results, first: true);
+        }
+    }
+
+    // True when something is said about the subject said again: a word before it, or a clause or bracket straight after it.
+    private bool SaysSomething(bool described, int next) =>
+        described || (next < _tokens.Count && (!_tokens[next].IsPunctuation || IsWord(next, "(")) && !IsWord(next, "and") && !IsWord(next, "or") && !IsWord(next, "nor"));
+
     // "or patients born after 1980": the subject said again changes nothing (R185). What follows is about the subject. True
-    // when the words are the subject and a clause can follow.
-    private bool SubjectAgain(Draft draft, int joinerAt, int itemStart, List<(Draft Draft, int Next)> results)
+    // when the words are the subject and something is said about it. Straight after the first subject there is no value before
+    // the "or", so "or patient" is not one more.
+    private bool SubjectAgain(Draft draft, int joinerAt, int itemStart, List<(Draft Draft, int Next)> results, bool first = false)
     {
         var subject = SubjectOf(draft);
         if (subject.AllTypes || subject.Types.Count != 1 || !ReferenceEquals(Floor(draft), subject) || draft.List is { Needs: ListNeeds.Nor })
@@ -165,23 +181,28 @@ internal sealed partial class EnglishParser
 
         var article = IsWord(itemStart, "a") || IsWord(itemStart, "an");
         var at = article ? itemStart + 1 : itemStart;
-        var nouns = (article ? _vocabulary.Resources.Match(_tokens, at) : _vocabulary.Resources.MatchPlural(_tokens, at))
+        var singular = article || first;
+        var nouns = (singular ? _vocabulary.Resources.Match(_tokens, at) : _vocabulary.Resources.MatchPlural(_tokens, at))
             .Select(m => (m.Type, m.Next, Adjectives: (IReadOnlyList<AdjectiveCriterion>)[]))
-            .Concat(DescribedNouns(at, quiet: true)
-                .Where(d => article || _vocabulary.Resources.MatchPlural(_tokens, d.Noun.NounStart).Any(p => p.Next == d.Noun.Next))
+            .Concat(DescribedNouns(at, quiet: !first)
+                .Where(d => singular || _vocabulary.Resources.MatchPlural(_tokens, d.Noun.NounStart).Any(p => p.Next == d.Noun.Next))
                 .SelectMany(d => d.Readings.Select(r => (d.Noun.Type, d.Noun.Next, Adjectives: r))))
-            .Where(n => n.Type == subject.Types[0] && n.Next < _tokens.Count && !_tokens[n.Next].IsPunctuation
-                && !IsWord(n.Next, "and") && !IsWord(n.Next, "or") && !IsWord(n.Next, "nor"))
+            .Where(n => n.Type == subject.Types[0] && SaysSomething(n.Adjectives.Count > 0, n.Next))
             .ToList();
         if (nouns.Count == 0 || CloseTo(Flush(draft), subject, itemStart) is not { } closed)
         {
             return false;
         }
 
+        // "female patients or male patients born after 1980": with only a word before the noun on both sides, what follows can
+        // be about both.
+        var kind = OrAt(joinerAt);
+        var before = first || draft.Joints?.Head.SubjectTo == (kind == JointKind.CommaOr ? joinerAt - 1 : joinerAt);
         foreach (var (_, next, adjectives) in nouns)
         {
             var again = AddAdjectives(closed with { LastNoun = null, With = null, OpenValue = -1, LastComparison = null, List = null }, adjectives);
-            results.Add((again with { Joints = new Chain<Joint>(new Joint(OrAt(joinerAt), joinerAt) { SubjectTo = next }, again.Joints) }, next));
+            var joint = new Joint(kind, joinerAt) { SubjectTo = next, AboutBoth = before && adjectives.Count > 0 };
+            results.Add((again with { Joints = new Chain<Joint>(joint, again.Joints) }, next));
         }
 
         return true;
@@ -278,6 +299,7 @@ internal sealed partial class EnglishParser
             if (Negate(item, ListParameter(draft, list, code), notAt) is { } negative)
             {
                 var read = WithShared(Criterion(basis, code, negative, notAt, -1, -1, list.Reader with { Negated = true }), shared, notes);
+                read = WithValueWarning(read, code, item);
                 results.Add((Join(joinerAt, read with { List = read.List! with { AfterOrNot = true } }), negative.Next));
             }
         }

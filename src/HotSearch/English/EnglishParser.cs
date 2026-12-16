@@ -133,6 +133,11 @@ internal sealed partial class EnglishParser
                 continue;
             }
 
+            if (first)
+            {
+                SubjectAfterSubject(draft, position, results);
+            }
+
             if (!first && draft.List is null && (IsWord(position, "or") || (IsWord(position, ",") && IsWord(position + 1, "or"))))
             {
                 draft = draft with { List = NoValues(position) };

@@ -256,6 +256,12 @@ public static class MessageCodes
     public const string FilterSupport = "filter-support";
 
     /// <summary>
+    /// Warning: a quantity in a <c>_filter</c> that an <c>or</c> gave. FHIR gives no format for one, so the text says what was
+    /// written: the number alone, or the number and its unit as in an ordinary parameter.
+    /// </summary>
+    public const string FilterQuantity = "filter-quantity";
+
+    /// <summary>
     /// Error: <c>and</c> between values whose meaning is unclear, such as <c>language FR and NL</c>, or <c>and</c> and
     /// <c>or</c> on one parameter where either could come first. The suggestions say it each way.
     /// </summary>
@@ -319,6 +325,12 @@ public static class MessageCodes
     /// things where FHIR can say one. The suggestion puts the condition after the nouns.
     /// </summary>
     public const string AdjectiveOnSeveralTypes = "adjective-on-several-types";
+
+    /// <summary>
+    /// Error: a type that is twice in the list of types to search, as in <c>patients or patients with gender female</c>, which
+    /// is not the same as the type once.
+    /// </summary>
+    public const string RepeatedType = "repeated-type";
 
     /// <summary>
     /// Error: a search in two compartments, or in a compartment twice; or a clause about the whole search, such as <c>in

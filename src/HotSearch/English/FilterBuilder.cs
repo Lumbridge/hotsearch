@@ -50,11 +50,8 @@ internal sealed class FilterBuilder
     /// <summary>What <c>_filter</c> cannot say, with what to do, after <see cref="Build"/> gave null. Never a value.</summary>
     public (string What, string Advice)? Refusal { get; private set; }
 
-    /// <summary>True when a test has a quantity with no unit.</summary>
-    public bool HasNumberWithNoUnit { get; private set; }
-
-    /// <summary>True when a type of a link was left out.</summary>
-    public bool DroppedType { get; private set; }
+    /// <summary>The linked record that <see cref="Refusal"/> is about, when the cause is that it refers to the other; or null.</summary>
+    public Noun? RefusedReverse { get; private set; }
 
     /// <summary>The filter for a resource of the subject, or null when <see cref="Refusal"/> says why there is none.</summary>
     public FilterExpression? Build(Condition condition, Noun subject)
@@ -207,7 +204,12 @@ internal sealed class FilterBuilder
     {
         if (link.Reverse || link.Link is not { } parameter)
         {
-            Refuse("a condition on a record that refers to this one (_has)", Split);
+            RefusedReverse = Refusal is null ? link : RefusedReverse;
+            Refuse(
+                $"a condition on {ResourceNames.WithArticle(link.Types[0])} that refers to "
+                    + (link.Parent is { Types: [var parent] } ? $"the {string.Join(' ', ResourceNames.Words(parent))}" : "the resource")
+                    + (link.Link is { Code: var code } ? $" by {code} (_has)" : " (_has)"),
+                Split);
             return false;
         }
 
@@ -216,7 +218,6 @@ internal sealed class FilterBuilder
             return true;
         }
 
-        DroppedType = true;
         if (!_dropTypes)
         {
             Refuse($"the type of {parameter.Code}, which can refer to several types", Split);
@@ -442,7 +443,6 @@ internal sealed class FilterBuilder
                     return null;
                 }
 
-                HasNumberWithNoUnit |= quantity is { System: null, Unit: null };
                 return (op, quantity is { System: null, Unit: null } ? quantity.Number : $"{quantity.Number}|{Escaped(quantity.System)}|{Escaped(quantity.Unit)}", false);
             case (null, ReferenceValue reference):
                 if ((reference.Type ?? linkType ?? OnlyTarget(record, parameter)) is not { } type)
@@ -505,6 +505,12 @@ internal sealed class FilterBuilder
         if (exact && !parameter.Repeats)
         {
             return FilterOperator.Ne;
+        }
+
+        if (exact)
+        {
+            Refuse($"{parameter.Code} with \"not\", because {parameter.Code} can have several values and its ne is true when any one of them is different", Split);
+            return null;
         }
 
         var date = parameter.Type == ParameterType.Date;

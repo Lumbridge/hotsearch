@@ -45,6 +45,15 @@ public sealed class SearchTranslator
     public Translation Translate(string text)
     {
         ArgumentNullException.ThrowIfNull(text);
+        return Translate(text, m => Translate(Replaced(text, m), null).Outcome != Outcome.Failed);
+    }
+
+    private static string Replaced(string text, Message message) =>
+        string.Concat(text.AsSpan(0, message.Start), message.Suggestions[0], text.AsSpan(message.Start + message.Length));
+
+    // Translates says whether the text with the suggestion of a message translates, or is null not to look.
+    private Translation Translate(string text, Func<Message, bool>? translates)
+    {
         var (tokens, error) = Tokenizer.Tokenize(text);
         if (error is not null)
         {
@@ -78,7 +87,7 @@ public sealed class SearchTranslator
 
                 return (request, d.MessagesInOrder(), d.CriteriaInOrder());
             });
-            var translation = Choose(parses, _definitions, parser.Failure);
+            var translation = Choose(parses, _definitions, parser.Failure, translates);
             return translation is { Outcome: Outcome.Success, Request: { } chosen } && !plain.Contains(chosen)
                 && listConditions.TryGetValue(chosen, out var listCondition)
                 ? Failed(listCondition)
@@ -103,10 +112,12 @@ public sealed class SearchTranslator
     /// <param name="parses">Each complete parse, with its messages from the parser.</param>
     /// <param name="definitions">The definitions, for the validator.</param>
     /// <param name="failure">The message when no parse is complete.</param>
+    /// <param name="translates">Says whether the text with the suggestion of an error translates, or null to give none.</param>
     internal static Translation Choose(
         IEnumerable<(SearchRequest Request, IReadOnlyList<Message> Messages, IReadOnlyList<ParsedCriterion> Criteria)> parses,
         FhirDefinitions definitions,
-        Func<Message> failure)
+        Func<Message> failure,
+        Func<Message, bool>? translates = null)
     {
         var readings = new List<(SearchRequest Request, List<Message> Messages)>();
         var index = new Dictionary<SearchRequest, int>();
@@ -128,9 +139,9 @@ public sealed class SearchTranslator
 
             // An "or" that cannot be said is the result, also when the text has another reading: that one could be a search for
             // something else (R143).
-            if (criteria.FirstOrDefault(c => c.Refused is not null) is { Refused: { } refused })
+            if (criteria.FirstOrDefault(c => c.Refused is not null) is { Refused: { } refused, RefusedWithLink: var withLink })
             {
-                return Failed(refused);
+                return Failed(translates is null ? refused : withLink.FirstOrDefault(translates) ?? refused);
             }
 
             var messages = parserMessages.Concat(problems).Distinct(MessageComparer.Instance).ToList();

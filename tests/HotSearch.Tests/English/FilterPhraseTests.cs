@@ -312,6 +312,51 @@ public class FilterPhraseTests
             ["Patient?_filter=(gender eq female and name sw \"Smith\") or name sw \"Jones\"", "Patient?gender=female&name=Smith,Jones"],
             Readings("female patients named Smith or patients named Jones"));
 
+    // A word before the subject is a condition too, so the subject can be said again straight after it.
+    [Theory]
+    [InlineData("female patients or patients born after 1980", "Patient?_filter=gender eq female or birthdate gt 1980")]
+    [InlineData("female patients, or patients born after 1980", "Patient?_filter=gender eq female or birthdate gt 1980")]
+    [InlineData("find female patients or a patient born after 1980", "Patient?_filter=gender eq female or birthdate gt 1980")]
+    [InlineData("female patient or patient born after 1980", "Patient?_filter=gender eq female or birthdate gt 1980")]
+    [InlineData("active female patients or patients named Smith", "Patient?_filter=(active eq true and gender eq female) or name sw \"Smith\"")]
+    [InlineData("female patients or patients born after 1980, and named Smith", "Patient?_filter=gender eq female or birthdate gt 1980&name=Smith")]
+    [InlineData("female patients or patients born after 1980 or named Smith", "Patient?_filter=gender eq female or birthdate gt 1980 or name sw \"Smith\"")]
+    [InlineData("female patients or active patients or patients named Smith", "Patient?_filter=gender eq female or active eq true or name sw \"Smith\"")]
+    [InlineData("final observations or observations for patients named Smith", "Observation?_filter=status eq final or patient.name sw \"Smith\"")]
+    [InlineData("female patients or active patients, born after 1980", "Patient?_filter=gender eq female or active eq true&birthdate=gt1980")]
+    [InlineData("patients named Smith or female patients", "Patient?_filter=name sw \"Smith\" or gender eq female")]
+    [InlineData("patients named Smith or female patients, and born after 1980", "Patient?_filter=name sw \"Smith\" or gender eq female&birthdate=gt1980")]
+    [InlineData("final observations, or amended observations with code 1234", "Observation?_filter=status eq final or (status eq amended and code eq 1234)")]
+    [InlineData("female patients or patients (born after 1980)", "Patient?_filter=gender eq female or birthdate gt 1980")]
+    [InlineData("patients named Smith or patients (with gender male and born after 1980)", "Patient?_filter=name sw \"Smith\" or (gender eq male and birthdate gt 1980)")]
+    public void A_word_before_the_subject_is_one_side_of_the_or(string text, string query) => Assert.Equal(query, Filtered(text));
+
+    // The message is about the word that cannot be read, not about the "or".
+    [Theory]
+    [InlineData("female patients or foo patients", "unknown-word", "\"foo\"")]
+    [InlineData("female patients or other patients born after 1980", "not-an-adjective", "\"other\"")]
+    public void A_word_that_cannot_describe_the_subject_said_again_is_named(string text, string code, string part) =>
+        Assert.StartsWith(part, FailedWith(text, code).Text, StringComparison.Ordinal);
+
+    [Theory]
+    [InlineData("female patients or male patients", "Patient?gender=female,male")]
+    [InlineData("final observations or amended observations", "Observation?status=final,amended")]
+    [InlineData("female patients or patients with gender male", "Patient?gender=female,male")]
+    public void Words_of_one_parameter_before_the_subject_are_a_list(string text, string query) => Assert.Equal(query, Query(text));
+
+    // After two nouns with a word before each, what follows can be about both or about the second.
+    [Theory]
+    [InlineData(
+        "female patients or male patients born after 1980",
+        "Patient?_filter=gender eq female or (gender eq male and birthdate gt 1980)", "Patient?gender=female,male&birthdate=gt1980")]
+    [InlineData(
+        "final observations or amended observations with code 1234",
+        "Observation?_filter=status eq final or (status eq amended and code eq 1234)", "Observation?status=final,amended&code=1234")]
+    [InlineData(
+        "female patients or patients born after 1980 and named Smith",
+        "Patient?_filter=gender eq female or (birthdate gt 1980 and name sw \"Smith\")", "Patient?_filter=gender eq female or birthdate gt 1980&name=Smith")]
+    public void What_follows_the_subject_said_again_can_be_about_both(string text, params string[] readings) => Assert.Equal(readings, Readings(text));
+
     [Theory]
     [InlineData("patients named Smith or practitioners named Jones")]
     [InlineData("observations with code X or diagnostic reports with code Y")]
@@ -440,12 +485,112 @@ public class FilterPhraseTests
         Assert.Equal("matching filter", At(text, Assert.Single(Success(text).Messages)));
     }
 
-    // The page does not say what a number with no unit matches.
+    // R197: the page gives no format for a quantity, so each one has a message of its own that says what was written.
     [Theory]
-    [InlineData("observations with value over 5 or status final", true)]
-    [InlineData("observations with value over 5 mg or status final", false)]
-    public void A_number_with_no_unit_is_in_the_warning(string text, bool said) =>
-        Assert.Equal(said, Assert.Single(Success(text).Messages, m => m.Code == Support).Text.Contains("unit", StringComparison.Ordinal));
+    [InlineData("observations with value over 5 or status final", "with no unit")]
+    [InlineData("observations with value over 5 mg or status final", "number|system|unit")]
+    [InlineData("observations with value between 2 and 4 mg or over 10 mg", "number|system|unit")]
+    [InlineData("observations with status final or value between 2 and 4", "with no unit")]
+    public void A_quantity_in_a_filter_has_a_warning(string text, string said)
+    {
+        var messages = Success(text).Messages;
+        Assert.DoesNotContain("unit", Assert.Single(messages, m => m.Code == Support).Text, StringComparison.Ordinal);
+        var quantities = messages.Where(m => m.Code == "filter-quantity").ToList();
+        Assert.Equal(text.Contains("between 2 and 4 mg", StringComparison.Ordinal) ? 2 : 1, quantities.Count);
+        Assert.All(quantities, m =>
+        {
+            Assert.Equal(Severity.Warning, m.Severity);
+            Assert.Contains(said, m.Text, StringComparison.Ordinal);
+            Assert.Matches("[0-9]", At(text, m));
+            Assert.DoesNotMatch("[0-9]", m.Text);
+        });
+    }
+
+    // One with a unit and one with none, in one list.
+    [Theory]
+    [InlineData("observations with value over 5 mg or value under 2 or status final", 2)]
+    [InlineData("observations with (value over 5 or status final), and value over 6 mg", 1)]
+    [InlineData("observations with code X or status final, and value over 6 mg", 0)]
+    [InlineData("observations with value over 5 mg", 0)]
+    [InlineData("risk assessments with probability over 0.5 or date after 2020", 0)]
+    public void Only_a_quantity_in_a_filter_has_the_warning(string text, int count) =>
+        Assert.Equal(count, Success(text).Messages.Count(m => m.Code == "filter-quantity"));
+
+    // A warning that each reading has is in an ambiguous result too.
+    [Theory]
+    [InlineData("observations with value over 5 or status final and category vital-signs", 1)]
+    [InlineData("observations with value over 5 mg or status final and category vital-signs", 1)]
+    [InlineData("observations with category vital-signs or status final and value over 6", 0)]
+    public void An_ambiguous_result_keeps_the_warnings_that_are_shared(string text, int quantities)
+    {
+        var result = Translate(text);
+        Assert.Equal(Outcome.Ambiguous, result.Outcome);
+        Assert.Single(result.Messages, m => m.Code == Support);
+        Assert.Equal(quantities, result.Messages.Count(m => m.Code == "filter-quantity"));
+    }
+
+    // The suggested query of R147 can have a quantity too.
+    [Theory]
+    [InlineData("diagnostic reports with a result with status final and value over 5 mg", true)]
+    [InlineData("diagnostic reports with a result with status final and method x", false)]
+    public void The_suggested_filter_says_that_a_quantity_has_no_format(string text, bool said) =>
+        Assert.Equal(said, Assert.Single(Success(text).Messages, m => m.Code == "may-match-different-records").Text.Contains("quantity in _filter", StringComparison.Ordinal));
+
+    // The query has a type only when the text says it.
+    [Theory]
+    [InlineData("patients whose GP is (a practitioner named Joe with address state MN)", true)]
+    [InlineData("patients whose GP's name is Joe and whose GP's address state is MN", false)]
+    [InlineData("appointments whose patient's name is Joe and whose patient's gender is male", false)]
+    [InlineData("observations whose performer's gender is male and whose performer is a practitioner named X", true)]
+    [InlineData("patients whose GP is a practitioner named Joe and whose GP's address state is MN", true)]
+    public void The_suggested_filter_says_that_the_type_is_left_out(string text, bool said) =>
+        Assert.Equal(said, Assert.Single(Success(text).Messages, m => m.Code == "may-match-different-records").Text.Contains("name the type", StringComparison.Ordinal));
+
+    [Theory]
+    [InlineData("observations with code X or not diabetes")]
+    [InlineData("observations with code X and not diabetes")]
+    [InlineData("observations with code X or under diabetes")]
+    [InlineData("observations with code not X and not diabetes")]
+    public void A_word_as_a_code_has_its_warning_after_or_and_not(string text) =>
+        Assert.Equal("diabetes", At(text, Assert.Single(Success(text).Messages, m => m.Code == "word-used-as-code")));
+
+    // The reason is the one that applies.
+    [Fact]
+    public void Not_on_a_number_that_repeats_says_that_it_repeats()
+    {
+        var message = FailedWith("molecular sequences with variant start not 100 or type dna", "or-needs-filter");
+        Assert.Contains("variant-start", message.Text, StringComparison.Ordinal);
+        Assert.Contains("several values", message.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain("precision", message.Text, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("observations with an encounter with status finished or status final", "Observation?_filter=encounter.status eq finished or status eq final")]
+    [InlineData("observations for encounters with status finished or with status final", "Observation?_filter=encounter.status eq finished or status eq final")]
+    [InlineData("observations with (an encounter with status finished) or with status final", "Observation?_filter=encounter.status eq finished or status eq final")]
+    public void A_link_in_two_directions_is_named_with_the_text_for_the_other(string text, string query)
+    {
+        var message = FailedWith(text, "or-needs-filter");
+        Assert.Contains("reason-reference", message.Text, StringComparison.Ordinal);
+        Assert.Contains("via encounter", message.Text, StringComparison.Ordinal);
+        Assert.EndsWith("via encounter", Assert.Single(message.Suggestions), StringComparison.Ordinal);
+        Assert.Equal(query, Filtered(Replace(text, message)));
+    }
+
+    // No text for the other direction when it would fail too, when there is none, or when the text says which one.
+    [Theory]
+    [InlineData("observations with an encounter with a service request with status active or with status final", "to the encounter by encounter")]
+    [InlineData("observations with an encounter via reason-reference with status finished or status final", "reason-reference")]
+    [InlineData("observations referred to by an encounter with status finished or with status final", "reason-reference")]
+    [InlineData("patients with an observation with code X or named Smith", "an observation")]
+    public void A_link_that_only_has_can_say_is_named(string text, string named)
+    {
+        var message = FailedWith(text, "or-needs-filter");
+        Assert.Contains("_has", message.Text, StringComparison.Ordinal);
+        Assert.Contains(named, message.Text, StringComparison.Ordinal);
+        Assert.Empty(message.Suggestions);
+        Assert.Equal("or", At(text, message));
+    }
 
     // Long texts end quickly: with one reading, or with an error when there are too many.
     [Fact]

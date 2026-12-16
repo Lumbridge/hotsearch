@@ -72,7 +72,6 @@ public class ScopeTests
     [InlineData("observations, conditions or procedures with code 1234-5", "?_type=Observation,Condition,Procedure&code=1234-5")]
     [InlineData("patients and practitioners named Smith", "?_type=Patient,Practitioner&name=Smith")]
     [InlineData("find patients and practitioners with gender female", "?_type=Patient,Practitioner&gender=female")]
-    [InlineData("observations and observations", "Observation")]
     [InlineData("everything", "?")]
     [InlineData("all resources tagged needs-review", "?_tag=needs-review")]
     [InlineData("show me everything with id 5", "?_id=5")]
@@ -295,6 +294,37 @@ public class ScopeTests
     public void An_adjective_before_a_later_type_is_an_error_with_no_suggestion()
     {
         var message = FailedWith("patients and female practitioners", "adjective-on-several-types");
+        Assert.Empty(message.Suggestions);
+    }
+
+    // A type twice in the list of types is never read as once: "patients or patients with gender female" is all patients, or
+    // the female ones (R185), and the text does not say which was meant.
+    [Theory]
+    [InlineData("patients and patients", "patients and patients")]
+    [InlineData("patients or patients", "patients or patients")]
+    [InlineData("patients, patients", "patients, patients")]
+    [InlineData("find patients, and patients born after 1980", "patients, and patients")]
+    [InlineData("patients or patients with gender female", "patients or patients")]
+    [InlineData("patients or patients with gender female born after 1980", "patients or patients")]
+    [InlineData("patients or patients born after 1980 or named Smith", "patients or patients")]
+    [InlineData("patients, observations and patients", "patients, observations and patients")]
+    [InlineData("patients or observations or patients tagged x", "patients or observations or patients")]
+    [InlineData("observations, patients, patients and conditions", "observations, patients, patients")]
+    [InlineData("people and persons", "people and persons")]
+    [InlineData("patients or female patients born after 1980", "patients or female patients")]
+    [InlineData("patients and female patients", "patients and female patients")]
+    [InlineData("female patients or patients", "female patients or patients")]
+    [InlineData("female patients or patients, born after 1980", "female patients or patients")]
+    [InlineData("female patients and patients born after 1980", "female patients and patients")]
+    [InlineData("female patients and male patients", "female patients and male patients")]
+    [InlineData("female patients, patients born after 1980", "female patients, patients")]
+    [InlineData("female patients, practitioners and patients", "female patients, practitioners and patients")]
+    public void A_type_twice_in_a_list_of_types_is_an_error(string text, string at)
+    {
+        var message = FailedWith(text, "repeated-type");
+        Assert.Equal(at, At(text, message));
+        Assert.Contains("twice", message.Text, StringComparison.Ordinal);
+        Assert.Contains(text.StartsWith("people", StringComparison.Ordinal) ? "people" : "patients", message.Text, StringComparison.Ordinal);
         Assert.Empty(message.Suggestions);
     }
 
