@@ -13,6 +13,19 @@ public static class QueryWriter
     public static SearchQuery Write(SearchRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
+        var (path, parameters) = PathAndParameters(request);
+        var question = parameters.Count > 0 || request.Scope is AllTypesScope ? "?" : string.Empty;
+        var readable = path + question + Join(parameters, ReadableValue);
+        var encoded = path + question + Join(parameters, EncodedValue);
+        var postPath = path.Length == 0 ? "_search" : path + "/_search";
+        return new SearchQuery(readable, encoded, postPath, Join(parameters, EncodedValue));
+    }
+
+    /// <summary>The name and the value of each parameter of the request, with nothing percent-encoded.</summary>
+    internal static IReadOnlyList<(string Name, string Value)> Parameters(SearchRequest request) => PathAndParameters(request).Parameters;
+
+    private static (string Path, List<(string Name, string Value)> Parameters) PathAndParameters(SearchRequest request)
+    {
         var rules = VersionRules.For(request.Version);
         var parameters = new List<(string Name, string Value)>();
 
@@ -35,12 +48,7 @@ public static class QueryWriter
         }
 
         WriteOptions(request.Options, parameters);
-
-        var question = parameters.Count > 0 || request.Scope is AllTypesScope ? "?" : string.Empty;
-        var readable = path + question + Join(parameters, ReadableValue);
-        var encoded = path + question + Join(parameters, EncodedValue);
-        var postPath = path.Length == 0 ? "_search" : path + "/_search";
-        return new SearchQuery(readable, encoded, postPath, Join(parameters, EncodedValue));
+        return (path, parameters);
     }
 
     private static string WriteScope(SearchScope scope, List<(string Name, string Value)> parameters)

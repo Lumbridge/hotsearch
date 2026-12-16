@@ -102,8 +102,12 @@ internal sealed class Vocabulary
 
     private static readonly FrozenSet<string> Units = UnitWords.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
 
+    private readonly Lazy<FrozenSet<string>> _parameterCodes;
+
     public Vocabulary(FhirDefinitions definitions, TranslatorOptions options)
     {
+        _parameterCodes = new Lazy<FrozenSet<string>>(() =>
+            definitions.ResourceTypes.SelectMany(definitions.ParametersFor).Select(p => p.Code).ToFrozenSet(StringComparer.OrdinalIgnoreCase));
         Definitions = definitions;
         CodeSystems = new CodeSystems(options.ExtraCodeSystems);
         Resources = new ResourceNames(definitions.ResourceTypes);
@@ -127,6 +131,9 @@ internal sealed class Vocabulary
 
     /// <summary>The names of the code systems.</summary>
     public CodeSystems CodeSystems { get; }
+
+    /// <summary>True for the code of a parameter of any type, in any case.</summary>
+    public bool IsParameterCode(string word) => _parameterCodes.Value.Contains(word);
 
     /// <summary>True for a word that is never an unquoted value, in any case.</summary>
     public static bool IsReserved(string word) => Reserved.Contains(word);

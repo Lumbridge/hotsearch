@@ -480,6 +480,12 @@ internal sealed partial class EnglishParser
                 continue;
             }
 
+            // "the locations that refer to them via partof": the reverse link alone, also from a type to itself (R157).
+            foreach (var (_, after) in RefersToThemWords.Match(_tokens, end).Where(m => IsWord(m.Next, "via")))
+            {
+                Via(source, type, iterate, after, links, onlyReverse: true);
+            }
+
             var choices = LinkResolver.Resolve(_vocabulary.Definitions, source, type);
             if (choices.Count == 0)
             {
@@ -666,9 +672,10 @@ internal sealed partial class EnglishParser
 
     // "including their encounters via diagnosis": every link between the types, either way, any-target ones too (R54).
     private void Via(
-        string source, string type, bool iterate, int via, List<(string Key, Include Include, IReadOnlyList<string>? Brought, Message? Note, int Next)> links)
+        string source, string type, bool iterate, int via, List<(string Key, Include Include, IReadOnlyList<string>? Brought, Message? Note, int Next)> links,
+        bool onlyReverse = false)
     {
-        var all = LinkResolver.AllLinks(_vocabulary.Definitions, source, type);
+        var all = LinkResolver.AllLinks(_vocabulary.Definitions, source, type).Where(l => l.Reverse || !onlyReverse).ToList();
         if (via + 1 == _tokens.Count)
         {
             Fail(via + 1, Specific, Error(MessageCodes.Incomplete, "Name the link after \"via\".", via, via + 1, [.. all.Select(l => l.Parameter.Code).Distinct()]));

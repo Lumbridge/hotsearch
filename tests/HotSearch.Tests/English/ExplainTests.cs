@@ -1,0 +1,309 @@
+using System.Reflection;
+using HotSearch.Definitions;
+using HotSearch.English;
+using HotSearch.Query;
+using Xunit.Sdk;
+
+namespace HotSearch.Tests.English;
+
+// The way back, from a query to English. English is shown only when it translates to exactly the same request (R156), so
+// each test translates it again. The clock is 2026-12-15T09:00Z, in UTC.
+public class ExplainTests
+{
+    private static readonly Dictionary<FhirVersion, SearchTranslator> Translators = Enum.GetValues<FhirVersion>()
+        .ToDictionary(v => v, v => new SearchTranslator(v, new TranslatorOptions { Clock = FixedClock.Default }));
+
+    private static readonly SearchTranslator R4 = Translators[FhirVersion.R4];
+
+    private static string English(string query, FhirVersion version = FhirVersion.R4)
+    {
+        var translator = Translators[version];
+        var explained = translator.Explain(query);
+        Assert.True(explained.English is not null, $"{query}: {string.Join("; ", explained.Messages.Select(m => m.Code + " " + m.Text))}");
+        var back = translator.Translate(explained.English);
+        Assert.True(back.Outcome == Outcome.Success, $"{query}: {explained.English}: {back.Outcome}");
+        Assert.Equal(explained.Request, back.Request);
+        return explained.English;
+    }
+
+    [Theory]
+    [InlineData("Patient", "patients")]
+    [InlineData("Patient?name=Smith", "patients named Smith")]
+    [InlineData("Patient?name=Smith&birthdate=gt1980", "patients named Smith and born after 1980")]
+    [InlineData("Patient?gender=female&birthdate=ge1980&birthdate=le1990", "female patients born between 1980 and 1990")]
+    [InlineData("Patient?active=true&family=Smith,Jones", "active patients with family name Smith or Jones")]
+    [InlineData("Patient?birthdate=1980-01-02", "patients born on 1980-01-02")]
+    [InlineData("Patient?gender:missing=true", "patients without a gender")]
+    [InlineData("Patient?identifier=https://fhir.nhs.uk/Id/nhs-number|9434765919", "patients with NHS number 9434765919")]
+    [InlineData("Observation?patient=23", "observations for patient 23")]
+    [InlineData("Observation?patient.name=Smith&patient.birthdate=gt1980", "observations for patients named Smith and born after 1980")]
+    [InlineData("Observation?patient.name=Smith&status=final", "observations for patients named Smith, and with status final")]
+    [InlineData("Observation?code=http://loinc.org|1234-5,http://loinc.org|5678-9", "observations with code LOINC 1234-5 or 5678-9")]
+    [InlineData("Observation?value-quantity=gt5.4||mg&status=final", "observations with value over 5.4 mg and status final")]
+    [InlineData("Patient?_has:Observation:patient:code=X&_has:Observation:patient:status=final", "patients with an observation with code X and a final observation")]
+    [InlineData("Patient?_has:Observation:patient:code-value-quantity=X$gt5", "patients with an observation with code X and value over 5")]
+    [InlineData("Patient?general-practitioner.name=Jones&general-practitioner.name=Smith", "patients with a GP named Jones and a GP named Smith")]
+    [InlineData("Observation?_include=Observation:encounter", "observations including the encounter")]
+    [InlineData("Patient?name=Smith&_revinclude=Observation:patient&_sort=birthdate&_count=10", "patients named Smith, including their observations, sorted by date of birth, 10 per page")]
+    [InlineData("Observation?_sort=-date", "observations, newest first")]
+    [InlineData("Patient?name=Smith&_summary=count", "how many patients named Smith")]
+    [InlineData("Location?_revinclude=Location:partof", "locations including the locations that refer to them via partof")]
+    [InlineData("Location?_has:Location:partof:name=X", "locations referred to by a location via partof named X")]
+    [InlineData("?_type=Observation,Condition&patient=23", "observations and conditions for patient 23")]
+    [InlineData("?_type=Observation", "everything of type observation")]
+    [InlineData("?_type=Observation&_tag=x", "everything of type observation tagged x")]
+    [InlineData("Practitioner?_elements=name,telecom", "practitioners, returning only name and telecom")]
+    [InlineData("Patient?_elements=name,active", "patients, returning only \"name\" and \"active\"")]
+    [InlineData("Patient/23/Procedure?status=completed", "completed procedures in the record of patient 23")]
+    [InlineData("Location?near=52.48|-1.89|10|km", "locations within 10 km of 52.48,-1.89")]
+    [InlineData("Observation?_filter=code eq X or status eq final", "observations matching filter (code eq X or status eq final)")]
+    public void Explains(string query, string english) => Assert.Equal(english, English(query));
+
+    // What English cannot say is written as it is in the query.
+    [Theory]
+    [InlineData("Patient?gender:not=male,female", "patients raw \"gender:not=male,female\"")]
+    [InlineData("Patient?x=1", "patients raw \"x=1\"")]
+    [InlineData("Patient?name=Smith&x=a%20b%26c", null)]
+    [InlineData("Patient?name=Smith&x=100%25", "patients named Smith and raw \"x=100%\"")]
+    [InlineData("Observation?component-code=X&component-value-quantity=lt60", "observations with component code X and raw \"component-value-quantity=lt60\"")]
+    [InlineData("Patient?_summary=false", "patients raw \"_summary=false\"")]
+    [InlineData("Patient?_format=application/fhir%2Bjson", "patients raw \"_format=application/fhir+json\"")]
+    public void Writes_the_rest_as_raw(string query, string? english)
+    {
+        if (english is null)
+        {
+            // A raw parameter cannot have a & in it (R92).
+            var explained = R4.Explain(query);
+            Assert.Null(explained.English);
+            Assert.NotNull(explained.Request);
+            Assert.Contains(explained.Messages, m => m.Code == MessageCodes.NoEnglish);
+            return;
+        }
+
+        Assert.Equal(english, English(query));
+    }
+
+    [Fact]
+    public void The_messages_are_those_of_the_reader()
+    {
+        const string query = "Patient?x=1&name=Smith";
+        var explained = R4.Explain(query);
+        var message = Assert.Single(explained.Messages);
+        Assert.Equal((MessageCodes.UnknownParameter, Severity.Warning), (message.Code, message.Severity));
+        Assert.Equal("x=1", query.Substring(message.Start, message.Length));
+        Assert.NotNull(explained.English);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("Patiant?name=Smith")]
+    [InlineData("Patient/23")]
+    [InlineData("Patient?gender=purple")]
+    [InlineData("Patient?birthdate=yesterday")]
+    public void A_query_with_an_error_has_no_English_and_no_request(string query)
+    {
+        var explained = R4.Explain(query);
+        Assert.Null(explained.English);
+        Assert.Null(explained.Request);
+        Assert.Contains(explained.Messages, m => m.Severity == Severity.Error);
+    }
+
+    [Fact]
+    public void Null_is_refused()
+    {
+        Assert.Throws<ArgumentNullException>(() => R4.Explain(null!));
+        Assert.Throws<ArgumentNullException>(() => EnglishWriter.Write(null!, FhirDefinitions.For(FhirVersion.R4)));
+        Assert.Throws<ArgumentNullException>(() => EnglishWriter.Write(new SearchRequest(FhirVersion.R4, new TypeScope("Patient"), [], [], new ResultOptions()), null!));
+    }
+
+    [Fact]
+    public void The_request_and_the_definitions_have_one_version() => Assert.Throws<ArgumentException>(() =>
+        EnglishWriter.Write(new SearchRequest(FhirVersion.R5, new TypeScope("Patient"), [], [], new ResultOptions()), FhirDefinitions.For(FhirVersion.R4)));
+
+    // R161: the same length limit as Translate, also for the English.
+    [Fact]
+    public void A_long_query_is_an_error_at_what_is_too_much()
+    {
+        var query = "Patient?name=" + new string('x', TranslatorOptions.DefaultMaxTextLength);
+        var explained = R4.Explain(query);
+        Assert.Equal((null, null), (explained.English, explained.Request));
+        var message = Assert.Single(explained.Messages);
+        Assert.Equal((MessageCodes.TooLong, Severity.Error), (message.Code, message.Severity));
+        Assert.Equal((TranslatorOptions.DefaultMaxTextLength, query.Length - TranslatorOptions.DefaultMaxTextLength), (message.Start, message.Length));
+
+        // The query is short enough, but its English is not.
+        var brief = new SearchTranslator(FhirVersion.R4, new TranslatorOptions { MaxTextLength = 19 });
+        explained = brief.Explain("Patient?name=Smith");
+        Assert.Null(explained.English);
+        Assert.NotNull(explained.Request);
+        Assert.Equal(MessageCodes.NoEnglish, Assert.Single(explained.Messages).Code);
+        var reading = Assert.Single(brief.Translate("patient, name Smith").Readings);
+        Assert.Equal((string.Empty, MessageCodes.NoEnglish), (reading.English, Assert.Single(reading.Messages).Code));
+    }
+
+    [Fact]
+    public void Long_queries_end_soon()
+    {
+        foreach (var query in (string[])[
+            "Patient?" + string.Join('&', Enumerable.Range(0, 400).Select(i => $"name=n{i}")),
+            "Patient?" + string.Join('&', Enumerable.Range(0, 150).Select(i => $"gender:not=male,female&x=%26{i}")),
+            "Patient?name=" + string.Join(',', Enumerable.Range(0, 800).Select(i => $"n{i}")),
+            "Observation?" + string.Concat(Enumerable.Repeat("_has:Observation:has-member:", 150)) + "code=x",
+            "Patient?" + string.Concat(Enumerable.Repeat("link:Patient.", 300)) + "name=x",
+        ])
+        {
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            var explained = R4.Explain(query);
+            Assert.True(watch.Elapsed < TimeSpan.FromSeconds(3), $"{query[..40]}: {watch.Elapsed}");
+            Assert.NotNull(explained.Request);
+            if (explained.English is { } english)
+            {
+                Assert.Equal(explained.Request, R4.Translate(english).Request);
+            }
+        }
+    }
+
+    [Fact]
+    public void Any_text_gives_a_result()
+    {
+        string[] parts =
+        [
+            "Patient", "Observation", "?", "&", "=", "/", ":", ",", "|", "$", "\\", "\"", "%", "%22", "%5C", "%E2%80%93", "+", "(", ")", " ", "\t", " ", "\ud800", "é",
+            "name", "code", "_has:Observation:patient:", "subject.", "subject:Patient.", "_include", "_revinclude", "_sort", "_summary", "_filter", "_type", "_query",
+            "*", "gt5", "2020", "Smith", "not", "and", "raw", "http://x", "GET ", "[base]", "_count", "0", "-1", "near", "true",
+        ];
+        var random = new Random(13);
+        foreach (var (version, translator) in Translators)
+        {
+            for (var i = 0; i < 700; i++)
+            {
+                var text = (i % 3 == 0 ? string.Empty : "Patient?") + string.Concat(Enumerable.Range(0, random.Next(1, 12)).Select(_ => parts[random.Next(parts.Length)]));
+                var explained = translator.Explain(text);
+                if (explained.English is { } english)
+                {
+                    var back = translator.Translate(english);
+                    Assert.True(back.Request == explained.Request, $"{version} {text}: {english}");
+                }
+                else
+                {
+                    Assert.NotEmpty(explained.Messages);
+                }
+            }
+        }
+    }
+
+    // Every English text of the tests of this folder: the request that it gives is written and translated again, and so is
+    // each reading of a text with several.
+    [Theory]
+    [InlineData(FhirVersion.R4)]
+    [InlineData(FhirVersion.Stu3)]
+    [InlineData(FhirVersion.R5)]
+    public void Every_request_of_the_tests_goes_to_English_and_back(FhirVersion version)
+    {
+        var translator = Translators[version];
+        var definitions = FhirDefinitions.For(version);
+        var problems = new List<string>();
+        var requests = 0;
+        foreach (var text in Texts())
+        {
+            var translation = translator.Translate(text);
+            foreach (var reading in translation.Readings)
+            {
+                requests++;
+                foreach (var english in (string[])[reading.English, EnglishWriter.Write(reading.Request, definitions)])
+                {
+                    var back = translator.Translate(english);
+                    if (back.Outcome != Outcome.Success || back.Request != reading.Request)
+                    {
+                        problems.Add($"{text}\n  {reading.Query.Readable}\n  {english}\n  {back.Outcome} {back.Query?.Readable}");
+                    }
+                }
+            }
+        }
+
+        Assert.True(requests > 1000, $"{requests}");
+        Assert.True(problems.Count == 0, $"{problems.Count} of {requests}:\n{string.Join("\n", problems.Distinct().Take(20))}");
+    }
+
+    // The texts of the [InlineData] rows of the English tests.
+    internal static IEnumerable<string> Texts() =>
+        typeof(ExplainTests).Assembly.GetTypes()
+            .Where(t => t.Namespace == typeof(ExplainTests).Namespace && t != typeof(ExplainTests))
+            .OrderBy(t => t.Name, StringComparer.Ordinal)
+            .SelectMany(t => t.GetMethods())
+            .SelectMany(m => m.GetCustomAttributes<InlineDataAttribute>().SelectMany(a => a.GetData(m)))
+            .SelectMany(d => d.Take(1).OfType<string>())
+            .Where(t => t.Contains(' ', StringComparison.Ordinal))
+            .Distinct(StringComparer.Ordinal);
+
+    // R157: raw is read as the query reader reads it, when that is the same text again.
+    [Theory]
+    [InlineData("patients raw \"gender=male\"", "Patient?gender=male")]
+    [InlineData("patients raw \"name=50%25\"", "Patient?name=50%2525")]
+    [InlineData("patients raw \"name=a+b\"", "Patient?name=a%2Bb")]
+    [InlineData("observations raw \"code-value-quantity=X$gt5\"", "Observation?code-value-quantity=X$gt5")]
+    public void Raw_is_read_where_it_can_be(string text, string query)
+    {
+        var translation = R4.Translate(text);
+        Assert.Equal(query, translation.Query?.Readable);
+        Assert.IsType<ParameterCriterion>(Assert.Single(translation.Request!.Criteria));
+        Assert.DoesNotContain(translation.Messages, m => m.Code == MessageCodes.PassedThrough);
+    }
+
+    [Theory]
+    [InlineData("patients raw \"x=1\"")]
+    [InlineData("patients raw \"birthdate=yesterday\"")]
+    [InlineData("patients raw \"name=a,,b\"")]
+    public void Other_raw_text_is_passed_as_it_is(string text)
+    {
+        var translation = R4.Translate(text);
+        Assert.IsType<RawCriterion>(Assert.Single(translation.Request!.Criteria));
+        Assert.Contains(translation.Messages, m => m.Code == MessageCodes.PassedThrough);
+    }
+
+    [Theory]
+    [InlineData("patients raw \"_include:iterate=Patient:organization\"", "Patient?_include:iterate=Patient:organization")]
+    [InlineData("patients raw \"_revinclude=Observation:*\"", "Patient?_revinclude=Observation:*")]
+    [InlineData("patients raw \"_summary=false\"", "Patient?_summary=false")]
+    [InlineData("patients raw \"_pretty=false\"", "Patient?_pretty=false")]
+    [InlineData("patients named Smith, raw \"_include:iterate=Observation:device\", 10 per page", "Patient?name=Smith&_include:iterate=Observation:device&_count=10")]
+    public void A_held_name_with_no_English_is_read_into_its_own_place(string text, string query)
+    {
+        var translation = R4.Translate(text);
+        Assert.True(translation.Outcome == Outcome.Success, string.Join("; ", translation.Messages.Select(m => m.Text)));
+        Assert.Equal(query, translation.Query!.Readable);
+        Assert.DoesNotContain(translation.Request!.Criteria, c => c is RawCriterion);
+    }
+
+    // The English that a refused option suggests translates to that option (R112, R156).
+    [Theory]
+    [InlineData("_sort=code:text", FhirVersion.R5)]
+    [InlineData("_sort=date:asc", FhirVersion.R4)]
+    [InlineData("_sort=first", FhirVersion.R4)]
+    [InlineData("_sort=-date", FhirVersion.R4)]
+    [InlineData("_elements=valueQuantity", FhirVersion.R4)]
+    [InlineData("_elements=value[x]", FhirVersion.R4)]
+    [InlineData("_elements=Observation.code", FhirVersion.R4)]
+    [InlineData("_maxresults=10", FhirVersion.R5)]
+    [InlineData("_include=Observation:encounter", FhirVersion.R4)]
+    [InlineData("_total=accurate", FhirVersion.R4)]
+    public void A_suggested_phrase_is_right(string option, FhirVersion version)
+    {
+        var translator = Translators[version];
+        var text = $"observations raw \"{option}\"";
+        var translation = translator.Translate(text);
+        if (translation.Outcome == Outcome.Success)
+        {
+            Assert.Equal($"Observation?{option}", translation.Query!.Readable);
+            return;
+        }
+
+        var message = Assert.Single(translation.Messages);
+        Assert.Equal(MessageCodes.BadRaw, message.Code);
+        foreach (var suggestion in message.Suggestions)
+        {
+            var fixedText = string.Concat(text.AsSpan(0, message.Start), suggestion, text.AsSpan(message.Start + message.Length));
+            Assert.Equal($"Observation?{option}", translator.Translate(fixedText).Query?.Readable);
+        }
+    }
+}

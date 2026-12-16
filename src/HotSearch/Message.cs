@@ -448,4 +448,7 @@ public static class MessageCodes
     /// chains that can repeat, and no composite says them, so each can match a different resource (design rule 4).
     /// </summary>
     public const string MayMatchDifferentRecords = "may-match-different-records";
+
+    /// <summary>Warning: no English gives exactly this search, so none is shown. The search itself is right.</summary>
+    public const string NoEnglish = "no-english";
 }

@@ -42,6 +42,9 @@ internal sealed partial class EnglishParser
         return results;
     }
 
+    // What ReadRaw read, by the scope and the parameter.
+    private readonly Dictionary<(SearchScope Scope, string Name, string Value), SearchRequest?> _rawRead = [];
+
     private List<(Draft Draft, int Next)> NearClause(Draft draft, int position, bool afterConnector) =>
         IsWord(position, "within") || IsWord(position, "near") ? Near(draft, position) : [];
 
@@ -109,7 +112,7 @@ internal sealed partial class EnglishParser
     }
 
     /// <summary>A name=value token, with the problem when it is not one parameter; or null when it has no =.</summary>
-    private (string Name, string Value, string? Problem)? Pair(Draft draft, int position)
+    private (string Name, string Value, string? Problem, bool IsHeld)? Pair(Draft draft, int position)
     {
         var token = _tokens[position];
         if (token.IsPunctuation)
@@ -130,9 +133,9 @@ internal sealed partial class EnglishParser
             : text.Contains('&', StringComparison.Ordinal) ? "A parameter cannot have a & in it: give each parameter on its own."
             : value.Length == 0 ? $"{name} has no value after the =. A server ignores a parameter with no value."
             : value.Trim().Length != value.Length ? $"The value of {name} starts or ends with a space, which a server would read as part of it. Leave the space out."
-            : QueryReader.IsHeldName(name) ? Held(name, value, HeldEnglish(draft, name, value))
             : null;
-        return (name, value, problem);
+        var held = problem is null && QueryReader.IsHeldName(name);
+        return (name, value, held ? Held(name, value, HeldEnglish(draft, name, value)) : problem, held);
     }
 
     // R112: a name that the query holds itself, which a parameter passed as it is would change.
@@ -149,76 +152,78 @@ internal sealed partial class EnglishParser
         return $"{baseName} is part of the search that Hotsearch writes itself, so it cannot be passed as it is.{english}";
     }
 
-    // The English phrase for a result option or include given with raw (R112), or null when there is none, such as for
-    // an :iterate include or _graph, or when the phrase would read as another option on this search. Each phrase
-    // translates back to the same option (EnglishParser.Options.cs).
-    private string? HeldEnglish(Draft draft, string name, string value)
+    // The English phrase for a result option or include given with raw (R112), or null when there is none. The phrase
+    // translates back to the same option (R156).
+    private string? HeldEnglish(Draft draft, string name, string value) =>
+        ReadRaw(draft, name, value) is { Criteria.Count: 0 } held ? EnglishWriter.WriteOptions(held, _vocabulary) : null;
+
+    // A raw parameter as the query reader reads it on the types searched, or null when it has an error there or would not be
+    // written as the same name and value again (R157). Its text is plain, with nothing percent-encoded.
+    private SearchRequest? ReadRaw(Draft draft, string name, string value)
     {
-        // It is about the whole search, whatever noun is open.
-        draft = draft with { Noun = SubjectOf(draft) };
-        var values = value.Split(',');
-        if (values.Any(v => v.Length == 0 || v.Any(char.IsWhiteSpace)))
+        if (_rawRead.TryGetValue((draft.Scope, name, value), out var known))
+        {
+            return known;
+        }
+
+        var definitions = _vocabulary.Definitions;
+        var given = new SearchRequest(definitions.Version, draft.Scope, [new RawCriterion(name, value)], [], new ResultOptions());
+        var (read, messages) = QueryReader.Read(QueryWriter.Write(given).Encoded, definitions);
+        var same = read is { Criteria: [] or [ParameterCriterion] } && read.Scope == draft.Scope && !messages.Any(m => m.Severity == Severity.Error)
+            && QueryWriter.Parameters(read).SequenceEqual(QueryWriter.Parameters(given))
+            && !RequestValidator.ValidateWithSources(read, definitions, strict: true).Any(m => m.Message.Severity == Severity.Error);
+        return _rawRead[(draft.Scope, name, value)] = same ? read : null;
+    }
+
+    // The draft with an option or an include that has no English, in the place that the model has for it; or null when the
+    // option was given before.
+    private Draft? Hold(Draft draft, SearchRequest read, int from, int next)
+    {
+        var (had, given) = (draft.Options, read.Options);
+        var twice = (given.Sort.Count > 0 && had.Sort.Count > 0) || (given.Elements.Count > 0 && had.Elements.Count > 0)
+            || (given.Count is not null && had.Count is not null) || (given.Summary is not null && had.Summary is not null)
+            || (given.Total is not null && had.Total is not null) || (given.Contained is not null && had.Contained is not null)
+            || (given.ContainedType is not null && had.ContainedType is not null) || (given.MaxResults is not null && had.MaxResults is not null)
+            || (given.Graph is not null && had.Graph is not null) || (given.Score is not null && had.Score is not null)
+            || (given.Format is not null && had.Format is not null) || (given.Pretty is not null && had.Pretty is not null);
+        if (twice)
         {
             return null;
         }
 
-        return name switch
+        var includes = draft.Includes;
+        foreach (var include in read.Includes.Where(i => !Chain<Include>.InOrder(draft.Includes).Contains(i)))
         {
-            "_count" when int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var count) && count > 0 => $"{count} per page",
-            "_maxresults" when _vocabulary.Definitions.Rules.HasParameter("_maxresults")
-                && int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var most) && most > 0 => $"at most {most} results",
-            "_sort" => values.Select(SortPhrase).ToList() is var keys && keys.All(k => k is not null)
-                && values.Select(v => v.TrimStart('-')).Distinct().Count() == values.Length
-                ? "sorted by " + string.Join(", then ", keys)
-                : null,
-            "_elements" => "only " + string.Join(", ", values),
-            "_summary" => value switch { "true" => "summary only", "text" => "text only", "data" => "without narrative", "count" => "count only", _ => null },
-            "_total" => value switch { "none" => "no total", "accurate" => "with an accurate total", "estimate" => "with an estimated total", _ => null },
-            "_contained" => value switch { "true" => "only contained resources", "both" => "with contained resources", _ => null },
-            "_format" => value switch { "json" => "as json", "xml" => "as xml", "ttl" => "as turtle", _ => null },
-            "_pretty" => value == "true" ? "indented" : null,
-            "_include" => IncludeOnTheType(value.Split(':')) is { } include
-                ? $"including the {include.Code}{(include.TargetType is { } target ? $" if it is {ResourceNames.WithArticle(target)}" : string.Empty)}"
-                : null,
-            "_revinclude" => value.Split(':') is [var type, var code] && code != "*" && !draft.AllTypes
-                && _vocabulary.Definitions.ResourceTypes.Contains(type) && LinksOnlyBack(draft.Types, type, code)
-                ? $"including their {_vocabulary.Resources.Plural(type)} via {code}"
-                : null,
-            _ => null,
+            includes = new Chain<Include>(include, includes);
+        }
+
+        return draft with
+        {
+            Includes = includes,
+            LastInclude = null,
+            Options = had with
+            {
+                Sort = given.Sort.Count > 0 ? given.Sort : had.Sort,
+                Elements = given.Elements.Count > 0 ? given.Elements : had.Elements,
+                Count = given.Count ?? had.Count,
+                Summary = given.Summary ?? had.Summary,
+                Total = given.Total ?? had.Total,
+                Contained = given.Contained ?? had.Contained,
+                ContainedType = given.ContainedType ?? had.ContainedType,
+                MaxResults = given.MaxResults ?? had.MaxResults,
+                Graph = given.Graph ?? had.Graph,
+                Score = given.Score ?? had.Score,
+                Format = given.Format ?? had.Format,
+                Pretty = given.Pretty ?? had.Pretty,
+            },
+            OpenValue = -1,
+            OptionEnd = next,
+            Joints = _hasOr ? new Chain<Joint>(new Joint(JointKind.Search, from) { SearchTo = next }, draft.Joints) : draft.Joints,
         };
-
-        // A key that reads back as itself: last updated, relevance, or a parameter of the search that can be sorted.
-        string? SortPhrase(string key)
-        {
-            var descending = key.StartsWith('-');
-            var code = descending ? key[1..] : key;
-            var words = code switch
-            {
-                "_lastUpdated" => "last updated",
-                "_score" => "relevance",
-                _ => FindParameter(draft, code) is { } parameter && Unsortable(parameter) is null ? code : null,
-            };
-            return words is null ? null : descending ? words + " descending" : words;
-        }
-
-        // An _include from the one type searched, by a reference parameter of it, to one of its targets if named:
-        // "including the code" starts from every type searched.
-        Include? IncludeOnTheType(string[] parts)
-        {
-            if (parts is not ([_, _] or [_, _, _]) || draft.AllTypes || draft.Types is not [var type] || parts[0] != type || parts[1] == "*"
-                || _vocabulary.Definitions.Find(type, parts[1]) is not { Type: ParameterType.Reference } parameter)
-            {
-                return null;
-            }
-
-            var target = parts.Length == 3 ? parts[2] : null;
-            return target is null || (_vocabulary.Definitions.ResourceTypes.Contains(target) && Targets(parameter).Contains(target))
-                ? new Include(false, false, type, parameter.Code, target)
-                : null;
-        }
     }
 
-    // raw "name=value": one parameter, as it is (R92).
+    // raw "name=value": one parameter, as it is (R92). What the query reader can read is in the request as if the text said it
+    // in English, and an option or an include with no English is in its own place (R157).
     private List<(Draft Draft, int Next)> Raw(Draft draft, int position)
     {
         var at = position + 1;
@@ -266,8 +271,26 @@ internal sealed partial class EnglishParser
                 ? string.Join(" and ", parts.Select(p => "raw \"" + p.Replace("\"", "\\\"", StringComparison.Ordinal) + "\""))
                 : null;
             var english = QueryReader.IsHeldName(pair.Name) ? HeldEnglish(draft, pair.Name, pair.Value) : null;
+            if (pair.IsHeld && english is null && ReadRaw(draft, pair.Name, pair.Value) is { Criteria.Count: 0 } held)
+            {
+                if (Hold(draft, held, position, at + 1) is { } kept)
+                {
+                    return [(kept, at + 1)];
+                }
+
+                Fail(at + 1, Decisive, Error(MessageCodes.RepeatedOption, $"{pair.Name} is given more than once. Give it once.", position, at + 1));
+                return [];
+            }
+
             BadRaw(pair.Problem, position, at, split is not null ? [split] : english is not null ? [english] : null);
             return [];
+        }
+
+        if (ReadRaw(draft, pair.Name, pair.Value) is { Criteria: [var criterion] })
+        {
+            var start = _tokens[position].Start;
+            var parsed = new ParsedCriterion(criterion, start, token.End - start, SubjectOf(draft)) { Raw = true };
+            return [(draft.Add(parsed) with { OpenValue = -1 }, at + 1)];
         }
 
         var result = PassThrough(draft, pair.Name, pair.Value, position, at, $"{pair.Name} is passed to the server as it is. Hotsearch does not check it.");

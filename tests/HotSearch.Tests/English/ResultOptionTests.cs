@@ -579,24 +579,29 @@ public class ResultOptionTests
         }
     }
 
-    // A raw include whose source is not the one type searched, or an option whose English would read as something
-    // else, has no suggestion.
+    // A raw option that is not valid has no suggestion.
     [Theory]
-    [InlineData("conditions raw \"_include=Observation:patient\"")]
-    [InlineData("observations and conditions raw \"_include=Observation:patient\"")]
-    [InlineData("observations raw \"_include=Observation:nonsense\"")]
     [InlineData("observations raw \"_include=Observation:subject:Medication\"")]
-    [InlineData("observations raw \"_revinclude=Observation:has-member\"")]
-    [InlineData("patients raw \"_revinclude=Observation:has-member\"")]
-    [InlineData("observations raw \"_sort=relevance\"")]
-    [InlineData("observations raw \"_sort=nonsense\"")]
-    [InlineData("observations raw \"_sort=code,relevance\"")]
-    public void A_raw_option_with_no_english_of_the_same_meaning_has_no_suggestion(string text)
+    [InlineData("observations raw \"_count=0\"")]
+    [InlineData("observations raw \"_sort:desc=code\"")]
+    public void A_raw_option_that_is_not_valid_has_no_suggestion(string text)
     {
         var error = FailedWith(text, "bad-raw");
         Assert.Empty(error.Suggestions);
         Assert.DoesNotContain("Write", error.Text, StringComparison.Ordinal);
     }
+
+    // A raw include whose source is not the one type searched, or an option whose English would read as something else, is
+    // read as it is (R157).
+    [Theory]
+    [InlineData("conditions raw \"_include=Observation:patient\"", "Condition?_include=Observation:patient")]
+    [InlineData("observations and conditions raw \"_include=Observation:patient\"", "?_type=Observation,Condition&_include=Observation:patient")]
+    [InlineData("observations raw \"_include=Observation:nonsense\"", "Observation?_include=Observation:nonsense")]
+    [InlineData("patients raw \"_revinclude=Observation:has-member\"", "Patient?_revinclude=Observation:has-member")]
+    [InlineData("observations raw \"_sort=relevance\"", "Observation?_sort=relevance")]
+    [InlineData("observations raw \"_sort=nonsense\"", "Observation?_sort=nonsense")]
+    [InlineData("observations raw \"_sort=code,relevance\"", "Observation?_sort=code,relevance")]
+    public void A_raw_option_with_no_english_of_the_same_meaning_is_read(string text, string query) => Assert.Equal(query, Query(text));
 
     [Fact]
     public void A_raw_include_names_a_type_with_an() =>

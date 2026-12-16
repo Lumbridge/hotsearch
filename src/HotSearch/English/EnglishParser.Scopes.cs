@@ -32,6 +32,12 @@ internal sealed partial class EnglishParser
         foreach (var (_, next) in EverythingWords.Match(_tokens, start))
         {
             subjects.Add((Draft.ForTypes(new AllTypesScope([]), _vocabulary.Definitions.ResourceTypes, all: true), next));
+
+            // "everything of type observation" is ?_type=Observation, where "observations" is Observation.
+            if (IsWord(next, "of") && IsWord(next + 1, "type"))
+            {
+                subjects.AddRange(_vocabulary.Resources.Match(_tokens, next + 2).Select(m => (Draft.ForTypes(new AllTypesScope([m.Type]), [m.Type]), m.Next)));
+            }
         }
 
         // Each run of nouns, one noun longer each time.

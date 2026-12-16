@@ -127,7 +127,7 @@ public class SimpleRequestTests
     {
         var result = Success("patients named Smith");
         var reading = Assert.Single(result.Readings);
-        Assert.Equal(string.Empty, reading.English);
+        Assert.Equal("patients named Smith", reading.English);
         Assert.Same(result.Request, reading.Request);
         Assert.Same(result.Query, reading.Query);
         Assert.Equal(new TypeScope("Patient"), result.Request!.Scope);

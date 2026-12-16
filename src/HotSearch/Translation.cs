@@ -14,10 +14,20 @@ public enum Outcome
 }
 
 /// <summary>One meaning of a text.</summary>
-/// <param name="English">English that gives only this search. Empty until the English writer is available.</param>
+/// <param name="English">English that gives only this search. Empty when there is none, and then a message says why.</param>
 /// <param name="Request">The search.</param>
 /// <param name="Query">The search as a query.</param>
-public sealed record Reading(string English, SearchRequest Request, SearchQuery Query);
+/// <param name="Messages">Why there is no English.</param>
+public sealed record Reading(string English, SearchRequest Request, SearchQuery Query, IReadOnlyList<Message> Messages);
+
+/// <summary>A query in English.</summary>
+/// <param name="English">
+/// English that translates to this search and to nothing else. Null when the query has an error, and when no English gives
+/// exactly this search, which a message then says.
+/// </param>
+/// <param name="Request">The search, or null when the query has an error.</param>
+/// <param name="Messages">What is wrong with the query, at its positions.</param>
+public sealed record Explanation(string? English, SearchRequest? Request, IReadOnlyList<Message> Messages);
 
 /// <summary>The result of translating a text.</summary>
 /// <param name="Outcome">Whether the text gave one search, several, or none.</param>

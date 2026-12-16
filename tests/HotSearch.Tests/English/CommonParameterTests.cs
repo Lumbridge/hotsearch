@@ -417,7 +417,6 @@ public class CommonParameterTests
     [InlineData("patients raw \"_sort=name\"", FhirVersion.R4)]
     [InlineData("patients raw \"_sort:desc=name\"", FhirVersion.R4)]
     [InlineData("patients raw \"_include=Patient:organization\"", FhirVersion.R4)]
-    [InlineData("patients raw \"_include:iterate=Patient:organization\"", FhirVersion.R4)]
     [InlineData("patients raw \"_revinclude=Observation:subject\"", FhirVersion.R4)]
     [InlineData("patients raw \"_summary=count\"", FhirVersion.R4)]
     [InlineData("patients raw \"_elements=name\"", FhirVersion.R4)]

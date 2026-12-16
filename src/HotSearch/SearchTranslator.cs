@@ -53,8 +53,48 @@ public sealed class SearchTranslator
     public Translation Translate(string text)
     {
         ArgumentNullException.ThrowIfNull(text);
-        return Translate(text, m => Translate(Replaced(text, m), null).Outcome != Outcome.Failed);
+        var translation = Translate(text, m => Translate(Replaced(text, m), null).Outcome != Outcome.Failed);
+        return translation.Readings.Count == 0 ? translation : translation with { Readings = [.. translation.Readings.Select(WithEnglish)] };
     }
+
+    /// <summary>Explains a query in English, the opposite of <see cref="Translate(string)"/>.</summary>
+    /// <param name="query">The query, such as <c>Patient?name=Smith</c>, or an absolute URL.</param>
+    /// <returns>The English, the search, and the messages about the query.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="query"/> is null.</exception>
+    public Explanation Explain(string query)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        if (query.Length > _maxTextLength)
+        {
+            return new Explanation(null, null, [new Message(
+                Severity.Error,
+                MessageCodes.TooLong,
+                $"The query is longer than {_maxTextLength} characters. Make it shorter.",
+                _maxTextLength,
+                query.Length - _maxTextLength,
+                [])]);
+        }
+
+        var (request, messages) = QueryReader.Read(query, _definitions);
+        if (request is null || messages.Any(m => m.Severity == Severity.Error))
+        {
+            return new Explanation(null, null, messages);
+        }
+
+        var english = EnglishWriter.WriteWith(request, _vocabulary, _maxTextLength);
+        return new Explanation(english, request, english is null ? [.. messages, NoEnglish] : messages);
+    }
+
+    private static readonly Message NoEnglish = new(
+        Severity.Warning, MessageCodes.NoEnglish, "No English gives exactly this search, or it is too long to check, so none is shown.", 0, 0, []);
+
+    private Reading WithEnglish(Reading reading) =>
+        EnglishWriter.WriteWith(reading.Request, _vocabulary, _maxTextLength) is { } english
+            ? reading with { English = english }
+            : reading with { Messages = [.. reading.Messages, NoEnglish] };
+
+    /// <summary>The request of a text that gives exactly one, or null. It has no English for the readings.</summary>
+    internal static SearchRequest? ReadBack(string text, Vocabulary vocabulary, DateTimeOffset now) => Translate(text, null, vocabulary, now).Request;
 
     private static string Replaced(string text, Message message) =>
         string.Concat(text.AsSpan(0, message.Start), message.Suggestions[0], text.AsSpan(message.Start + message.Length));
@@ -73,6 +113,11 @@ public sealed class SearchTranslator
                 []));
         }
 
+        return Translate(text, translates, _vocabulary, _clock.GetLocalNow());
+    }
+
+    private static Translation Translate(string text, Func<Message, bool>? translates, Vocabulary vocabulary, DateTimeOffset now)
+    {
         var (tokens, error) = Tokenizer.Tokenize(text);
         if (error is not null)
         {
@@ -85,7 +130,7 @@ public sealed class SearchTranslator
         }
 
         // Today is read once, so that every date of one translation uses the same day.
-        var parser = new EnglishParser(_vocabulary, text, tokens, _clock.GetLocalNow());
+        var parser = new EnglishParser(vocabulary, text, tokens, now);
         try
         {
             // A reading that ends a list before a word that starts a condition is not a success alone (R127).
@@ -94,9 +139,9 @@ public sealed class SearchTranslator
             // Each complete reading keeps the conditions on one record together before it is checked (design rule 4). Only then
             // is a condition that is there twice written once: in "component code X and component value over 5 and component
             // code X and component value under 10" each is a part of another component.
-            var parses = parser.Parse().Select(d => RecordGrouping.Group(d, _vocabulary, tokens).WithConditionsOnce()).Select(d =>
+            var parses = parser.Parse().Select(d => RecordGrouping.Group(d, vocabulary, tokens).WithConditionsOnce()).Select(d =>
             {
-                var request = d.ToRequest(_definitions.Version);
+                var request = d.ToRequest(vocabulary.Definitions.Version);
                 if (d.ListCondition is null)
                 {
                     plain.Add(request);
@@ -108,7 +153,7 @@ public sealed class SearchTranslator
 
                 return (request, d.MessagesInOrder(), d.CriteriaInOrder());
             });
-            var translation = Choose(parses, _definitions, parser.Failure, translates);
+            var translation = Choose(parses, vocabulary.Definitions, parser.Failure, translates);
             return translation is { Outcome: Outcome.Success, Request: { } chosen } && !plain.Contains(chosen)
                 && listConditions.TryGetValue(chosen, out var listCondition)
                 ? Failed(listCondition)
@@ -191,15 +236,16 @@ public sealed class SearchTranslator
                 : Failed(failure());
         }
 
-        var all = readings.Select(r => new Reading(string.Empty, r.Request, QueryWriter.Write(r.Request))).ToList();
-        if (all.Count == 1)
+        if (readings is [var (chosen, its)])
         {
-            return new Translation(Outcome.Success, all[0].Request, all[0].Query, all.AsReadOnly(), readings[0].Messages.AsReadOnly());
+            var query = QueryWriter.Write(chosen);
+            return new Translation(Outcome.Success, chosen, query, [new Reading(string.Empty, chosen, query, [])], its.AsReadOnly());
         }
 
         // The messages that every reading has.
         var each = readings.Select(r => r.Messages.Select(RecordGrouping.WithoutQuery).ToHashSet(MessageComparer.Instance)).ToList();
         var shared = readings[0].Messages.Select(RecordGrouping.WithoutQuery).Where(m => each.TrueForAll(e => e.Contains(m))).ToList();
+        var all = readings.Select(r => new Reading(string.Empty, r.Request, QueryWriter.Write(r.Request), [])).ToList();
         return new Translation(Outcome.Ambiguous, null, null, all.AsReadOnly(), shared.AsReadOnly());
 
         static int Warnings(List<Message> messages) => messages.Count(m => m.Severity == Severity.Warning);

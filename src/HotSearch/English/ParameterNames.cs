@@ -42,6 +42,9 @@ internal sealed class ParameterNames(FhirDefinitions definitions, CodeSystems co
     /// <summary>The kinds of value parameter that a value group stands for: value-quantity, value-date and so on.</summary>
     public static IReadOnlyList<string> ValueSuffixes { get; } = ["quantity", "date", "concept", "string"];
 
+    /// <summary>The first everyday word for the parameter, such as <c>family name</c>, or null.</summary>
+    public static string? Spoken(string code) => Array.Find(Everyday, e => e.Code == code).Phrase;
+
     /// <summary>Every parameter name of the type that starts at the position, not only the longest.</summary>
     public IEnumerable<(ParameterName Name, int Next)> Match(string type, IReadOnlyList<Token> tokens, int position) =>
         For(type).Match(tokens, position);
