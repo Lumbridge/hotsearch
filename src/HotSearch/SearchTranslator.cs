@@ -63,7 +63,8 @@ public sealed class SearchTranslator
             // A reading that ends a list before a word that starts a condition is not a success alone (R127).
             var plain = new HashSet<SearchRequest>();
             var listConditions = new Dictionary<SearchRequest, Message>();
-            var parses = parser.Parse().Select(d =>
+            // Each complete reading keeps the conditions on one record together before it is checked (design rule 4).
+            var parses = parser.Parse().Select(d => RecordGrouping.Group(d, _vocabulary, tokens)).Select(d =>
             {
                 var request = d.ToRequest(_definitions.Version);
                 if (d.ListCondition is null)

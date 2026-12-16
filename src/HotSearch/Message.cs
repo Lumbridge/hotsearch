@@ -420,4 +420,10 @@ public static class MessageCodes
 
     /// <summary>Error: FHIR cannot search for resources that no other resource refers to, as in <c>patients without an observation</c>.</summary>
     public const string CannotSearchForAbsence = "cannot-search-for-absence";
+
+    /// <summary>
+    /// Warning: conditions that the text puts on one linked resource are written apart, as two <c>_has</c> or two
+    /// chains that can repeat, and no composite says them, so each can match a different resource (design rule 4).
+    /// </summary>
+    public const string MayMatchDifferentRecords = "may-match-different-records";
 }
