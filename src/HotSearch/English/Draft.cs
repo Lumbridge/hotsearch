@@ -23,6 +23,11 @@ internal sealed record ParsedCriterion(Criterion Criterion, int Start, int Lengt
 
     /// <summary>The type whose ids the values are, as in <c>for observation 5</c>, or null.</summary>
     public string? LinkType { get; init; }
+
+    /// <summary>
+    /// True for a criterion that <c>raw</c> gave, which says exactly what the text wrote: it is never part of a composite.
+    /// </summary>
+    public bool Raw { get; init; }
 }
 
 /// <summary>How a comparison clause compared, so that a comparison with no name after it can repeat it.</summary>

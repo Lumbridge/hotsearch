@@ -25,6 +25,11 @@ public class SameRecordTests
 
     private static List<Message> Warnings(Translation result) => [.. result.Messages.Where(m => m.Code == Warning)];
 
+    // R170: the warning that conditions can match different elements of one record, such as two components.
+    private static List<Message> ElementWarnings(Translation result) => [.. Warnings(result).Where(m => m.Text.Contains("repeats of", StringComparison.Ordinal))];
+
+    private static List<Message> RecordWarnings(Translation result) => [.. Warnings(result).Where(m => !m.Text.Contains("repeats of", StringComparison.Ordinal))];
+
     private static string Describe(Translation result) =>
         result.Query?.Readable + " " + string.Join("; ", result.Readings.Select(r => r.Query.Readable)) + " "
         + string.Join("; ", result.Messages.Select(m => m.Code + " " + m.Text));
@@ -99,18 +104,6 @@ public class SameRecordTests
         var result = Success(text);
         var warnings = Warnings(result);
         Assert.Equal(["with an observation", "a condition"], warnings.Select(w => At(text, w)));
-    }
-
-    [Fact]
-    public void An_inner_record_and_the_record_around_it_both_warn()
-    {
-        // The two conditions on the condition can match two observations, and two conditions that one observation refers to.
-        const string text = "patients with an observation with a condition via focus with code Y and clinical status active";
-        var result = Success(text);
-        Assert.Equal(
-            "Patient?_has:Observation:patient:focus:Condition.code=Y&_has:Observation:patient:focus:Condition.clinical-status=active",
-            result.Query!.Readable);
-        Assert.Equal(["with an observation", "with a condition via focus"], Warnings(result).Select(w => At(text, w)));
     }
 
     // R138: the text of the warning.
@@ -203,22 +196,28 @@ public class SameRecordTests
     [Fact]
     public void Of_two_composites_that_share_a_part_the_one_about_the_element_is_used()
     {
-        var (query, warning) = Warned("patients with a molecular sequence with chromosome 1 and variant start 100 and variant end 200 and window start 1 and window end 2");
+        // R170: the variant parts that are left can also match two variants of one sequence.
+        var result = Success("patients with a molecular sequence with chromosome 1 and variant start 100 and variant end 200 and window start 1 and window end 2");
         Assert.Equal(
             "Patient?_has:MolecularSequence:patient:chromosome-window-coordinate=1$1$2&_has:MolecularSequence:patient:variant-start=100&_has:MolecularSequence:patient:variant-end=200",
-            query);
-        Assert.Contains("chromosome-window-coordinate, variant-start and variant-end", warning.Text, StringComparison.Ordinal);
+            result.Query!.Readable);
+        Assert.Contains("chromosome-window-coordinate, variant-start and variant-end", Assert.Single(RecordWarnings(result)).Text, StringComparison.Ordinal);
+        Assert.Contains("MolecularSequence.variant", Assert.Single(ElementWarnings(result)).Text, StringComparison.Ordinal);
     }
 
     [Fact]
     public void Of_two_composites_that_share_a_part_and_are_both_about_another_element_neither_is_used()
     {
+        // R170: with no composite, the variant parts can match two variants, on a record and on the subject.
+        var onRecord = Success("patients with a molecular sequence with chromosome 1 and referenceseqid X and variant start 100 and variant end 200");
         Assert.Equal(
             "Patient?_has:MolecularSequence:patient:chromosome=1&_has:MolecularSequence:patient:referenceseqid=X&_has:MolecularSequence:patient:variant-start=100&_has:MolecularSequence:patient:variant-end=200",
-            Warned("patients with a molecular sequence with chromosome 1 and referenceseqid X and variant start 100 and variant end 200").Query);
-        Assert.Equal(
-            "MolecularSequence?chromosome=1&referenceseqid=X&variant-start=100&variant-end=200",
-            Unwarned("molecular sequences with chromosome 1 and referenceseqid X and variant start 100 and variant end 200"));
+            onRecord.Query!.Readable);
+        Assert.Single(RecordWarnings(onRecord));
+        Assert.Single(ElementWarnings(onRecord));
+        var onSubject = Success("molecular sequences with chromosome 1 and referenceseqid X and variant start 100 and variant end 200");
+        Assert.Equal("MolecularSequence?chromosome=1&referenceseqid=X&variant-start=100&variant-end=200", onSubject.Query!.Readable);
+        Assert.Contains("MolecularSequence.variant", Assert.Single(Warnings(onSubject)).Text, StringComparison.Ordinal);
     }
 
     // An official composite whose component reads less than its parameter is left out: R4 value-string also reads the
@@ -320,6 +319,207 @@ public class SameRecordTests
             Unwarned("groups with characteristic gender and value mixed", R5));
         Assert.Equal("Citation?classification=X$Y", Unwarned("citations with classification type X and classifier Y", R5));
         Assert.Equal("Device?specification=X&version=Y", Unwarned("devices with specification X and version Y", R5));
+    }
+
+    // R170: a composite about an element that repeats, with its components given more than once.
+    [Theory]
+    [InlineData(
+        "observations with component code 8480-6 and component value over 140 and component code 8462-4 and component value over 90",
+        "Observation?component-code-value-quantity=8480-6$gt140&component-code-value-quantity=8462-4$gt90")]
+    [InlineData(
+        "observations with component code K1 and component value over 1 and component code K2 and component value over 2 and component code K3 and component value over 3",
+        "Observation?component-code-value-quantity=K1$gt1&component-code-value-quantity=K2$gt2&component-code-value-quantity=K3$gt3")]
+    [InlineData(
+        "observations with component value over 140 and component code 8480-6 and component value over 90 and component code 8462-4",
+        "Observation?component-code-value-quantity=8480-6$gt140&component-code-value-quantity=8462-4$gt90")]
+    [InlineData(
+        "observations with component code K1 and component value over 1 and status final and component code K2 and component value over 2",
+        "Observation?component-code-value-quantity=K1$gt1&status=final&component-code-value-quantity=K2$gt2")]
+    [InlineData(
+        "observations with component code K1 and component value over 1 and date after 2020 and component code K2 and component value over 2",
+        "Observation?component-code-value-quantity=K1$gt1&date=gt2020&component-code-value-quantity=K2$gt2")]
+    [InlineData(
+        "observations with component code K1 or K2 and component value 1, 2, 3 or 4 and component code K3 or K4 and component value 5, 6, 7 or 8",
+        "Observation?component-code-value-quantity=K1$1,K1$2,K1$3,K1$4,K2$1,K2$2,K2$3,K2$4&component-code-value-quantity=K3$5,K3$6,K3$7,K3$8,K4$5,K4$6,K4$7,K4$8")]
+    [InlineData(
+        "groups with characteristic K1 and value V1 and characteristic K2 and value V2",
+        "Group?characteristic-value=K1$V1&characteristic-value=K2$V2")]
+    [InlineData(
+        "activity definitions with context type K1 and context V1 and context type K2 and context V2",
+        "ActivityDefinition?context-type-value=K1$V1&context-type-value=K2$V2")]
+    public void Pairs_in_order_give_a_composite_each(string english, string query) => Assert.Equal(query, Unwarned(english));
+
+    [Fact]
+    public void Each_composite_of_a_pair_counts_its_own_16_combinations()
+    {
+        var sixteen = string.Join(", ", Enumerable.Range(1, 15)) + " or 16";
+        var result = Success($"observations with component code K1 and component value {sixteen} and component code K2 and component value {sixteen}");
+        Assert.Equal(
+            "Observation?component-code-value-quantity=" + string.Join(',', Enumerable.Range(1, 16).Select(i => $"K1${i}"))
+            + "&component-code-value-quantity=" + string.Join(',', Enumerable.Range(1, 16).Select(i => $"K2${i}")),
+            result.Query!.Readable);
+        Assert.Empty(Warnings(result));
+
+        // Seventeen in one pair: no composite for any pair, and the warning.
+        var seventeen = string.Join(", ", Enumerable.Range(1, 16)) + " or 17";
+        var over = Success($"observations with component code K1 and component value {seventeen} and component code K2 and component value 1");
+        Assert.StartsWith("Observation?component-code=K1&component-value-quantity=", over.Query!.Readable, StringComparison.Ordinal);
+        Assert.Single(ElementWarnings(over));
+    }
+
+    [Theory]
+    [InlineData(
+        "patients with an observation with component code 8480-6 and component value over 140 and component code 8462-4 and component value over 90",
+        "Patient?_has:Observation:patient:component-code-value-quantity=8480-6$gt140&_has:Observation:patient:component-code-value-quantity=8462-4$gt90")]
+    [InlineData(
+        "patients with a final observation with component code K1 and component value over 1 and component code K2 and component value over 2",
+        "Patient?_has:Observation:patient:status=final&_has:Observation:patient:component-code-value-quantity=K1$gt1&_has:Observation:patient:component-code-value-quantity=K2$gt2")]
+    [InlineData(
+        "patients with an observation with component code K1 and component value over 1 and component code K2 and component value over 2 and component code K3 and component value over 3",
+        "Patient?_has:Observation:patient:component-code-value-quantity=K1$gt1&_has:Observation:patient:component-code-value-quantity=K2$gt2&_has:Observation:patient:component-code-value-quantity=K3$gt3")]
+    [InlineData(
+        "patients with a group via member with characteristic K1 and value V1 and characteristic K2 and value V2",
+        "Patient?_has:Group:member:characteristic-value=K1$V1&_has:Group:member:characteristic-value=K2$V2")]
+    public void Pairs_on_a_record_give_composites_and_the_record_warning(string english, string query)
+    {
+        var result = Success(english);
+        Assert.Equal(query, result.Query!.Readable);
+        Assert.Single(RecordWarnings(result));
+        Assert.Empty(ElementWarnings(result));
+    }
+
+    [Theory]
+    [InlineData("observations with component code K1 and component value over 1 and component value over 2", "Observation?component-code=K1&component-value-quantity=gt1&component-value-quantity=gt2")]
+    [InlineData("observations with component code K1 and component code K2 and component value over 2", "Observation?component-code=K1&component-code=K2&component-value-quantity=gt2")]
+    [InlineData("observations with component value over 1 and component code K1 and component code K2 and component value over 2", "Observation?component-value-quantity=gt1&component-code=K1&component-code=K2&component-value-quantity=gt2")]
+    [InlineData("observations with component code K1 and component value over 1 and component code K2", "Observation?component-code=K1&component-value-quantity=gt1&component-code=K2")]
+    [InlineData("observations with component code not K1 and component value over 1", "Observation?component-code:not=K1&component-value-quantity=gt1")]
+    [InlineData("groups with characteristic K1 and value V1 and value V2", "Group?characteristic=K1&value=V1&value=V2")]
+    [InlineData("activity definitions with context type K1 and context V1 and context quantity over 5", "ActivityDefinition?context-type=K1&context=V1&context-quantity=gt5")]
+    public void Other_orders_on_the_subject_give_no_composite_and_a_warning(string english, string query)
+    {
+        var result = Success(english);
+        Assert.Equal(query, result.Query!.Readable);
+        var warning = Assert.Single(Warnings(result));
+        Assert.Contains("repeats of", warning.Text, StringComparison.Ordinal);
+        Assert.Equal(Severity.Warning, warning.Severity);
+    }
+
+    [Fact]
+    public void The_element_warning_names_the_element_and_the_parameters_and_no_value()
+    {
+        const string text = "observations with component code zq-17 and component value over 140 and component value over 90";
+        var warning = Assert.Single(Warnings(Success(text)));
+        Assert.Contains("Observation.component", warning.Text, StringComparison.Ordinal);
+        Assert.Contains("component-code", warning.Text, StringComparison.Ordinal);
+        Assert.Contains("component-value-quantity", warning.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain("zq-17", warning.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain("140", warning.Text, StringComparison.Ordinal);
+        Assert.Equal("with component code zq-17 and component value over 140 and component value over 90", At(text, warning));
+    }
+
+    [Theory]
+    [InlineData("patients with an observation with component code K1 and component value over 1 and component value over 2")]
+    [InlineData("patients with an observation with component code K1 and component code K2 and component value over 2")]
+    [InlineData("patients with an observation with component value over 1 and component code K1 and component code K2 and component value over 2")]
+    [InlineData("patients with an observation with component code K1 and component value over 1 and component code K2")]
+    public void Other_orders_on_a_record_give_both_warnings(string text)
+    {
+        var result = Success(text);
+        Assert.DoesNotContain("component-code-value", result.Query!.Readable, StringComparison.Ordinal);
+        Assert.Equal("with an observation", At(text, Assert.Single(RecordWarnings(result))));
+        Assert.Single(ElementWarnings(result));
+    }
+
+    // R170: composites about the record itself stay as they were.
+    [Fact]
+    public void A_repeated_pair_about_the_record_itself_gives_no_composite()
+    {
+        Assert.Equal(
+            "Observation?code=K1&value-quantity=gt1&code=K2&value-quantity=gt2",
+            Unwarned("observations with code K1 and value over 1 and code K2 and value over 2"));
+        var (query, _) = Warned("patients with an observation with code K1 and value over 1 and code K2 and value over 2");
+        Assert.Equal(
+            "Patient?_has:Observation:patient:code=K1&_has:Observation:patient:value-quantity=gt1&_has:Observation:patient:code=K2&_has:Observation:patient:value-quantity=gt2",
+            query);
+    }
+
+    // R171: a possessive or "whose P is" said again is one record for the warning.
+    [Theory]
+    [InlineData("patients whose GP's name is Joe and GP's address state is MN", "Patient?general-practitioner.name=Joe&general-practitioner.address-state=MN", "whose GP's")]
+    [InlineData("patients whose GP's name is Joe and whose GP's address state is MN", "Patient?general-practitioner.name=Joe&general-practitioner.address-state=MN", "whose GP's")]
+    [InlineData("patients whose GP's organization's name is X and GP's organization's address state is Y", "Patient?general-practitioner.organization.name=X&general-practitioner.organization.address-state=Y", "whose GP's organization's")]
+    public void A_possessive_said_again_is_one_record(string english, string query, string at)
+    {
+        var result = Success(english);
+        Assert.Equal(query, result.Query!.Readable);
+        Assert.Equal(at, At(english, Assert.Single(Warnings(result))));
+    }
+
+    [Fact]
+    public void Whose_P_is_said_again_is_one_record()
+    {
+        const string text = "patients whose GP is a practitioner named Joe and whose GP is a practitioner with address state MN";
+        var result = R4.Translate(text);
+        Assert.Equal(Outcome.Ambiguous, result.Outcome);
+        var bracketed = Success("patients whose GP is (a practitioner named Joe) and whose GP is (a practitioner with address state MN)");
+        Assert.Equal(
+            "Patient?general-practitioner:Practitioner.name=Joe&general-practitioner:Practitioner.address-state=MN",
+            bracketed.Query!.Readable);
+        Assert.Single(Warnings(bracketed));
+    }
+
+    [Theory]
+    [InlineData("patients with an observation via performer whose subject's name is X and subject's birthdate is after 1980")]
+    [InlineData("patients with an observation whose performer's name is X and performer's address state is Y")]
+    public void A_possessive_said_again_inside_a_record_warns_once(string text)
+    {
+        var result = Success(text);
+        Assert.Single(Warnings(result));
+    }
+
+    [Theory]
+    [InlineData("patients with a GP named Joe and a GP with address state MN")]
+    [InlineData("observations whose performer's name is X, and subject's name is Y")]
+    public void Nouns_that_are_not_said_again_stay_apart(string text) => Unwarned(text);
+
+    [Fact]
+    public void A_possessive_said_again_makes_no_composite()
+    {
+        const string text = "diagnostic reports whose result's code is X and result's value is over 5";
+        var result = Success(text);
+        Assert.Equal("DiagnosticReport?result.code=X&result.value-quantity=gt5", result.Query!.Readable);
+        Assert.Equal("whose result's", At(text, Assert.Single(Warnings(result))));
+    }
+
+    // R172: an outer and an inner record with the same conditions give one warning, about the inner one.
+    [Theory]
+    [InlineData("patients with an observation whose encounter's class is Y and encounter's status is finished", "whose encounter's")]
+    [InlineData("patients with an encounter with an observation via encounter with code X and status final", "with an observation via encounter")]
+    [InlineData("patients with an observation with a condition via focus with code Y and clinical status active", "with a condition via focus")]
+    public void The_same_conditions_on_an_outer_and_an_inner_record_warn_once(string text, string at) =>
+        Assert.Equal(at, At(text, Assert.Single(Warnings(Success(text)))));
+
+    [Fact]
+    public void Different_conditions_on_an_outer_and_an_inner_record_warn_twice()
+    {
+        const string text = "patients with an observation with code X whose encounter is an encounter with class Y and status finished";
+        Assert.Equal(["with an observation", "whose encounter is an encounter"], Warnings(Success(text)).Select(w => At(text, w)));
+    }
+
+    // Task 13: a criterion from raw is never part of a composite.
+    [Fact]
+    public void A_criterion_from_raw_is_never_part_of_a_composite()
+    {
+        var definitions = FhirDefinitions.For(FhirVersion.R4);
+        var vocabulary = new Vocabulary(definitions, new TranslatorOptions());
+        var draft = Draft.ForType("Observation");
+        var code = new ParameterCriterion([], "component-code", null, [new TokenValue(null, "K1")]);
+        var value = new ParameterCriterion([], "component-value-quantity", null, [new QuantityValue(Prefix.Gt, "1", null, null)]);
+        var english = draft.Add(new ParsedCriterion(code, 0, 1, draft.Noun)).Add(new ParsedCriterion(value, 2, 1, draft.Noun));
+        var raw = draft.Add(new ParsedCriterion(code, 0, 1, draft.Noun) { Raw = true }).Add(new ParsedCriterion(value, 2, 1, draft.Noun));
+        Assert.Equal("component-code-value-quantity", ((ParameterCriterion)Assert.Single(RecordGrouping.Group(english, vocabulary, []).CriteriaInOrder()).Criterion).Code);
+        Assert.Equal(2, RecordGrouping.Group(raw, vocabulary, []).CriteriaInOrder().Count);
     }
 
     [Theory]
