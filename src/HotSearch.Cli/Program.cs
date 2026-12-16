@@ -42,9 +42,20 @@ public static class Program
     public static int Main(string[] args)
     {
         // Set before the console streams are read, so that they use UTF-8 and not the code page of the terminal.
-        // The code page belongs to the terminal, so it is put back when the program ends, also after an exception.
+        // The code page belongs to the terminal, so it is put back when the program ends: also after an exception, and after
+        // Ctrl+C at the prompt, which ends the program without the finally block.
         var outputEncoding = Console.OutputEncoding;
         var inputEncoding = Console.InputEncoding;
+        void PutBack()
+        {
+            Console.Out.Flush();
+            Console.Error.Flush();
+            Console.OutputEncoding = outputEncoding;
+            Console.InputEncoding = inputEncoding;
+        }
+
+        void Cancelled(object? sender, ConsoleCancelEventArgs e) => PutBack();
+        Console.CancelKeyPress += Cancelled;
         try
         {
             var utf8 = new UTF8Encoding(false);
@@ -55,10 +66,8 @@ public static class Program
         }
         finally
         {
-            Console.Out.Flush();
-            Console.Error.Flush();
-            Console.OutputEncoding = outputEncoding;
-            Console.InputEncoding = inputEncoding;
+            Console.CancelKeyPress -= Cancelled;
+            PutBack();
         }
     }
 
