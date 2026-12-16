@@ -449,6 +449,9 @@ public static class MessageCodes
     /// </summary>
     public const string MayMatchDifferentRecords = "may-match-different-records";
 
-    /// <summary>Warning: no English gives exactly this search, so none is shown. The search itself is right.</summary>
+    /// <summary>
+    /// Warning: no English was found that gives exactly this search, or it would be too long or take too much work to check, so
+    /// none is shown. The search itself is right.
+    /// </summary>
     public const string NoEnglish = "no-english";
 }

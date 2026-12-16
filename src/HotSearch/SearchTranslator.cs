@@ -54,7 +54,13 @@ public sealed class SearchTranslator
     {
         ArgumentNullException.ThrowIfNull(text);
         var translation = Translate(text, m => Translate(Replaced(text, m), null).Outcome != Outcome.Failed);
-        return translation.Readings.Count == 0 ? translation : translation with { Readings = [.. translation.Readings.Select(WithEnglish)] };
+        if (translation.Readings.Count == 0)
+        {
+            return translation;
+        }
+
+        var english = EnglishWriter.Writer(_vocabulary, _maxTextLength).WriteAll([.. translation.Readings.Select(r => r.Request)]);
+        return translation with { Readings = [.. translation.Readings.Zip(english, WithEnglish)] };
     }
 
     /// <summary>Explains a query in English, the opposite of <see cref="Translate(string)"/>.</summary>
@@ -86,15 +92,77 @@ public sealed class SearchTranslator
     }
 
     private static readonly Message NoEnglish = new(
-        Severity.Warning, MessageCodes.NoEnglish, "No English gives exactly this search, or it is too long to check, so none is shown.", 0, 0, []);
+        Severity.Warning, MessageCodes.NoEnglish, "No English was found that gives exactly this search, within the limits for its length and for the work to check it, so none is shown.", 0, 0, []);
 
-    private Reading WithEnglish(Reading reading) =>
-        EnglishWriter.WriteWith(reading.Request, _vocabulary, _maxTextLength) is { } english
-            ? reading with { English = english }
-            : reading with { Messages = [.. reading.Messages, NoEnglish] };
+    private static Reading WithEnglish(Reading reading, string? english) =>
+        english is not null ? reading with { English = english } : reading with { Messages = [.. reading.Messages, NoEnglish] };
 
-    /// <summary>The request of a text that gives exactly one, or null. It has no English for the readings.</summary>
-    internal static SearchRequest? ReadBack(string text, Vocabulary vocabulary, DateTimeOffset now) => Translate(text, null, vocabulary, now).Request;
+    /// <summary>
+    /// What a text gives, as <see cref="Translate(string)"/> reads it, until it is certain that it is not only the expected
+    /// request.
+    /// </summary>
+    /// <param name="text">The text.</param>
+    /// <param name="expected">The request that it should give.</param>
+    /// <param name="vocabulary">The words of the translator.</param>
+    /// <param name="now">The time now.</param>
+    /// <param name="steps">The most steps of the parser to take. With none left, the text gives nothing.</param>
+    internal static TextReading ReadBack(string text, SearchRequest expected, Vocabulary vocabulary, DateTimeOffset now, int steps)
+    {
+        var (tokens, error) = Tokenizer.Tokenize(text);
+        if (error is not null || tokens.Count == 0)
+        {
+            return new TextReading(null, false, 0);
+        }
+
+        var before = Math.Max(EnglishParser.StepLimit - steps, 0);
+        var parser = new EnglishParser(vocabulary, text, tokens, now) { Steps = before };
+        var (found, plain) = (false, false);
+        TextReading Read(SearchRequest? first, bool? isOnly) => new(first, isOnly, parser.Steps - before);
+        try
+        {
+            foreach (var draft in parser.Parse().Select(d => RecordGrouping.Group(d, vocabulary, tokens).WithConditionsOnce()))
+            {
+                var request = draft.ToRequest(vocabulary.Definitions.Version);
+                var criteria = draft.CriteriaInOrder();
+
+                // Each condition of a draft is compared with the others, which takes work too.
+                parser.Steps += criteria.Count * DraftWork;
+                if (parser.Steps > EnglishParser.StepLimit)
+                {
+                    return Read(null, null);
+                }
+
+                var isExpected = request == expected;
+                if ((found && isExpected && draft.ListCondition is not null)
+                    || Problems(request, criteria, vocabulary.Definitions).Exists(m => m.Severity == Severity.Error))
+                {
+                    continue;
+                }
+
+                if (criteria.Any(c => c.Refused is not null))
+                {
+                    return Read(null, false);
+                }
+
+                if (!isExpected)
+                {
+                    return Read(found ? expected : request, found ? false : null);
+                }
+
+                (found, plain) = (true, plain || draft.ListCondition is null);
+            }
+        }
+        catch (TooComplexException)
+        {
+            // With fewer steps than the limit, it is not known what the text gives.
+            return Read(null, before > 0 ? null : false);
+        }
+
+        return Read(found ? expected : null, found && plain);
+    }
+
+    // The steps of the parser that take as long as the checks of one condition of a draft.
+    private const int DraftWork = 10;
 
     private static string Replaced(string text, Message message) =>
         string.Concat(text.AsSpan(0, message.Start), message.Suggestions[0], text.AsSpan(message.Start + message.Length));

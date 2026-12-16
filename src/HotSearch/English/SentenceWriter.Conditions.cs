@@ -26,11 +26,60 @@ internal sealed partial class SentenceWriter
     /// <param name="Criteria">The criteria as they are in the request.</param>
     private sealed record Other(IReadOnlyList<Criterion> Criteria) : Node(Criteria);
 
-    private Part ConditionPart(IReadOnlyList<string> types, Node node) => new(
-        PartKind.Condition,
-        r => r with { Criteria = [.. r.Criteria, .. node.Criteria] },
-        level => Words(types, node, level),
-        () => node.Criteria.Count < 2 ? [] : [.. node.Criteria.SelectMany(c => Nodes(types, [c])).Select(n => ConditionPart(types, n))]);
+    private Part ConditionPart(IReadOnlyList<string> types, Node node)
+    {
+        var said = new Dictionary<Explicit, Phrase?>();
+        return new Part(
+            PartKind.Condition,
+            r => r with { Criteria = [.. r.Criteria, .. node.Criteria] },
+            level => said.TryGetValue(level, out var words) ? words : said[level] = Words(types, node, level),
+            () => node.Criteria.Count < 2 ? [] : [.. node.Criteria.SelectMany(c => Nodes(types, [c])).Select(n => ConditionPart(types, n))])
+        {
+            Node = node,
+        };
+    }
+
+    // True when a condition could be said about a linked resource too, or about one inside it that the words end in.
+    private bool CouldBeAbout(Link link, Node next)
+    {
+        for (var open = link; open is not null; open = open.Inner.Count > 0 ? open.Inner[^1] as Link : null)
+        {
+            if (open.Types.Any(t => CanHave(t, next)))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // Kept, since it is asked for each condition of each reading.
+    private bool CanHave(string type, Node node)
+    {
+        var key = (type, node switch
+        {
+            Conditions { Own: [var own, ..] } => $"{own.Code}:{own.Values.Any(v => v is ReferenceValue)}",
+            Link link => $"{link.Step} {string.Join(',', link.Types)}",
+            _ => string.Empty,
+        });
+        return _canHave.TryGetValue(key, out var can) ? can : _canHave[key] = FindCanHave(type, node);
+    }
+
+    private bool FindCanHave(string type, Node node)
+    {
+        bool IsLinkedTo(string other) => LinkResolver.Resolve(_definitions, type, other).Count > 0;
+        bool HasName(string name) => Tokenizer.Tokenize(name) is ({ Count: > 0 } words, null) && vocabulary.Parameters.Match(type, words, 0).Any(m => m.Next == words.Count);
+        return node switch
+        {
+            // By the name that is said, which can be another parameter there: "value" is value-quantity of an observation.
+            Conditions { Own: [var own, ..] } => _definitions.Find(type, own.Code) is not null || HasName(Name(own.Code))
+                || ParameterNames.ValueGroups.Any(g => own.Code.StartsWith(g + "-", StringComparison.Ordinal) && HasName(g))
+                || (own.Values.Any(v => v is ReferenceValue) && IsLinkedTo("Patient")),
+            Link { Step: HasStep has } => IsLinkedTo(has.SourceType),
+            Link { Step: ChainStep chain } next => _definitions.Find(type, chain.Code) is not null || next.Types.Any(IsLinkedTo),
+            _ => false,
+        };
+    }
 
     private List<Node> Nodes(IReadOnlyList<string> types, ValueList<Criterion> criteria)
     {
@@ -159,6 +208,7 @@ internal sealed partial class SentenceWriter
         string lead;
         var via = false;
         var named = false;
+        var both = false;
         string code;
         switch (link.Step)
         {
@@ -166,8 +216,8 @@ internal sealed partial class SentenceWriter
                 code = has.ReferenceCode;
                 (noun, plural) = Nouns(has.SourceType, link, level);
 
-                // A link from a type to itself goes both ways: only "referred to by" is this way alone.
-                var both = types.Any(t => LinkResolver.AllLinks(_definitions, t, has.SourceType).Any(l => !l.Reverse && l.Parameter.Code == code));
+                // A link from a type to itself goes both ways: only "referred to by" and "whose" are one way alone.
+                both = IsLink(types, has.SourceType, code, reverse: false);
                 lead = both || level.HasFlag(Explicit.ReferredTo) ? "referred to by " : "with ";
                 via = both || !IsTheLink(types, has.SourceType, code, reverse: true);
                 break;
@@ -186,15 +236,19 @@ internal sealed partial class SentenceWriter
                     (noun, plural) = Nouns(target, link, level);
                 }
 
-                if (level.HasFlag(Explicit.Whose))
+                both = target is not null && chain.TargetType is not null && IsLink(types, target, code, reverse: true);
+                if (level.HasFlag(Explicit.Whose) || (both && !level.HasFlag(Explicit.ReferredTo)))
                 {
-                    if (target is null || chain.TargetType is null)
+                    if (target is not null && chain.TargetType is not null)
                     {
-                        return Possessive(name, link, level);
+                        lead = $"whose {name} is ";
+                        break;
                     }
 
-                    lead = $"whose {name} is ";
-                    break;
+                    if (Possessive(name, link, level) is { } possessive)
+                    {
+                        return possessive;
+                    }
                 }
 
                 if (level.HasFlag(Explicit.ReferredTo))
@@ -222,7 +276,7 @@ internal sealed partial class SentenceWriter
                 return null;
         }
 
-        if (Inner(link, level) is not { } inner)
+        if (Inner(link, level & ~Explicit.Closed) is not { } inner)
         {
             return null;
         }
@@ -230,7 +284,9 @@ internal sealed partial class SentenceWriter
         var viaWords = !lead.StartsWith("whose ", StringComparison.Ordinal) && (via || level.HasFlag(Explicit.Via)) && !named
             ? $" via {(level.HasFlag(Explicit.Codes) ? code : Name(code))}"
             : string.Empty;
-        var brackets = level.HasFlag(Explicit.Brackets);
+
+        // What is said with "with" about a resource of the same type could be about either of them.
+        var brackets = (level & (Explicit.Brackets | Explicit.Closed)) != 0 || (both && inner.Contains(" with ", StringComparison.Ordinal));
         var said = noun + viaWords + inner;
         return new Phrase(lead + (brackets ? $"({said})" : said))
         {
@@ -296,6 +352,9 @@ internal sealed partial class SentenceWriter
 
         return text;
     }
+
+    private bool IsLink(IReadOnlyList<string> types, string type, string code, bool reverse) =>
+        types.Any(t => LinkResolver.AllLinks(_definitions, t, type).Any(l => l.Reverse == reverse && l.Parameter.Code == code));
 
     // True when the link is the one that the words "with a T" give, on each of the types.
     private bool IsTheLink(IReadOnlyList<string> types, string type, string code, bool reverse) =>

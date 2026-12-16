@@ -92,6 +92,13 @@ internal sealed partial class EnglishParser
     /// <param name="afterConnector">True after <c>and</c> or a comma, where a clause can start with a parameter name.</param>
     private delegate IEnumerable<(Draft Draft, int Next)> ClauseParser(Draft draft, int position, bool afterConnector);
 
+    /// <summary>The steps so far. A parser that may take fewer than <see cref="StepLimit"/> starts with the others.</summary>
+    public int Steps
+    {
+        get => _steps;
+        set => _steps = value;
+    }
+
     /// <summary>
     /// Each draft that reads the whole text, depth first. The work is limited by <see cref="StepLimit"/>; the stack does
     /// not grow with the length of the text.

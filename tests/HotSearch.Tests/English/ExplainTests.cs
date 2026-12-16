@@ -307,6 +307,79 @@ public class ExplainTests
         }
     }
 
+    // A comma alone does not say whose condition the next one is: where the linked resource could have it too, what is said about
+    // that resource is in brackets.
+    [Theory]
+    [InlineData("Encounter?patient.gender=male&identifier=X1", "encounters for (patients with gender male) and with identifier X1")]
+    [InlineData("Observation?patient.name=Smith&_id=5", "observations for (patients named Smith) and with id 5")]
+    [InlineData("Observation?patient.name=Smith&_lastUpdated=gt2026", "observations for (patients named Smith) and updated after 2026")]
+    [InlineData("Observation?patient.name=Smith&_tag=x", "observations for (patients named Smith) and tagged x")]
+    [InlineData("Patient?organization.name=Acme&identifier=X1", "patients with (an organization named Acme) and identifier X1")]
+    [InlineData("Practitioner?_has:Encounter:practitioner:patient.name=Smith&name=Jones", "practitioners with (an encounter for patients named Smith) and named Jones")]
+    [InlineData("Observation?device:Device._id:missing=false&patient=5", "observations with (a device) and for patient 5")]
+
+    // The linked resource has no such condition, so the comma stays.
+    [InlineData("Observation?patient.name=Smith&status=final", "observations for patients named Smith, and with status final")]
+    [InlineData("Observation?patient.name=Smith&_sort=-date", "observations for patients named Smith, newest first")]
+
+    // "a ... and a ..." names two of them beside each other.
+    [InlineData("Patient?_has:Observation:patient:code=X&_has:Observation:patient:status=final", "patients with an observation with code X and a final observation")]
+    public void A_condition_after_a_linked_resource_is_clear(string query, string english) => Assert.Equal(english, R4.Explain(query).English);
+
+    // The readings of one text share the work of checking their English, so that many of them do not take long. The limit is
+    // 500 ms, warm and in Release; the rest is room for a slow machine and for Debug.
+    [Theory]
+    [InlineData("patients", " and with an observation with code C{0} and status final", 4)]
+    [InlineData("patients", " and with an observation with code C{0} and status final", 8)]
+    [InlineData("patients", " and with an observation with code C{0} and status final", 20)]
+    [InlineData("observations for patients named S", " and with an encounter with status finished and class C{0}", 3)]
+    [InlineData("observations for patients named S", " and with an encounter with status finished and class C{0}", 12)]
+    [InlineData("observations for patients named S", " and with an encounter with status finished and class C{0}", 40)]
+    public void The_English_of_many_readings_does_not_take_long(string start, string group, int count)
+    {
+        var groups = string.Concat(Enumerable.Range(0, count).Select(i => string.Format(System.Globalization.CultureInfo.InvariantCulture, group, i)));
+        var text = start + (start == "patients" ? groups[" and".Length..] : groups);
+        R4.Translate(text);
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var translation = R4.Translate(text);
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(2), $"{watch.Elapsed}");
+        Assert.Equal(Outcome.Ambiguous, translation.Outcome);
+        foreach (var reading in translation.Readings)
+        {
+            // What was not checked is not shown, and a message says so.
+            Assert.Equal(reading.English.Length == 0, reading.Messages.Any(m => m.Code == MessageCodes.NoEnglish));
+            if (reading.English.Length > 0)
+            {
+                Assert.Equal(reading.Request, R4.Translate(reading.English).Request);
+            }
+        }
+    }
+
+    // Up to eight groups, each of the 32 readings has English.
+    [Theory]
+    [InlineData(4)]
+    [InlineData(8)]
+    public void Many_readings_have_English(int count)
+    {
+        var text = "patients with " + string.Join(" and with ", Enumerable.Range(0, count).Select(i => $"an observation with code C{i} and status final"));
+        Assert.DoesNotContain(R4.Translate(text).Readings, r => r.English.Length == 0);
+    }
+
+    // A single reading has English, also when it is long and no part of it has the nicest form.
+    [Fact]
+    public void A_long_success_has_English()
+    {
+        foreach (var text in (string[])[
+            "patients raw \"_list=a/0\"" + string.Concat(Enumerable.Range(1, 200).Select(i => $", raw \"_list=a/{i}\"")),
+            "patients" + string.Concat(Enumerable.Range(1, 90).Select(i => $" raw \"gender:not=male,female\" and raw \"x=%{i}\" and"))[..^4],
+        ])
+        {
+            var translation = R4.Translate(text);
+            Assert.Equal(Outcome.Success, translation.Outcome);
+            Assert.NotEmpty(translation.Readings[0].English);
+        }
+    }
+
     // R181: what only one reading has is with that reading.
     [Theory]
     [InlineData("observations for patients with an observation with code K1 and status final", "may-match-different-records", null)]

@@ -11,9 +11,6 @@ public static class EnglishWriter
 {
     private static readonly ConditionalWeakTable<FhirDefinitions, Vocabulary> Vocabularies = new();
 
-    // A written text has no date that depends on today, so any day gives the same result.
-    private static readonly DateTimeOffset AnyDay = new(2000, 1, 1, 0, 0, 0, TimeSpan.Zero);
-
     /// <summary>Writes a request in English.</summary>
     /// <param name="request">The request.</param>
     /// <param name="definitions">The definitions of the request's version.</param>
@@ -40,15 +37,16 @@ public static class EnglishWriter
     /// The English for the request with the words of a translator, or null when there is none that is at most the given number
     /// of characters long.
     /// </summary>
-    internal static string? WriteWith(SearchRequest request, Vocabulary vocabulary, int maxLength) => For(vocabulary, maxLength).Write(request);
+    internal static string? WriteWith(SearchRequest request, Vocabulary vocabulary, int maxLength) =>
+        Writer(vocabulary, maxLength).WriteAll([request]).Single();
 
     /// <summary>
     /// The English for the includes and the result options of a request, without the words before them and without <c>raw</c>;
     /// or null when there is none.
     /// </summary>
     internal static string? WriteOptions(SearchRequest request, Vocabulary vocabulary) =>
-        For(vocabulary, TranslatorOptions.DefaultMaxTextLength).WriteOptions(request);
+        Writer(vocabulary, TranslatorOptions.DefaultMaxTextLength).WriteOptions(request);
 
-    private static SentenceWriter For(Vocabulary vocabulary, int maxLength) =>
-        new(vocabulary, text => text.Length > maxLength ? null : SearchTranslator.ReadBack(text, vocabulary, AnyDay));
+    /// <summary>A writer for the requests of one text. They share the work that checking them may take.</summary>
+    internal static SentenceWriter Writer(Vocabulary vocabulary, int maxLength) => new(vocabulary, new ReadBacks(vocabulary, maxLength));
 }

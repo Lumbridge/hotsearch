@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text;
 using HotSearch.Definitions;
 using HotSearch.Query;
 
@@ -34,6 +35,9 @@ internal enum Explicit
 
     /// <summary><c>raw "name=value"</c>.</summary>
     Raw = 128,
+
+    /// <summary>Brackets around the linked resource itself, and not around those inside it.</summary>
+    Closed = 256,
 }
 
 /// <summary>The words for one part of a request.</summary>
@@ -57,18 +61,15 @@ internal sealed record Phrase(string Text)
 }
 
 /// <summary>
-/// Writes a request in English with the words of one translator. The nicest text comes first. Each text is read again, and one
-/// that does not give the same request is made more explicit, one part at a time (R156). The conditions are in
-/// SentenceWriter.Conditions.cs, their values in SentenceWriter.Values.cs, and includes and options in
-/// SentenceWriter.Options.cs.
+/// Writes requests in English with the words of one translator. The nicest text comes first. Each text is read again, and one
+/// that does not give the same request is made more explicit, one part at a time (R156). The requests are the readings of one
+/// text, so what one needs is tried first for the next. The conditions are in SentenceWriter.Conditions.cs, their values in
+/// SentenceWriter.Values.cs, and includes and options in SentenceWriter.Options.cs.
 /// </summary>
 /// <param name="vocabulary">The words of the translator.</param>
-/// <param name="read">Translates a text: the request, or null when it does not give exactly one.</param>
-internal sealed partial class SentenceWriter(Vocabulary vocabulary, Func<string, SearchRequest?> read)
+/// <param name="texts">Translates each text back.</param>
+internal sealed partial class SentenceWriter(Vocabulary vocabulary, ReadBacks texts)
 {
-    // The most characters to read again for one request. A longer request has no English that can be checked soon enough.
-    private const int MostRead = 400_000;
-
     // The order in which forms are tried, for a part whose first form does not give the same request.
     private static readonly Explicit[] Levels =
     [
@@ -93,8 +94,26 @@ internal sealed partial class SentenceWriter(Vocabulary vocabulary, Func<string,
         Explicit.Codes | Explicit.Systems | Explicit.Whose | Explicit.Brackets,
     ];
 
+    // The forms with everything said that can be, for a request that the steps above take too long for.
+    private static readonly Explicit[] Plainest =
+    [
+        Explicit.Via | Explicit.Brackets,
+        Explicit.Whose | Explicit.Via | Explicit.Brackets,
+        Explicit.Quotes | Explicit.Codes | Explicit.Whose | Explicit.Via | Explicit.Brackets,
+        Explicit.Codes | Explicit.Systems | Explicit.Whose | Explicit.Via | Explicit.Brackets,
+    ];
+
+    // After so many texts for one request, what one part needs is also tried first for the next that is alike.
+    private const int ManyTexts = 40;
+
     private readonly FhirDefinitions _definitions = vocabulary.Definitions;
-    private int _read;
+
+    // The form that a part needed, by its nicest words; and by what it is about, with the request that it was in.
+    private readonly Dictionary<string, Explicit> _needed = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (Explicit Form, int Request)> _neededAbout = new(StringComparer.Ordinal);
+    private readonly Dictionary<(string Type, string Node), bool> _canHave = [];
+    private int _textsBefore;
+    private int _request;
 
     private enum PartKind
     {
@@ -108,11 +127,29 @@ internal sealed partial class SentenceWriter(Vocabulary vocabulary, Func<string,
     /// <param name="Add">Adds it to a request.</param>
     /// <param name="Words">Its words at a level, or null when it has none there.</param>
     /// <param name="Split">The smaller parts that it can be said in, or one or none when it is not made of any.</param>
-    private sealed record Part(PartKind Kind, Func<SearchRequest, SearchRequest> Add, Func<Explicit, Phrase?> Words, Func<IReadOnlyList<Part>> Split);
+    private sealed record Part(PartKind Kind, Func<SearchRequest, SearchRequest> Add, Func<Explicit, Phrase?> Words, Func<IReadOnlyList<Part>> Split)
+    {
+        /// <summary>The condition, or null for an include or an option.</summary>
+        public Node? Node { get; init; }
+    }
+
+    /// <summary>The English for each request, or null for one that no text gives exactly, or when there is no work left.</summary>
+    public IEnumerable<string?> WriteAll(IReadOnlyList<SearchRequest> requests)
+    {
+        for (var i = 0; i < requests.Count; i++)
+        {
+            // The first ones take the most, since they find the forms for the others. What one does not use is there for the
+            // others, and a share is kept for the last forms of this one.
+            _request = i;
+            texts.Share(((requests.Count - i) / 4) + 2);
+            yield return Write(requests[i]);
+        }
+    }
 
     /// <summary>The English for the request, or null when no text gives exactly this request.</summary>
     public string? Write(SearchRequest request)
     {
+        _textsBefore = texts.Count;
         request = Normal(request);
         if (Subject(request.Scope) is not { } subject)
         {
@@ -137,16 +174,44 @@ internal sealed partial class SentenceWriter(Vocabulary vocabulary, Func<string,
             return counted;
         }
 
-        if (Whole(start.Text, parts) is { } whole && Same(whole, request))
+        if (Whole(start.Text, parts) is { } whole)
         {
-            return whole;
+            if (whole.Length > texts.MaxLength)
+            {
+                // The plainer forms are longer still.
+                return null;
+            }
+
+            // With little work left, the forms that the other requests needed are tried at once.
+            var isUnlikely = texts.IsScarce && parts.Exists(p => FirstForm(p, Explicit.None) != Explicit.None);
+            if (!isUnlikely && Same(whole, request))
+            {
+                return whole;
+            }
         }
 
         var plain = nodes.Select(n => ConditionPart(types, n)).Concat(options).ToList();
         return (parts.Count < plain.Count ? Pieces(start.Text, start.Request, parts, Explicit.None, raw: false) : null)
             ?? Pieces(subject, empty, plain, Explicit.None, raw: false)
             ?? Pieces(subject, empty, plain, Explicit.Brackets, raw: false)
-            ?? Pieces(subject, empty, plain, Explicit.None, raw: true);
+            ?? Pieces(subject, empty, plain, Explicit.None, raw: true)
+            ?? Plain(subject, request, plain);
+    }
+
+    // The whole text in each of the plainest forms, with the work that the steps before could not use.
+    private string? Plain(string subject, SearchRequest request, List<Part> parts)
+    {
+        texts.Share(1);
+        foreach (var level in Plainest)
+        {
+            var forms = parts.ConvertAll(p => p.Words(level) is null ? Explicit.Raw : level);
+            if (Text(subject, parts, forms, parts.Count) is { } text && Same(text, request))
+            {
+                return text;
+            }
+        }
+
+        return null;
     }
 
     /// <summary>The English for the includes and options alone, with no <c>raw</c>; or null.</summary>
@@ -159,12 +224,12 @@ internal sealed partial class SentenceWriter(Vocabulary vocabulary, Func<string,
             return null;
         }
 
-        var texts = new List<string>();
+        var tried = new List<string>();
         foreach (var level in Levels)
         {
-            if (Whole(string.Empty, parts, level) is { } text && !texts.Contains(text))
+            if (Whole(string.Empty, parts, level) is { } text && !tried.Contains(text))
             {
-                texts.Add(text);
+                tried.Add(text);
                 if (Same($"{subject}, {text.TrimStart(',', ' ')}", request))
                 {
                     return text.TrimStart(',', ' ');
@@ -197,96 +262,228 @@ internal sealed partial class SentenceWriter(Vocabulary vocabulary, Func<string,
     private static bool IsCount(Part part, SearchRequest empty) => part.Kind == PartKind.Option && part.Add(empty).Options == new ResultOptions { Summary = "count" };
 
     // True when the text gives exactly the request.
-    private bool Same(string text, SearchRequest request)
-    {
-        _read += text.Length + 50;
-        return _read <= MostRead && read(text) == request;
-    }
+    private bool Same(string text, SearchRequest request) => texts.Gives(text, request);
 
     // The text with every part in the same way, or null when one has no words. It is not read yet.
-    private static string? Whole(string start, IReadOnlyList<Part> parts, Explicit level = Explicit.None)
+    private string? Whole(string start, IReadOnlyList<Part> parts, Explicit level = Explicit.None) =>
+        Text(start, parts, [.. parts.Select(_ => level)], parts.Count);
+
+    // The text of the first parts, each in its form, or null when one has no words in it.
+    private string? Text(string start, IReadOnlyList<Part> parts, List<Explicit> forms, int count, List<int>? joiners = null)
     {
-        var text = start;
+        var text = new StringBuilder(start);
         Phrase? before = null;
-        for (var i = 0; i < parts.Count; i++)
+        for (var i = 0; i < count; i++)
         {
-            if (parts[i].Words(level) is not { } words)
+            var joiner = joiners?[i] ?? 0;
+            if (Words(parts, i, forms[i]) is not { } words || Joined(parts[i].Kind, before, words, IsLast(parts, i)) is not { } ways || ways.Count <= joiner)
             {
                 return null;
             }
 
-            text += Joined(parts[i].Kind, before, words, IsLast(parts, i))[0];
+            text.Append(ways[joiner]);
             before = words;
+            if (text.Length > texts.MaxLength)
+            {
+                break;
+            }
         }
 
-        return text;
+        return text.ToString();
     }
 
     private static bool IsLast(IReadOnlyList<Part> parts, int index) => index + 1 == parts.Count || parts[index + 1].Kind != parts[index].Kind;
 
-    // The text made one part at a time, each in the first form that gives the request so far. A part with no form of its own
-    // is written as raw; with raw, any part can be.
+    // The words of a part where it is. What is said about a linked resource is in brackets when the next condition could be said
+    // about it too, since a comma alone does not say whose it is. "with a ... and a ..." names two beside each other.
+    private Phrase? Words(IReadOnlyList<Part> parts, int index, Explicit level)
+    {
+        if (level.HasFlag(Explicit.Raw))
+        {
+            return RawWords(parts[index]);
+        }
+
+        var words = parts[index].Words(level);
+        return words is { Linked: true, Open: true } && parts[index].Node is Link link && index + 1 < parts.Count && parts[index + 1] is { Node: { } next } after
+            && !(IsLast(parts, index + 1) && !words.Nested && words.With && after.Words(Explicit.None) is { With: true, Linked: true })
+            && CouldBeAbout(link, next)
+            ? parts[index].Words(level | Explicit.Closed)
+            : words;
+    }
+
+    // The form to try first: what a part with the same words needed, else the nicest that there is.
+    private Explicit FirstForm(Part part, Explicit always)
+    {
+        var words = part.Words(Explicit.None);
+        if (words is not null && _needed.TryGetValue(words.Text, out var needed))
+        {
+            return needed == Explicit.Raw ? needed : needed | always;
+        }
+
+        if (About(part) is { } about && _neededAbout.TryGetValue(about, out var alike) && (alike.Request < _request || texts.Count - _textsBefore > ManyTexts))
+        {
+            return alike.Form == Explicit.Raw ? alike.Form : alike.Form | always;
+        }
+
+        if (words is not null)
+        {
+            return always;
+        }
+
+        foreach (var level in Levels)
+        {
+            if (part.Words(level | always) is not null)
+            {
+                return level | always;
+            }
+        }
+
+        return Explicit.Raw;
+    }
+
+    private void Remember(Part part, Explicit form)
+    {
+        if (part.Words(Explicit.None) is { } nicest)
+        {
+            _needed[nicest.Text] = form;
+        }
+
+        if (About(part) is { } about)
+        {
+            _neededAbout[about] = (form, _request);
+        }
+    }
+
+    // The links of a condition, or its parameter when it has none, without the values; or null for an include or an option.
+    private static string? About(Part part) => part.Node switch
+    {
+        Link link => string.Join('&', link.Criteria.OfType<ParameterCriterion>().Select(c => string.Join('.', c.Steps)).Distinct()),
+        { } node => string.Join('&', node.Criteria.Select(c => c is ParameterCriterion p ? $"{p.Code}:{p.Modifier}" : c.GetType().Name)),
+        _ => null,
+    };
+
+    // The text with each part in the first form that gives the request so far. The whole text is tried first; when it is not
+    // right, the first part that is wrong is found by halving, and gets another form. A part with no form of its own is written
+    // as raw; with raw, any part can be.
     private string? Pieces(string start, SearchRequest empty, IReadOnlyList<Part> all, Explicit always, bool raw)
     {
-        var (text, done) = (start, empty);
-        Phrase? before = null;
         var parts = all.ToList();
-        for (var i = 0; i < parts.Count; i++)
+        var forms = parts.ConvertAll(p => FirstForm(p, always));
+        var joiners = parts.ConvertAll(_ => 0);
+        var right = 0;
+
+        // In a long text, what one part needs is used for the next ones that are alike.
+        void UseForOthers(int part)
         {
-            var part = parts[i];
-            var next = part.Add(done);
-            var found = Find(part, always, words => Joined(part.Kind, before, words, IsLast(parts, i)).Select(j => text + j), next);
-            if (found is null && part.Split() is { Count: > 1 } smaller)
+            if (texts.Count - _textsBefore > ManyTexts && About(parts[part]) is { } about)
             {
-                parts.RemoveAt(i);
-                parts.InsertRange(i, smaller);
-                i--;
-                continue;
+                for (var i = part + 1; i < parts.Count; i++)
+                {
+                    (forms[i], joiners[i]) = About(parts[i]) == about ? (forms[part], joiners[part]) : (forms[i], joiners[i]);
+                }
+            }
+        }
+
+        var requests = new List<SearchRequest> { empty };
+        while (!texts.IsGone)
+        {
+            while (requests.Count <= parts.Count)
+            {
+                requests.Add(parts[requests.Count - 1].Add(requests[^1]));
             }
 
-            // Alone it has no form, or only not here.
-            if (found is null && (raw || Find(part, always, words => Joined(part.Kind, null, words, true).Select(j => start + j), part.Add(empty)) is null)
-                && RawWords(part) is { } rawWords)
+            bool IsRight(int count) => Text(start, parts, forms, count, joiners) is { } text && Same(text, requests[count]);
+            if (IsRight(parts.Count))
             {
-                found = Joined(part.Kind, before, rawWords, IsLast(parts, i)).Select(j => text + j).Where(t => Same(t, next)).Select(t => (t, rawWords)).FirstOrDefault();
+                return Text(start, parts, forms, parts.Count, joiners);
             }
 
-            if (found is not { Text: not null } right)
+            if (right == parts.Count)
             {
                 return null;
             }
 
-            (text, done, before) = (right.Text, next, right.Words);
-        }
-
-        return text;
-    }
-
-    private (string Text, Phrase Words)? Find(Part part, Explicit always, Func<Phrase, IEnumerable<string>> texts, SearchRequest request)
-    {
-        var tried = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var level in Levels)
-        {
-            if (part.Words(level | always) is not { } words || !tried.Add(words.Text))
+            for (var wrong = parts.Count; wrong - right > 1;)
             {
+                var middle = (right + wrong) / 2;
+                (right, wrong) = IsRight(middle) ? (middle, wrong) : (right, middle);
+            }
+
+            if (Text(start, parts, forms, right, joiners) is not { } text)
+            {
+                return null;
+            }
+
+            var before = right == 0 ? null : Words(parts, right - 1, forms[right - 1]);
+            if (Find(parts, right, text, before, always, requests[right + 1]) is { } found)
+            {
+                (forms[right], joiners[right]) = found;
+                Remember(parts[right], found.Form);
+                UseForOthers(right);
+                right++;
                 continue;
             }
 
-            foreach (var text in texts(words))
+            if (parts[right].Split() is { Count: > 1 } smaller)
             {
-                if (Same(text, request))
+                requests.RemoveRange(right + 1, requests.Count - right - 1);
+                parts.RemoveAt(right);
+                forms.RemoveAt(right);
+                joiners.RemoveAt(right);
+                parts.InsertRange(right, smaller);
+                forms.InsertRange(right, smaller.Select(p => FirstForm(p, always)));
+                joiners.InsertRange(right, smaller.Select(_ => 0));
+                continue;
+            }
+
+            // Alone it has no form, or only not here.
+            var never = Find([parts[right]], 0, start, null, always, parts[right].Add(empty)) is null;
+            if ((never || raw) && Try(parts, right, text, before, Explicit.Raw, requests[right + 1]) is { } joiner)
+            {
+                (forms[right], joiners[right]) = (Explicit.Raw, joiner);
+                if (never && parts[right].Kind == PartKind.Condition)
                 {
-                    return (text, words);
+                    Remember(parts[right], Explicit.Raw);
+                    UseForOthers(right);
                 }
 
-                if (_read > MostRead)
-                {
-                    return null;
-                }
+                right++;
+                continue;
+            }
+
+            return null;
+        }
+
+        return null;
+    }
+
+    // The first form of a part after the text so far, and the way to join it, that give the request; or null.
+    private (Explicit Form, int Joiner)? Find(IReadOnlyList<Part> parts, int index, string text, Phrase? before, Explicit always, SearchRequest request)
+    {
+        // Of several things about a linked resource, or about one inside it, the last could be about the subject too.
+        IEnumerable<Explicit> levels = parts[index].Node is Link link && (link.Inner.Count > 1 || link.Inner.Any(n => n is Link))
+            ? [Explicit.None, Explicit.Closed, .. Levels.Skip(1)]
+            : Levels;
+        foreach (var level in levels)
+        {
+            if (Try(parts, index, text, before, level | always, request) is { } joiner)
+            {
+                return (level | always, joiner);
             }
         }
 
         return null;
+    }
+
+    private int? Try(IReadOnlyList<Part> parts, int index, string text, Phrase? before, Explicit form, SearchRequest request)
+    {
+        if (Words(parts, index, form) is not { } words)
+        {
+            return null;
+        }
+
+        var found = Joined(parts[index].Kind, before, words, IsLast(parts, index)).FindIndex(j => Same(text + j, request));
+        return found < 0 ? null : found;
     }
 
     // raw "name=value" for a part that is one parameter of the query.
@@ -308,11 +505,12 @@ internal sealed partial class SentenceWriter(Vocabulary vocabulary, Func<string,
 
         if (before is null)
         {
-            return [$" {text}", $", {text}"];
+            return [$" {text}"];
         }
 
-        // "with an observation with code X and a final observation": the second is beside the first.
-        var after = before.With && words.With ? text["with ".Length..] : text;
+        // "with an observation with code X and a final observation": the second is beside the first. After a resource inside
+        // another, "with" is needed again.
+        var after = before.With && words.With && !(before.Nested && words.Linked) ? text["with ".Length..] : text;
         if (before.Open)
         {
             return words.Linked && !before.Nested && before.With && words.With
@@ -325,7 +523,9 @@ internal sealed partial class SentenceWriter(Vocabulary vocabulary, Func<string,
             return last ? [$", and {text}", $" and {text}", $", {text}"] : [$", {text}", $", and {text}"];
         }
 
-        return last ? [$" and {after}", $" and {text}", $", and {text}", $", {text}"] : [$", {after}", $", {text}", $", and {text}"];
+        return last ? [$" and {after}", $" and {text}", $", and {text}", $", {text}"]
+            : before.Linked && !words.Linked ? [$", {text}", $", and {text}"]
+            : [$", {after}", $", {text}", $", and {text}"];
     }
 
     // The words for where the search runs, or null when there are none.

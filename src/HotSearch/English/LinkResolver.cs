@@ -80,6 +80,11 @@ public static partial class LinkResolver
 
     /// <summary>The types that a reference parameter of any of the types can refer to, by the link rules, in ordinal order.</summary>
     internal static IReadOnlyList<string> Targets(FhirDefinitions definitions, IReadOnlyList<string> types, string code) =>
+        types.Count == 1 && definitions.Find(types[0], code) is not null
+            ? Caches.GetValue(definitions, static _ => new Cache()).Targets.GetOrAdd((types[0], code), static (k, d) => FindTargets(d, [k.Type], k.Code), definitions)
+            : FindTargets(definitions, types, code);
+
+    private static string[] FindTargets(FhirDefinitions definitions, IReadOnlyList<string> types, string code) =>
     [
         .. types
             .Where(t => definitions.Find(t, code) is { Type: ParameterType.Reference })
@@ -345,5 +350,7 @@ public static partial class LinkResolver
         public ConcurrentDictionary<(string From, string To), LinkChoice[]> All { get; } = new();
 
         public ConcurrentDictionary<(string From, string To), LinkChoice[]> Resolved { get; } = new();
+
+        public ConcurrentDictionary<(string Type, string Code), string[]> Targets { get; } = new();
     }
 }
