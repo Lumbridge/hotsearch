@@ -16,6 +16,9 @@ public class ToolTests
     [InlineData("[base]/Patient", Direction.ToEnglish)]
     [InlineData("/Patient?name=Smith", Direction.ToEnglish)]
     [InlineData("name=Smith", Direction.ToEnglish)]
+    [InlineData("Patient/123/Observation", Direction.ToEnglish)]
+    [InlineData("Patient/_search", Direction.ToEnglish)]
+    [InlineData("patients/123", Direction.ToQuery)]
     [InlineData("patients named Smith", Direction.ToQuery)]
     [InlineData("Patient", Direction.ToQuery)]
     [InlineData("patients with value = 5", Direction.ToQuery)]
@@ -38,8 +41,23 @@ public class ToolTests
         Assert.Equal(expected, ServerAddress.Normalize(text));
 
     [Fact]
+    public void An_address_with_a_password_is_not_kept()
+    {
+        Assert.Null(ServerAddress.Normalize("https://user:secret@example.org/fhir"));
+        Assert.Contains("user name and password", ServerAddress.Problem("https://user:secret@example.org/fhir"), StringComparison.Ordinal);
+        Assert.Contains("http:// or https://", ServerAddress.Problem("example.org"), StringComparison.Ordinal);
+        Assert.Null(ServerAddress.Problem("https://example.org/fhir"));
+    }
+
+    [Fact]
     public void A_url_has_the_encoded_query() =>
         Assert.Equal("https://x.org/fhir/Patient?name=O%27Brien", Commands.Url("https://x.org/fhir", Query, post: false));
+
+    [Fact]
+    public void A_search_of_all_types_has_no_slash_before_the_question_mark() =>
+        Assert.Equal(
+            "https://x.org/fhir?_lastUpdated=ge2020",
+            Commands.Url("https://x.org/fhir", new SearchQuery("?_lastUpdated=ge2020", "?_lastUpdated=ge2020", "_search", "_lastUpdated=ge2020"), post: false));
 
     [Fact]
     public void A_post_url_has_the_post_path() =>
@@ -77,6 +95,20 @@ public class ToolTests
 
         recent.Clear();
         Assert.Empty(recent.Items);
+    }
+
+    [Theory]
+    [InlineData("patients named Smith", true, CopyKind.Url)]
+    [InlineData("patients named Smith", false, CopyKind.Query)]
+    [InlineData("Patient?name=Smith", true, CopyKind.English)]
+    [InlineData("patients born after 01/02/1980", true, null)]
+    [InlineData("pateints named Smith", true, null)]
+    [InlineData("", true, null)]
+    public void Ctrl_Enter_copies_what_the_new_result_shows_first(string text, bool hasAddress, CopyKind? expected)
+    {
+        var workbench = new Workbench(FixedClock.Default) { Text = text, Direction = Guess.Of(text) };
+
+        Assert.Equal(expected, Copying.First(workbench.Direction, workbench.Result, hasAddress));
     }
 
     [Fact]

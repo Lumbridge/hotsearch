@@ -46,10 +46,12 @@ window.hotsearch = {
     },
 
     /**
-     * The keys of the tool. Each presses a button of the page, so the page decides what happens:
-     * / goes to the box, Esc in the box clears it, Ctrl+Enter copies, Alt+1 to Alt+9 picks a meaning.
+     * The keys of the tool: / goes to the box, Esc in the box clears it, Ctrl+Enter copies, Alt+1 to Alt+9 picks a
+     * meaning. Esc and the meanings press a button of the page. Ctrl+Enter asks the page, which works out what to copy
+     * from the text as it is now: the buttons can still be those of the text before.
      */
-    keys() {
+    keys(page) {
+        this.page = page;
         if (this.listening) {
             return;
         }
@@ -67,13 +69,19 @@ window.hotsearch = {
                 }
             };
 
+            // While an input method composes a word, its keys belong to it.
+            if (e.isComposing) {
+                return;
+            }
+
             if (e.key === "/" && !typing && !e.ctrlKey && !e.metaKey && !e.altKey && box) {
                 e.preventDefault();
                 box.focus();
             } else if (e.key === "Escape" && target === box) {
                 press("[data-key=clear]");
-            } else if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !e.altKey) {
-                press("[data-key=copy]");
+            } else if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !e.altKey && this.page) {
+                e.preventDefault();
+                this.page.invokeMethodAsync("CopyFirstAsync");
             } else if (e.altKey && !e.ctrlKey && !e.metaKey && /^Digit[1-9]$/.test(e.code)) {
                 press(`[data-reading="${e.code.slice(5)}"]`);
             }

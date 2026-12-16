@@ -68,8 +68,9 @@ whichever direction **(call: the box would jump sides if it followed the demo's 
 ## Rules
 
 - **The guess.** The text is a query when, without the spaces around it, it starts with `http://`, `https://`,
-  `GET `, `POST `, `[base]` or `/`, or a word followed straight by `?`, or has an `=` before its first space. Anything
-  else is English **(call)**.
+  `GET `, `POST `, `[base]` or `/`, or a word followed straight by `?`, or a word with a capital first letter followed
+  straight by `/` (`Patient/123/Observation`), or has an `=` before its first space. Anything else is English
+  **(call; the capital and `/` were added after the review)**.
 - **Copy URL** is the server's address, a `/`, and the encoded query; for the POST form it is the address and the
   POST path. Without an address the URL and curl buttons are replaced by a link that opens "Your server".
 - **Copy curl** is `curl` with `-H 'Accept: application/fhir+json'` and the URL in single quotes; the POST form adds

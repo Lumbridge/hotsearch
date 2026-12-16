@@ -5,18 +5,33 @@ public static class ServerAddress
 {
     /// <summary>
     /// The address without the spaces around it and the <c>/</c> at its end, or null when it is not an http or https
-    /// address, or has a space, a query or a fragment.
+    /// address, or has a space, a user name, a query or a fragment.
     /// </summary>
     public static string? Normalize(string text)
     {
         ArgumentNullException.ThrowIfNull(text);
         var trimmed = text.Trim().TrimEnd('/');
-        var usable = !trimmed.Any(char.IsWhiteSpace)
-            && Uri.TryCreate(trimmed, UriKind.Absolute, out var uri)
-            && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps)
-            && uri.Host.Length > 0
-            && !trimmed.Contains('?', StringComparison.Ordinal)
-            && !trimmed.Contains('#', StringComparison.Ordinal);
-        return usable ? trimmed : null;
+        return Read(trimmed) is { } uri && uri.UserInfo.Length == 0 ? trimmed : null;
     }
+
+    /// <summary>What is wrong with an address, or null when it can be used or is blank.</summary>
+    public static string? Problem(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        var trimmed = text.Trim().TrimEnd('/');
+        return trimmed.Length == 0 ? null
+            : Read(trimmed) is not { } uri ? "Write the whole address, starting with http:// or https://, without a ? or a #."
+            : uri.UserInfo.Length > 0 ? "Leave out the user name and password: the address is kept in this browser."
+            : null;
+    }
+
+    private static Uri? Read(string trimmed) =>
+        !trimmed.Any(char.IsWhiteSpace)
+        && Uri.TryCreate(trimmed, UriKind.Absolute, out var uri)
+        && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps)
+        && uri.Host.Length > 0
+        && !trimmed.Contains('?', StringComparison.Ordinal)
+        && !trimmed.Contains('#', StringComparison.Ordinal)
+            ? uri
+            : null;
 }

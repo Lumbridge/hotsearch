@@ -10,7 +10,7 @@
 
 <header class="row toolbar">
     <div class="english">
-        <p class="brand"><span class="name">Hotsearch</span> <a href="./">Examples and how it works</a></p>
+        <div class="brand"><h1 class="name">Hotsearch</h1> <a href="./">Examples and how it works</a></div>
     </div>
     <div class="query">
         <p class="settings">
@@ -21,11 +21,12 @@
                 <option value="@FhirVersion.R5">R5 (less tested)</option>
             </select>
             <button type="button" id="server-button" class="server-button" aria-expanded="@(_serverOpen ? "true" : "false")"
-                    aria-controls="server" @onclick="ToggleServer">Your server: @ServerLabel</button>
+                    aria-controls="@(_serverOpen ? "server" : null)" @onclick="ToggleServer">Your server: @ServerLabel</button>
         </p>
     </div>
 </header>
 
+<main>
 @if (_serverOpen)
 {
     <ServerPanel AddressText="@_addressText" Address="@_address" AddressProblem="@_addressProblem" Statement="_statement"
@@ -70,13 +71,13 @@
                     <div class="actions">
                         @if (_address is null)
                         {
-                            @CopyButton("query", "Copy query", true)
+                            @CopyButton(CopyKind.Query, "Copy query", true)
                         }
                         else
                         {
-                            @CopyButton("url", "Copy URL", true)
-                            @CopyButton("curl", "Copy curl", false)
-                            @CopyButton("query", "Copy query", false)
+                            @CopyButton(CopyKind.Url, "Copy URL", true)
+                            @CopyButton(CopyKind.Curl, "Copy curl", false)
+                            @CopyButton(CopyKind.Query, "Copy query", false)
                         }
                     </div>
                     @if (_address is null)
@@ -107,7 +108,7 @@
         {
             <p class="answer">@english</p>
             <div class="actions">
-                @CopyButton("english", "Copy", true)
+                @CopyButton(CopyKind.English, "Copy", true)
                 <button type="button" @onclick="() => UseEnglish(english)">Turn it into a query</button>
             </div>
         }
@@ -159,6 +160,7 @@
 </div>
 
 <p class="unseen" role="status">@Summary(result)</p>
+</main>
 
 @code {
     private enum ReadAs
@@ -179,11 +181,12 @@
     private readonly Workbench _bench = new();
     private readonly Recent _recent = new();
     private Settings _settings = null!;
+    private DotNetObjectReference<ToolPage>? _self;
     private CancellationTokenSource? _typing;
     private CancellationTokenSource? _copying;
     private string _text = "";
     private ReadAs _readAs;
-    private string? _copied;
+    private CopyKind? _copied;
     private string _copyNote = "";
     private bool _serverOpen;
     private string? _focusNext;
@@ -206,6 +209,25 @@
     {
         _typing?.Dispose();
         _copying?.Dispose();
+        _self?.Dispose();
+    }
+
+    /// <summary>
+    /// Copies what the result shows first. Ctrl+Enter calls it, also before the page has caught up with the text, so it
+    /// works out what to copy from the text as it is now.
+    /// </summary>
+    [JSInvokable]
+    public async Task CopyFirstAsync()
+    {
+        Change(() => { });
+        if (Copying.First(_bench.Direction, _bench.Result, _address is not null) is { } kind)
+        {
+            await CopyAsync(kind);
+        }
+        else
+        {
+            StateHasChanged();
+        }
     }
 
     /// <inheritdoc />
@@ -244,7 +266,8 @@
     {
         if (firstRender)
         {
-            await Js.InvokeVoidAsync("hotsearch.keys");
+            _self = DotNetObjectReference.Create(this);
+            await Js.InvokeVoidAsync("hotsearch.keys", _self);
             _focusNext ??= "text";
         }
 
@@ -257,8 +280,8 @@
 
     private static string GuessName(bool toQuery) => toQuery ? "Guess: English" : "Guess: query";
 
-    private RenderFragment CopyButton(string key, string label, bool first) =>
-        @<button type="button" data-key="@(first ? "copy" : null)" @onclick="() => CopyAsync(key)">@(_copied == key ? _copyNote : label)@if (first)
+    private RenderFragment CopyButton(CopyKind kind, string label, bool first) =>
+        @<button type="button" @onclick="() => first ? CopyFirstAsync() : CopyAsync(kind)">@(_copied == kind ? _copyNote : label)@if (first)
         {
             <kbd>Ctrl+Enter</kbd>
         }</button>;
@@ -393,7 +416,7 @@
         }
         else
         {
-            _addressProblem = "Write the whole address, starting with http:// or https://, without a ? or a #.";
+            _addressProblem = ServerAddress.Problem(text);
             return;
         }
 
@@ -457,17 +480,17 @@
         _focusNext = "server-button";
     }
 
-    private async Task CopyAsync(string key)
+    private async Task CopyAsync(CopyKind kind)
     {
         Change(() => { });
         var result = _bench.Result;
         var post = _bench.Form == QueryForm.Post;
-        var text = key switch
+        var text = kind switch
         {
-            "url" when result.Search is { } search && _address is { } address => Commands.Url(address, search, post),
-            "curl" when result.Search is { } search && _address is { } address => Commands.Curl(address, search, post),
-            "query" => result.Query,
-            "english" => result.English,
+            CopyKind.Url when result.Search is { } search && _address is { } address => Commands.Url(address, search, post),
+            CopyKind.Curl when result.Search is { } search && _address is { } address => Commands.Curl(address, search, post),
+            CopyKind.Query => result.Query,
+            CopyKind.English => result.English,
             _ => null,
         };
         if (text is null)
@@ -480,13 +503,14 @@
         _copying?.Dispose();
         _copying = new CancellationTokenSource();
         var token = _copying.Token;
-        _copied = key;
+        _copied = kind;
         _copyNote = await Js.InvokeAsync<bool>("hotsearch.copy", text) ? "Copied" : "Could not copy";
         StateHasChanged();
         try
         {
             await Task.Delay(TimeSpan.FromSeconds(2), token);
             _copied = null;
+            StateHasChanged();
         }
         catch (OperationCanceledException)
         {

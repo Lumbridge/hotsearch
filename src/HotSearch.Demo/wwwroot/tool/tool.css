@@ -101,6 +101,11 @@
     resize: vertical;
 }
 
+.field input::placeholder {
+    color: #5f6798;
+    opacity: 1;
+}
+
 .field input[type="file"] {
     max-width: 100%;
     font: inherit;

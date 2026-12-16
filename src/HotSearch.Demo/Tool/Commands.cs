@@ -3,12 +3,16 @@ namespace HotSearch.Demo.Tool;
 /// <summary>A query as a URL, or as a curl command, for a server's address.</summary>
 public static class Commands
 {
-    /// <summary>The address and the encoded query, or for a POST the address and the POST path.</summary>
+    /// <summary>
+    /// The address and the encoded query, or for a POST the address and the POST path. A search of all types is
+    /// <c>[base]?...</c>, without a <c>/</c>.
+    /// </summary>
     public static string Url(string address, SearchQuery query, bool post)
     {
         ArgumentNullException.ThrowIfNull(address);
         ArgumentNullException.ThrowIfNull(query);
-        return $"{address}/{(post ? query.PostPath : query.Encoded)}";
+        var path = post ? query.PostPath : query.Encoded;
+        return path.StartsWith('?') ? address + path : $"{address}/{path}";
     }
 
     /// <summary>
