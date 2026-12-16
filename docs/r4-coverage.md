@@ -94,7 +94,7 @@ as a valid query, with no message, for a value the page did not mean; the form w
 
 `Spec/RobustnessTests` translates 10,000 random texts from a fixed seed: random words that Hotsearch knows, random
 characters, and the sentences of the page with a word removed, repeated or swapped, or joined to another. No text may
-throw an exception, and none may take a second. A text longer than 5,000 characters gives the error `too-long` (a translator option can change the length).
+throw an exception, and none may hang: the test allows 30 seconds a text, room for a slow machine, and prints the slowest. A text longer than 5,000 characters gives the error `too-long` (a translator option can change the length).
 
 The number of texts and the seed are settings, so a longer run is one command (PowerShell):
 

@@ -29,6 +29,12 @@ internal sealed class ReadBacks(Vocabulary vocabulary, int maxLength)
     /// <summary>True when more than half of the work is used, so that a text that is not likely to be right is not tried.</summary>
     public bool IsScarce => _left < MostSteps / 2;
 
+    /// <summary>The work that was used, in the same steps as the limit.</summary>
+    public int Used => MostSteps - _left;
+
+    /// <summary>The number of times that a text was translated back again after what it gives was known.</summary>
+    public int Repeated { get; private set; }
+
     /// <summary>The number of texts that were translated back.</summary>
     public int Count => _known.Count;
 
@@ -46,6 +52,11 @@ internal sealed class ReadBacks(Vocabulary vocabulary, int maxLength)
         if (IsGone || text.Length > maxLength)
         {
             return false;
+        }
+
+        if (_known.TryGetValue(text, out known) && known.IsOnly is not null)
+        {
+            Repeated++;
         }
 
         // A long text takes work for its length too.
