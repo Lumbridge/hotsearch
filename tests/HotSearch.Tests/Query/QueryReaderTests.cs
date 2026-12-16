@@ -40,6 +40,28 @@ public class QueryReaderTests
     private static Message Single(string query, string code, FhirVersion version = FhirVersion.R4) =>
         Assert.Single(Read(query, version).Messages, m => m.Code == code);
 
+    // A fragment is never sent to a server, so it is not part of the search. An encoded # is part of a value.
+    [Theory]
+    [InlineData("Patient?name=Smith#frag", "Patient?name=Smith", 18)]
+    [InlineData("Patient?name=Smith&gender=male#", "Patient?name=Smith&gender=male", 30)]
+    [InlineData("http://example.org/fhir/Patient?name=Smith#a#b", "Patient?name=Smith", 42)]
+    [InlineData("Patient#top", "Patient", 7)]
+    public void A_fragment_is_left_out_with_a_note(string query, string readable, int at)
+    {
+        var (request, messages) = Read(query);
+        Assert.Equal(readable, QueryWriter.Write(request!).Readable);
+        var message = Assert.Single(messages);
+        Assert.Equal((MessageCodes.FragmentLeftOut, Severity.Note, at, query.Length - at), (message.Code, message.Severity, message.Start, message.Length));
+    }
+
+    [Fact]
+    public void An_encoded_hash_stays_in_the_value()
+    {
+        var (request, messages) = Read("Patient?name=Smith%23frag");
+        Assert.Empty(messages);
+        Assert.Equal(new TextValue("Smith#frag"), Assert.Single(Assert.IsType<ParameterCriterion>(Assert.Single(request!.Criteria)).Values));
+    }
+
     // The Task 3 writer cases, built so that each value has the type of its parameter.
     public static TheoryData<string, FhirVersion> WriterCases()
     {

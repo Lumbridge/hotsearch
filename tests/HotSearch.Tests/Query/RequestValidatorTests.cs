@@ -32,6 +32,50 @@ public class RequestValidatorTests
 
     private static Message One(IReadOnlyList<Message> messages, string code) => Assert.Single(messages, m => m.Code == code);
 
+    // A true-or-false parameter takes true or false, and nothing else, as gender takes its codes.
+    [Theory]
+    [InlineData("Patient?active=yes", FhirVersion.R4)]
+    [InlineData("Patient?active=True", FhirVersion.R4)]
+    [InlineData("Patient?active:not=no", FhirVersion.R4)]
+    [InlineData("Patient?deceased=maybe", FhirVersion.R4)]
+    [InlineData("Observation?patient.active=1", FhirVersion.R4)]
+    [InlineData("Practitioner?deceased=yes", FhirVersion.R5)]
+    [InlineData("Patient?active=yes", FhirVersion.Stu3)]
+    public void A_true_or_false_parameter_takes_only_true_or_false(string query, FhirVersion version)
+    {
+        var message = One(ReadMessages(query, version), "unknown-code");
+        Assert.Equal(Severity.Error, message.Severity);
+        Assert.DoesNotContain(query[(query.IndexOf('=', StringComparison.Ordinal) + 1)..], message.Text, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("Patient?active=true")]
+    [InlineData("Patient?active=false,true")]
+    [InlineData("Patient?active:not=false")]
+    [InlineData("Patient?active:missing=true")]
+    [InlineData("Patient?deceased=true")]
+    [InlineData("Group?value=true")]
+    [InlineData("Group?value=xyz")]
+    public void True_and_false_are_values_of_a_true_or_false_parameter(string query) =>
+        Assert.DoesNotContain(ReadMessages(query), m => m.Code == "unknown-code");
+
+    // A plain include starts from the records that the search finds. With :iterate it can start from those that are included.
+    [Theory]
+    [InlineData("Condition?_include=Observation:patient", true)]
+    [InlineData("Condition?_include=Observation:*", true)]
+    [InlineData("Condition?_include=Condition:patient", false)]
+    [InlineData("Condition?_include=Condition:patient&_include:iterate=Patient:organization", false)]
+    [InlineData("Condition?_revinclude=Observation:patient", false)]
+    [InlineData("Patient/23/*?_include=Observation:patient", false)]
+    [InlineData("?_type=Condition,Observation&_include=Observation:patient", false)]
+    [InlineData("?_type=Condition&_include=Observation:patient", true)]
+    public void An_include_from_a_type_that_is_not_searched_includes_nothing(string query, bool warned)
+    {
+        var messages = ReadMessages(query);
+        Assert.Equal(warned, messages.Any(m => m.Code == "include-of-other-type" && m.Severity == Severity.Warning));
+        Assert.DoesNotContain(messages, m => m.Severity == Severity.Error);
+    }
+
     // The brief's table.
     [Theory]
     [InlineData("Patient?nmae=x", Severity.Warning, "unknown-parameter")]

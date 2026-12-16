@@ -73,6 +73,14 @@ internal static class QueryReader
                 end--;
             }
 
+            // A fragment is never sent to a server, so it is not part of the search. An encoded # (%23) is part of a value.
+            var hash = text.IndexOf('#', start, end - start);
+            if (hash >= 0)
+            {
+                Add(Severity.Note, MessageCodes.FragmentLeftOut, "The part after # is a fragment, which is never sent to a server, so it is left out.", hash, end - hash);
+                end = hash;
+            }
+
             if (string.CompareOrdinal(text, start, "GET ", 0, 4) == 0 && end - start >= 4)
             {
                 start += 4;

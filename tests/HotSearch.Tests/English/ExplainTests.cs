@@ -251,6 +251,55 @@ public class ExplainTests
         Assert.DoesNotContain(translation.Messages, m => m.Code == MessageCodes.PassedThrough);
     }
 
+    // A true-or-false parameter is checked like a code of a fixed list: another value is an error in a query, and raw passes it
+    // on unread, with a note (R216).
+    [Theory]
+    [InlineData("Patient?active=yes", "active")]
+    [InlineData("Patient?deceased=maybe", "deceased")]
+    public void A_true_or_false_parameter_with_another_value_is_an_error(string query, string code)
+    {
+        var explained = R4.Explain(query);
+        Assert.Null(explained.English);
+        var message = Assert.Single(explained.Messages);
+        Assert.Equal((MessageCodes.UnknownCode, Severity.Error), (message.Code, message.Severity));
+        Assert.Contains(code, message.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain(query[(query.IndexOf('=', StringComparison.Ordinal) + 1)..], message.Text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Raw_with_a_true_or_false_parameter_and_another_value_is_passed_with_a_note()
+    {
+        var translation = R4.Translate("patients raw \"active=yes\"");
+        Assert.IsType<RawCriterion>(Assert.Single(translation.Request!.Criteria));
+        Assert.Equal(MessageCodes.PassedThrough, Assert.Single(translation.Messages).Code);
+    }
+
+    [Theory]
+    [InlineData("Patient?name=Smith#frag", "patients named Smith", true)]
+    [InlineData("Patient?name=Smith%23frag", "patients named Smith#frag", false)]
+    public void A_fragment_is_not_part_of_the_search(string query, string english, bool note)
+    {
+        var explained = R4.Explain(query);
+        Assert.Equal(english, explained.English);
+        Assert.Equal(note, explained.Messages.Any(m => m.Code == MessageCodes.FragmentLeftOut));
+    }
+
+    // An include from a type that the search does not find brings in nothing. Raw that can be read is checked the same way,
+    // and has no note (R216).
+    [Fact]
+    public void An_include_from_another_type_can_match_nothing()
+    {
+        var explained = R4.Explain("Condition?_include=Observation:patient");
+        Assert.NotNull(explained.English);
+        var message = Assert.Single(explained.Messages);
+        Assert.Equal((MessageCodes.IncludeOfOtherType, Severity.Warning), (message.Code, message.Severity));
+
+        var translation = R4.Translate("conditions raw \"_include=Observation:patient\"");
+        Assert.Equal(Outcome.Success, translation.Outcome);
+        Assert.Equal("Condition?_include=Observation:patient", translation.Query!.Readable);
+        Assert.Equal(MessageCodes.IncludeOfOtherType, Assert.Single(translation.Messages).Code);
+    }
+
     [Theory]
     [InlineData("patients raw \"x=1\"")]
     [InlineData("patients raw \"birthdate=yesterday\"")]

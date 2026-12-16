@@ -130,6 +130,12 @@ public static class MessageCodes
     /// <summary>Error: an include of a parameter that is not a reference.</summary>
     public const string IncludeNeedsReference = "include-needs-reference";
 
+    /// <summary>
+    /// Warning: an <c>_include</c> without <c>:iterate</c> from a type that the search does not find, such as
+    /// <c>Condition?_include=Observation:patient</c>, which includes nothing.
+    /// </summary>
+    public const string IncludeOfOtherType = "include-of-other-type";
+
     /// <summary>Error: an include with <c>_summary=text</c>.</summary>
     public const string IncludeWithSummaryText = "include-with-summary-text";
 
@@ -150,6 +156,9 @@ public static class MessageCodes
 
     /// <summary>Warning: a percent sign that is not followed by two hex digits, or bytes that are not UTF-8.</summary>
     public const string BadEncoding = "bad-encoding";
+
+    /// <summary>Note: the query ends with a fragment after <c>#</c>, which is never sent to a server, so it is left out.</summary>
+    public const string FragmentLeftOut = "fragment-left-out";
 
     /// <summary>Note: an empty value, which FHIR ignores, so it is left out.</summary>
     public const string EmptyValue = "empty-value";

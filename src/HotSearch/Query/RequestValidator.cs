@@ -9,6 +9,7 @@ namespace HotSearch.Query;
 internal static class RequestValidator
 {
     private static readonly string[] NoSystemTypes = ["ContactPoint", "uri", "boolean"];
+    private static readonly string[] TrueOrFalse = ["true", "false"];
 
     /// <summary>Checks a request.</summary>
     /// <param name="request">The request.</param>
@@ -390,6 +391,13 @@ internal static class RequestValidator
                             Suggestions.For(token.Code, parameter.Codes));
                     }
 
+                    // A true-or-false element is checked as a code of a fixed list is.
+                    if (parameter.Type == ParameterType.Token && modifier is null or Modifier.Not && token is { System: null, Code: { } code }
+                        && parameter.ElementTypes is [_, ..] && parameter.ElementTypes.All(t => t == "boolean") && !TrueOrFalse.Contains(code, StringComparer.Ordinal))
+                    {
+                        Error(MessageCodes.UnknownCode, $"{parameter.Code} is true or false, so it takes only those values.", Suggestions.For(code, TrueOrFalse));
+                    }
+
                     break;
                 case OrderedValue ordered:
                     CheckPrefix(ordered.Prefix, parameter);
@@ -587,6 +595,14 @@ internal static class RequestValidator
             {
                 UnknownResource(include.SourceType);
                 return;
+            }
+
+            // Without :iterate, an include starts from the records that the search finds.
+            if (!include.Reverse && !include.Iterate && _types.Count > 0 && !_types.Contains(include.SourceType, StringComparer.Ordinal))
+            {
+                Warning(
+                    MessageCodes.IncludeOfOtherType,
+                    "This include starts from a type that the search does not find, so it includes nothing. Start it from a type that is searched, or add :iterate to start from what another include brings in.");
             }
 
             if (include.Code == "*")
