@@ -195,7 +195,6 @@ h1, h2, p, ul, fieldset {
     font-size: .875em;
 }
 
-/* GitHub's logo, before the link to the source. */
 /* The switch between light and dark, at the end of the bar. Pressed, it is underlined as the current page's link is. */
 .bar .theme {
     margin-left: auto;
@@ -219,6 +218,11 @@ h1, h2, p, ul, fieldset {
     font-weight: 600;
 }
 
+/* theme.js always sets data-theme. Without it no script ran, and the switch could do nothing. */
+:root:not([data-theme]) .bar .theme {
+    display: none;
+}
+
 /* On a narrow screen the links take the lines under the name, and the switch stays on the name's line, at its end. */
 @media (max-width: 40rem) {
     .bar ul {
@@ -227,6 +231,7 @@ h1, h2, p, ul, fieldset {
     }
 }
 
+/* The marks before a word in the bar: GitHub's logo before Source, and the moon before Dark. */
 .bar .mark {
     width: 1.1em;
     height: 1.1em;

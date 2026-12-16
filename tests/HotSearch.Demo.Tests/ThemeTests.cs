@@ -50,11 +50,12 @@ public partial class ThemeTests
         var written = new List<string>();
         foreach (var sheet in Sheets)
         {
+            // The palettes are app.css's. A :root rule in another sheet is checked like any other rule.
             var css = Comment().Replace(Css(sheet), "");
-            css = Root().Replace(css, "");
+            css = sheet == "app.css" ? Root().Replace(css, "") : css;
             foreach (Match block in Block().Matches(css))
             {
-                written.AddRange(Colour().Matches(block.Groups[1].Value).Select(m => $"{sheet}: {m.Value}"));
+                written.AddRange(Colour.Matches(block.Groups[1].Value).Select(m => $"{sheet}: {m.Value}"));
             }
         }
 
@@ -84,6 +85,21 @@ public partial class ThemeTests
         var css = Comment().Replace(Css("app.css"), "");
         Assert.Equal(1, SwitchHover().Count(css));
         Assert.Matches(SwitchHoverForAMouse(), css);
+    }
+
+    [Fact]
+    public void The_switch_is_hidden_when_no_script_ran() =>
+        // theme.js always sets data-theme. Without it no script ran, and the switch could do nothing.
+        Assert.Matches(SwitchWithoutScript(), Comment().Replace(Css("app.css"), ""));
+
+    [Fact]
+    public void Every_palette_colour_is_written_in_six_hex_digits()
+    {
+        // A colour written another way would be left out of the checks of its contrast.
+        foreach (var theme in new[] { Light, Dark })
+        {
+            Assert.All(Palette(theme), colour => Assert.Matches(Hex(), colour.Value));
+        }
     }
 
     [Theory]
@@ -118,7 +134,7 @@ public partial class ThemeTests
     // The colours of a palette, by name without the dashes.
     private static Dictionary<string, string> Palette(string theme) =>
         Declarations(theme)
-            .Where(d => d.Key.StartsWith("--", StringComparison.Ordinal) && Hex().IsMatch(d.Value))
+            .Where(d => d.Key.StartsWith("--", StringComparison.Ordinal) && Colour.IsMatch(d.Value))
             .ToDictionary(d => d.Key[2..], d => d.Value, StringComparer.Ordinal);
 
     // What the palette's rule declares: :root for light, :root[data-theme="dark"] for dark.
@@ -169,6 +185,9 @@ public partial class ThemeTests
     [GeneratedRegex(@"@media screen\s*\{\s*:root\[data-theme=""dark""\]")]
     private static partial Regex DarkForTheScreen();
 
+    [GeneratedRegex(@":root:not\(\[data-theme\]\) \.bar \.theme\s*\{\s*display:\s*none;\s*\}")]
+    private static partial Regex SwitchWithoutScript();
+
     [GeneratedRegex(@"\.bar \.theme:hover")]
     private static partial Regex SwitchHover();
 
@@ -178,7 +197,31 @@ public partial class ThemeTests
     [GeneratedRegex("^#[0-9a-fA-F]{6}$")]
     private static partial Regex Hex();
 
-    // A colour written as a value: hex, a colour function, or white or black by name.
-    [GeneratedRegex(@"#[0-9a-fA-F]{3,8}\b|\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color-mix)\(|(?<![\w-])(?:white|black)(?![\w-])", RegexOptions.IgnoreCase)]
-    private static partial Regex Colour();
+    // The colours that CSS knows by name.
+    private static readonly string[] Named =
+    [
+        "aliceblue", "antiquewhite", "aqua", "aquamarine", "azure", "beige", "bisque", "black", "blanchedalmond",
+        "blue", "blueviolet", "brown", "burlywood", "cadetblue", "chartreuse", "chocolate", "coral", "cornflowerblue",
+        "cornsilk", "crimson", "cyan", "darkblue", "darkcyan", "darkgoldenrod", "darkgray", "darkgreen", "darkgrey",
+        "darkkhaki", "darkmagenta", "darkolivegreen", "darkorange", "darkorchid", "darkred", "darksalmon",
+        "darkseagreen", "darkslateblue", "darkslategray", "darkslategrey", "darkturquoise", "darkviolet", "deeppink",
+        "deepskyblue", "dimgray", "dimgrey", "dodgerblue", "firebrick", "floralwhite", "forestgreen", "fuchsia",
+        "gainsboro", "ghostwhite", "gold", "goldenrod", "gray", "green", "greenyellow", "grey", "honeydew", "hotpink",
+        "indianred", "indigo", "ivory", "khaki", "lavender", "lavenderblush", "lawngreen", "lemonchiffon", "lightblue",
+        "lightcoral", "lightcyan", "lightgoldenrodyellow", "lightgray", "lightgreen", "lightgrey", "lightpink",
+        "lightsalmon", "lightseagreen", "lightskyblue", "lightslategray", "lightslategrey", "lightsteelblue",
+        "lightyellow", "lime", "limegreen", "linen", "magenta", "maroon", "mediumaquamarine", "mediumblue",
+        "mediumorchid", "mediumpurple", "mediumseagreen", "mediumslateblue", "mediumspringgreen", "mediumturquoise",
+        "mediumvioletred", "midnightblue", "mintcream", "mistyrose", "moccasin", "navajowhite", "navy", "oldlace",
+        "olive", "olivedrab", "orange", "orangered", "orchid", "palegoldenrod", "palegreen", "paleturquoise",
+        "palevioletred", "papayawhip", "peachpuff", "peru", "pink", "plum", "powderblue", "purple", "rebeccapurple",
+        "red", "rosybrown", "royalblue", "saddlebrown", "salmon", "sandybrown", "seagreen", "seashell", "sienna",
+        "silver", "skyblue", "slateblue", "slategray", "slategrey", "snow", "springgreen", "steelblue", "tan", "teal",
+        "thistle", "tomato", "turquoise", "violet", "wheat", "white", "whitesmoke", "yellow", "yellowgreen"
+    ];
+
+    // A colour written as a value: hex, a colour function, or a colour by name.
+    private static readonly Regex Colour = new(
+        $@"#[0-9a-fA-F]{{3,8}}\b|\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color-mix)\(|(?<![\w-])(?:{string.Join('|', Named)})(?![\w(-])",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 }
