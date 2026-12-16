@@ -8,4 +8,20 @@
     <AnalysisLevel>latest-recommended</AnalysisLevel>
     <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
   </PropertyGroup>
+  <!-- The version comes from the release tag: the release workflow passes -p:Version=0.1.0 for the tag v0.1.0. Other
+       builds are 0.0.0-dev. See docs/releasing.md. -->
+  <PropertyGroup>
+    <VersionPrefix>0.0.0</VersionPrefix>
+    <VersionSuffix>dev</VersionSuffix>
+    <Authors>Lumbridge</Authors>
+    <Copyright>Copyright (c) 2026 Lumbridge</Copyright>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageProjectUrl>https://github.com/Lumbridge/hotsearch</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/Lumbridge/hotsearch</RepositoryUrl>
+    <PackageTags>fhir;hl7;search;query;english;natural-language</PackageTags>
+    <PublishRepositoryUrl>true</PublishRepositoryUrl>
+    <EmbedUntrackedSources>true</EmbedUntrackedSources>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+  </PropertyGroup>
 </Project>

@@ -1,0 +1,33 @@
+# Hotsearch
+
+Hotsearch turns plain English into FHIR search queries, and explains a query in English. It knows STU3, R4 and R5.
+It only writes the query: it does not send it, and it has no dependencies.
+
+```csharp
+using HotSearch;
+
+var translator = new SearchTranslator(FhirVersion.R4);
+var result = translator.Translate("patients named Smith born after 1980");
+if (result.Outcome == Outcome.Success)
+{
+    Console.WriteLine(result.Query!.Readable);  // Patient?name=Smith&birthdate=gt1980
+    Console.WriteLine(result.Query.Encoded);    // the same, percent-encoded
+}
+
+foreach (var message in result.Messages)
+{
+    Console.WriteLine($"{message.Severity}: {message.Text}");
+}
+
+var explanation = translator.Explain("Observation?patient=23&_sort=-date");
+Console.WriteLine(explanation.English);  // observations for patient 23, newest first
+```
+
+When the outcome is `Ambiguous`, `result.Readings` has each query that the text can mean, with English that gives
+only that query.
+
+- [Try it in the browser](https://lumbridge.github.io/hotsearch/)
+- [What it understands, its rules and its limits](https://github.com/Lumbridge/hotsearch#readme)
+- The command line is the .NET tool [HotSearch.Cli](https://www.nuget.org/packages/HotSearch.Cli).
+
+FHIR is a registered trademark of HL7. HL7 does not endorse this project.
