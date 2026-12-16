@@ -74,7 +74,7 @@
     padding: .45rem .65rem;
     border: 1.5px solid var(--ink);
     border-radius: 0;
-    background: #fff;
+    background: var(--field);
     color: var(--ink);
     font: 400 1rem/1.5 var(--type);
 }
@@ -84,7 +84,7 @@
 }
 
 .field input::placeholder {
-    color: #6b7488;
+    color: var(--placeholder);
     opacity: 1;
 }
 
@@ -94,7 +94,7 @@
 }
 
 .problem {
-    color: #8c0f24;
+    color: var(--error-strong);
     font-weight: 600;
 }
 
@@ -297,7 +297,7 @@ kbd {
 
 .parameters li {
     padding: .5rem 0;
-    border-top: 1px solid #d3d8e3;
+    border-top: 1px solid var(--rule);
 }
 
 /* A parameter is part of a query, so it is in the query's blue. */
@@ -314,7 +314,7 @@ kbd {
     margin-left: .4rem;
     padding: 0 .35rem;
     background: var(--carbon);
-    color: #fff;
+    color: var(--paper);
     font-size: .875rem;
 }
 
@@ -345,7 +345,7 @@ kbd {
 }
 
 :is(input[type="url"], input[type="search"], input[type="file"], .field textarea):focus-visible {
-    outline: 3px solid #2f6fed;
+    outline: 3px solid var(--focus);
     outline-offset: 2px;
 }
 

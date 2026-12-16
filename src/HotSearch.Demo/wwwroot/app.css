@@ -1,4 +1,5 @@
-/* English is written on white. The query comes through on the pink copy underneath, in carbon blue. */
+/* English is written on white. The query comes through on the pink copy underneath, in carbon blue.
+   Every colour of the site is named here, and only here: once for light, and once more for dark below. */
 :root {
     color-scheme: light;
     --paper: #fdfdfe;
@@ -11,10 +12,51 @@
     --error: #a3122a;
     --warning: #8a4b00;
     --note: #3a5688;
+    --field: #ffffff;
+    --copy-field: #fdeef0;
+    --placeholder: #6b7488;
+    --copy-placeholder: #5f6798;
+    --error-strong: #8c0f24;
+    --warning-strong: #6f3b00;
+    --warning-mark: #c06a00;
+    --underline: #8f9ac4;
+    --copy-underline: #7d86bd;
+    --rule: #d3d8e3;
+    --disabled: #9aa1b1;
+    --disabled-edge: #b4bac7;
+    --focus: #2f6fed;
 
     --form: Bahnschrift, "DIN Alternate", "Segoe UI Variable Text", Roboto, "Noto Sans", system-ui, sans-serif;
     --type: "Cascadia Code", "Cascadia Mono", "SF Mono", Menlo, Consolas, "Roboto Mono", monospace;
     --edge: clamp(1.25rem, 3vw, 3rem);
+}
+
+/* At night the English is written on a dark slate, and the query comes through on a deep rose, in pale blue. */
+:root[data-theme="dark"] {
+    color-scheme: dark;
+    --paper: #12161f;
+    --paper-marked: #1e2432;
+    --copy: #3a1d26;
+    --copy-marked: #4e2533;
+    --ink: #e4e8f1;
+    --ink-soft: #a3adc2;
+    --carbon: #c3caff;
+    --error: #ff8b9b;
+    --warning: #f2b05e;
+    --note: #9fb6e8;
+    --field: #0b0e15;
+    --copy-field: #2a141b;
+    --placeholder: #8a93a8;
+    --copy-placeholder: #8189c4;
+    --error-strong: #ffa3b0;
+    --warning-strong: #f6c27a;
+    --warning-mark: #e39a3b;
+    --underline: #586180;
+    --copy-underline: #6c74b0;
+    --rule: #2a3142;
+    --disabled: #5b6378;
+    --disabled-edge: #3a4153;
+    --focus: #7aa2ff;
 }
 
 *, *::before, *::after {
@@ -299,7 +341,7 @@ h2 {
 .query .head-name.writes, .query.head :checked + span {
     background: var(--carbon);
     border-color: var(--carbon);
-    color: #fff;
+    color: var(--paper);
 }
 
 .heads label:hover :not(:checked) + span {
@@ -375,8 +417,8 @@ h2 {
 
 /* Turned off, it stays solid, so the line does not show through it. */
 .heads > .seam:disabled {
-    border-color: #b4bac7;
-    color: #9aa1b1;
+    border-color: var(--disabled-edge);
+    color: var(--disabled);
     cursor: default;
 }
 
@@ -452,7 +494,7 @@ h2 {
 .query .choice :checked + span {
     background: var(--carbon);
     border-color: var(--carbon);
-    color: #fff;
+    color: var(--paper);
 }
 
 /* The box is as tall as the answer beside it. */
@@ -464,12 +506,12 @@ h2 {
 .editor {
     flex: 1;
     display: grid;
-    background: #fff;
+    background: var(--field);
     border: 2px solid var(--ink);
 }
 
 .query .editor {
-    background: #fdeef0;
+    background: var(--copy-field);
     border-color: var(--carbon);
 }
 
@@ -509,12 +551,12 @@ h2 {
 }
 
 .editor textarea::placeholder {
-    color: #6b7488;
+    color: var(--placeholder);
     opacity: 1;
 }
 
 .query textarea::placeholder {
-    color: #5f6798;
+    color: var(--copy-placeholder);
 }
 
 .echo span {
@@ -530,7 +572,7 @@ h2 {
 }
 
 .echo .warning {
-    text-decoration-color: #c06a00;
+    text-decoration-color: var(--warning-mark);
     text-decoration-style: dashed;
 }
 
@@ -612,7 +654,7 @@ button, select {
 .query .actions button:hover {
     background: var(--carbon);
     border-color: var(--carbon);
-    color: #fff;
+    color: var(--paper);
 }
 
 .settings label {
@@ -665,11 +707,11 @@ select {
 }
 
 .query .messages .error strong {
-    color: #8c0f24;
+    color: var(--error-strong);
 }
 
 .query .messages .warning strong {
-    color: #6f3b00;
+    color: var(--warning-strong);
 }
 
 .query .messages .note strong {
@@ -705,7 +747,7 @@ select {
 .contents a {
     color: inherit;
     text-decoration-thickness: 1px;
-    text-decoration-color: #8f9ac4;
+    text-decoration-color: var(--underline);
     text-underline-offset: .25em;
 }
 
@@ -742,14 +784,14 @@ select {
     line-height: 1.6;
     text-align: left;
     text-decoration: underline 1px;
-    text-decoration-color: #8f9ac4;
+    text-decoration-color: var(--underline);
     text-underline-offset: .25em;
     overflow-wrap: anywhere;
     cursor: pointer;
 }
 
 .query .phrase {
-    text-decoration-color: #7d86bd;
+    text-decoration-color: var(--copy-underline);
 }
 
 .phrase:hover {
@@ -817,7 +859,7 @@ footer {
     display: none;
     padding: 1rem var(--edge);
     background: var(--error);
-    color: #fff;
+    color: var(--paper);
 }
 
 #blazor-error-ui a {
@@ -825,7 +867,7 @@ footer {
 }
 
 :is(button, select, textarea, a, .server input):focus-visible, :is(.choice, .heads) :focus-visible + span {
-    outline: 3px solid #2f6fed;
+    outline: 3px solid var(--focus);
     outline-offset: 2px;
 }
 

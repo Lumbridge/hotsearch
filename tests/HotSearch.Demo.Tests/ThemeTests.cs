@@ -1,0 +1,145 @@
+using System.Globalization;
+using System.Text.RegularExpressions;
+
+namespace HotSearch.Demo.Tests;
+
+/// <summary>
+/// The site's colours: a light palette and a dark one under the same names in app.css, each readable, and no colour
+/// written anywhere else.
+/// </summary>
+public partial class ThemeTests
+{
+    private const string Light = "light";
+    private const string Dark = "dark";
+
+    // The stylesheets of the site.
+    private static readonly string[] Sheets = ["app.css", "tool/tool.css", "command-line/command-line.css"];
+
+    // Text against its background, at 4.5:1.
+    private static readonly (string Foreground, string Background)[] Text =
+    [
+        ("ink", "paper"), ("ink-soft", "paper"), ("ink", "paper-marked"), ("ink-soft", "paper-marked"), ("ink", "field"),
+        ("ink-soft", "copy"), ("carbon", "copy"), ("error-strong", "copy"), ("warning-strong", "copy"),
+        ("carbon", "copy-marked"), ("carbon", "copy-field"),
+        ("error", "paper"), ("warning", "paper"), ("note", "paper"), ("error-strong", "paper"),
+        ("paper", "ink"), ("paper", "carbon"), ("paper", "error"),
+        ("placeholder", "field"), ("copy-placeholder", "copy-field"),
+    ];
+
+    // Marks that are not text, at 3:1: the focus ring, and the underlines that mark a problem in the box.
+    private static readonly (string Foreground, string Background)[] Marks =
+    [
+        ("focus", "paper"), ("focus", "copy"),
+        ("error", "field"), ("warning-mark", "field"), ("note", "field"),
+        ("error", "copy-field"), ("warning-mark", "copy-field"), ("note", "copy-field"),
+    ];
+
+    [Fact]
+    public void Both_palettes_name_the_same_colours()
+    {
+        Assert.Equal(Palette(Light).Keys.Order(StringComparer.Ordinal), Palette(Dark).Keys.Order(StringComparer.Ordinal));
+        Assert.Equal("light", Declarations(Light)["color-scheme"]);
+        Assert.Equal("dark", Declarations(Dark)["color-scheme"]);
+    }
+
+    [Fact]
+    public void No_colour_is_written_outside_the_palettes()
+    {
+        var written = new List<string>();
+        foreach (var sheet in Sheets)
+        {
+            var css = Comment().Replace(Css(sheet), "");
+            css = Root().Replace(css, "");
+            foreach (Match block in Block().Matches(css))
+            {
+                written.AddRange(Colour().Matches(block.Groups[1].Value).Select(m => $"{sheet}: {m.Value}"));
+            }
+        }
+
+        Assert.Equal([], written);
+    }
+
+    [Theory]
+    [MemberData(nameof(Pairs))]
+    public void A_colour_is_readable_on_its_background(string theme, string foreground, string background, double least)
+    {
+        var palette = Palette(theme);
+        var ratio = Contrast(palette[foreground], palette[background]);
+
+        Assert.True(ratio >= least, $"{foreground} on {background} in {theme}: {ratio:0.00}:1, less than {least}:1.");
+    }
+
+    public static TheoryData<string, string, string, double> Pairs()
+    {
+        var pairs = new TheoryData<string, string, string, double>();
+        foreach (var theme in new[] { Light, Dark })
+        {
+            foreach (var (foreground, background) in Text)
+            {
+                pairs.Add(theme, foreground, background, 4.5);
+            }
+
+            foreach (var (foreground, background) in Marks)
+            {
+                pairs.Add(theme, foreground, background, 3);
+            }
+        }
+
+        return pairs;
+    }
+
+    // The colours of a palette, by name without the dashes.
+    private static Dictionary<string, string> Palette(string theme) =>
+        Declarations(theme)
+            .Where(d => d.Key.StartsWith("--", StringComparison.Ordinal) && Hex().IsMatch(d.Value))
+            .ToDictionary(d => d.Key[2..], d => d.Value, StringComparer.Ordinal);
+
+    // What the palette's rule declares: :root for light, :root[data-theme="dark"] for dark.
+    private static Dictionary<string, string> Declarations(string theme)
+    {
+        var css = Comment().Replace(Css("app.css"), "");
+        var rule = Assert.Single(Root().Matches(css), m => m.Groups[1].Value == (theme == Dark ? "[data-theme=\"dark\"]" : ""));
+        return rule.Groups[2].Value.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(d => d.Split(':', 2, StringSplitOptions.TrimEntries))
+            .ToDictionary(d => d[0], d => d[1], StringComparer.Ordinal);
+    }
+
+    // The contrast of two colours, as WCAG 2 reckons it.
+    private static double Contrast(string one, string other)
+    {
+        var (a, b) = (Luminance(one), Luminance(other));
+        return (Math.Max(a, b) + .05) / (Math.Min(a, b) + .05);
+    }
+
+    private static double Luminance(string hex)
+    {
+        double Channel(int at)
+        {
+            var c = int.Parse(hex.AsSpan(at, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture) / 255d;
+            return c <= .04045 ? c / 12.92 : Math.Pow((c + .055) / 1.055, 2.4);
+        }
+
+        return .2126 * Channel(1) + .7152 * Channel(3) + .0722 * Channel(5);
+    }
+
+    private static string Css(string sheet) =>
+        File.ReadAllText(Path.Combine(PagesTests.Repository().FullName, "src", "HotSearch.Demo", "wwwroot", sheet));
+
+    [GeneratedRegex(@"/\*.*?\*/", RegexOptions.Singleline)]
+    private static partial Regex Comment();
+
+    // A palette's rule: its selector after :root, and its declarations.
+    [GeneratedRegex(@"(?<![\w-]):root(\[[^\]]*\])?\s*\{([^{}]*)\}")]
+    private static partial Regex Root();
+
+    // The declarations of a rule, without the rules around it.
+    [GeneratedRegex(@"\{([^{}]*)\}")]
+    private static partial Regex Block();
+
+    [GeneratedRegex("^#[0-9a-fA-F]{6}$")]
+    private static partial Regex Hex();
+
+    // A colour written as a value: hex, a colour function, or white or black by name.
+    [GeneratedRegex(@"#[0-9a-fA-F]{3,8}\b|\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color-mix)\(|(?<![\w-])(?:white|black)(?![\w-])", RegexOptions.IgnoreCase)]
+    private static partial Regex Colour();
+}

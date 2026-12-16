@@ -72,7 +72,7 @@ public partial class PagesTests
     private static string Html(string page) =>
         File.ReadAllText(Path.Combine(Repository().FullName, "src", "HotSearch.Demo", "wwwroot", page)).ReplaceLineEndings("\n");
 
-    private static DirectoryInfo Repository()
+    internal static DirectoryInfo Repository()
     {
         var folder = new DirectoryInfo(AppContext.BaseDirectory);
         while (!File.Exists(Path.Combine(folder.FullName, "HotSearch.slnx")))
