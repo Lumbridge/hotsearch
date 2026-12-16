@@ -40,6 +40,18 @@ public class FilterPhraseTests
         return [.. result.Readings.Select(r => r.Query.Readable).Order(StringComparer.Ordinal)];
     }
 
+    // One reading or several.
+    private static List<string> OneOrMore(string text)
+    {
+        var result = Translate(text);
+        Assert.True(result.Outcome != Outcome.Failed, $"{text}: {Describe(result)}");
+        CheckRoundTrip(text, result);
+        return [.. result.Readings.Select(r => r.Query.Readable).Order(StringComparer.Ordinal)];
+    }
+
+    private static string WithoutBrackets(string text) =>
+        text.Replace("(", string.Empty, StringComparison.Ordinal).Replace(")", string.Empty, StringComparison.Ordinal);
+
     private static Message FailedWith(string text, string code)
     {
         var result = Translate(text);
@@ -794,6 +806,61 @@ public class FilterPhraseTests
     [InlineData("patients only active and name", "Patient?_elements=active,name")]
     public void A_true_or_false_word_that_can_be_one_thing_has_one_reading(string text, string query) => Assert.Equal(query, Query(text));
 
+    // A condition that is there twice for one record is written once.
+    [Theory]
+    [InlineData("patients, only name and active true, sorted by name and active", "Patient?active=true&_sort=name&_elements=name", "Patient?active=true&_sort=name,active&_elements=name")]
+    [InlineData("patients sorted by name and active, with active true", "Patient?active=true&_sort=name", "Patient?active=true&_sort=name,active")]
+    [InlineData("active patients sorted by name and active", "Patient?active=true&_sort=name", "Patient?active=true&_sort=name,active")]
+    [InlineData("patients with gender male and gender male", "Patient?gender=male")]
+    [InlineData("observations for patients named Smith and named Smith", "Observation?patient.name=Smith")]
+    [InlineData("patients with gender male and gender female and gender male", "Patient?gender=male&gender=female")]
+    public void A_condition_that_is_there_twice_is_written_once(string text, params string[] readings) =>
+        Assert.Equal(readings.Order(StringComparer.Ordinal), OneOrMore(text));
+
+    // Two records, the parts of two components, and what is passed as it is stay as they are.
+    [Theory]
+    [InlineData("patients with an organization named Acme and an organization named Acme", "Patient?organization.name=Acme&organization.name=Acme")]
+    [InlineData("patients raw \"a=1\" and raw \"a=1\"", "Patient?a=1&a=1")]
+    [InlineData(
+        "observations with component code X and component value over 5 and component code X and component value under 10",
+        "Observation?component-code-value-quantity=X$gt5&component-code-value-quantity=X$lt10")]
+    public void Conditions_that_are_not_about_one_record_stay(string text, string query) => Assert.Equal(query, Query(text));
+
+    // The adjectives of a noun with more conditions after "or" are about both sides, and here nothing else is said on the
+    // side of the noun. That is no reading, as in "claims for male patients or named Smith". The adjectives of the noun
+    // around it, which are also said of both sides, do not change that: the "or" is never lost.
+    [Theory]
+    [InlineData("claims for male patients or named Smith")]
+    [InlineData("claims for female patients and with an active organization or with type prov")]
+    [InlineData("observations for female patients and with an active organization or with type prov")]
+    [InlineData("observations for female patients and with an active organization or partof 5")]
+    public void An_or_with_only_a_noun_on_one_side_is_an_error(string text) => Assert.Equal("or", At(text, FailedWith(text, "and-or-unclear")));
+
+    [Theory]
+    [InlineData("observations for male patients and for male patients and for male patients or active")]
+    [InlineData("claims for male patients and for male patients and for male patients or born after 1980")]
+    [InlineData("accounts for male patients and for male patients and for male patients and for male patients or active")]
+    public void An_or_with_only_nouns_on_one_side_is_an_error(string text) => Assert.Equal("or", At(text, FailedWith(text, "or-needs-filter")));
+
+    [Theory]
+    [InlineData(
+        "encounters for female patients and with an active organization or named Acme",
+        "Encounter?patient.gender=female&_filter=patient.organization.active eq true or patient.name sw \"Acme\"")]
+    [InlineData(
+        "claims for female patients and with an active organization or named Acme",
+        "Claim?patient.gender=female&_filter=patient.organization.active eq true or patient.name sw \"Acme\"")]
+    public void An_or_after_two_nouns_is_never_lost(string text, string query) => Assert.Equal(query, Filtered(text));
+
+    [Theory]
+    [InlineData(
+        "encounters for female patients and with an active organization or with type prov",
+        "Encounter?patient.gender=female&_filter=patient.organization.active eq true or type eq prov",
+        "Encounter?_filter=(patient.gender eq female and patient.organization.active eq true) or type eq prov",
+        "Encounter?patient.gender=female&_filter=service-provider.active eq true or type eq prov",
+        "Encounter?_filter=(patient.gender eq female and service-provider.active eq true) or type eq prov")]
+    public void An_or_after_two_nouns_is_in_every_reading(string text, params string[] readings) =>
+        Assert.Equal(readings.Order(StringComparer.Ordinal), OneOrMore(text));
+
     // The condition is never a result alone: where the list has the word already, and where the "or" needs a condition before it.
     [Theory]
     [InlineData("patients sorted by active, name and active", "Patient?active=true&_sort=active,name")]
@@ -834,6 +901,67 @@ public class FilterPhraseTests
         "DiagnosticReport?_filter=date gt 2024 or status eq final&_sort=issued", "DiagnosticReport?_filter=issued gt 2024 or status eq final&_sort=issued")]
     public void A_date_after_a_date_key_and_a_joining_word_is_ambiguous(string text, string first, string second) => Assert.Equal([first, second], Readings(text));
 
+    // Brackets around the date change nothing, also where a noun inside the subject is open, which the date is not about.
+    [Theory]
+    [InlineData("encounters with a practitioner named Jones sorted by date (after 2020)", "Encounter?practitioner.name=Jones&date=gt2020&_sort=date")]
+    [InlineData("encounters with a practitioner named Jones sorted by date (before 2020)", "Encounter?practitioner.name=Jones&date=lt2020&_sort=date")]
+    [InlineData("encounters with a practitioner named Jones sorted by date ((after 2020))", "Encounter?practitioner.name=Jones&date=gt2020&_sort=date")]
+    [InlineData("encounters with a practitioner named Jones sorted by date and (after 2020)", "Encounter?practitioner.name=Jones&date=gt2020&_sort=date")]
+    [InlineData("encounters with a practitioner named Jones sorted by date or (after 2020)", "Encounter?_filter=practitioner.name sw \"Jones\" or date gt 2020&_sort=date")]
+    [InlineData("encounters with a practitioner named Jones only period (after 2020)", "Encounter?practitioner.name=Jones&date=gt2020&_elements=period")]
+    [InlineData("patients with a GP named Jones only birthDate (after 1980)", "Patient?general-practitioner.name=Jones&birthdate=gt1980&_elements=birthDate")]
+    [InlineData("observations for patients sorted by date (after 2020)", "Observation?patient:missing=false&date=gt2020&_sort=date")]
+    [InlineData("observations for patients named Smith sorted by date (after 2020)", "Observation?patient.name=Smith&date=gt2020&_sort=date")]
+    [InlineData(
+        "diagnostic reports for patients named Smith sorted by issued (after 2024)",
+        "DiagnosticReport?patient.name=Smith&date=gt2024&_sort=issued", "DiagnosticReport?patient.name=Smith&issued=gt2024&_sort=issued")]
+    [InlineData("claims for encounters with a patient named Smith sorted by created (after 2020)", "Claim?encounter.patient.name=Smith&encounter.date=gt2020&_sort=created", "Claim?encounter.patient.name=Smith&created=gt2020&_sort=created")]
+    public void Brackets_around_a_date_after_a_date_key_change_nothing(string text, params string[] readings)
+    {
+        Assert.Equal(readings.Order(StringComparer.Ordinal), OneOrMore(text));
+        Assert.Equal(readings.Order(StringComparer.Ordinal), OneOrMore(WithoutBrackets(text)));
+    }
+
+    [Fact]
+    public void Brackets_around_the_last_days_after_a_date_key_change_nothing()
+    {
+        const string text = "observations for patients named Smith sorted by date (in the last 7 days)";
+        Assert.Equal(Query(WithoutBrackets(text)), Query(text));
+    }
+
+    [Theory]
+    [InlineData("observations for patients named Smith only issued (after 2020)")]
+    [InlineData("observations for patients named Smith only issued and (after 2020)")]
+    [InlineData("observations for patients named Smith only issued or (after 2020)")]
+    public void Brackets_around_a_date_after_an_element_with_no_parameter_change_nothing(string text) =>
+        Assert.Equal(FailedWith(WithoutBrackets(text), "condition-in-list").Text, FailedWith(text, "condition-in-list").Text);
+
+    // What is about the whole search changes the noun too, and cannot be in brackets that are about another one.
+    [Theory]
+    [InlineData("observations for patients named Smith (sorted by date after 2020)")]
+    [InlineData("observations for patients named Smith (only issued and after 2020)")]
+    [InlineData("observations for patients named Smith (including the encounter)")]
+    [InlineData("observations for patients named Smith with (including their encounters)")]
+    [InlineData("observations for patients named Smith (first 10)")]
+    [InlineData("observations for patients named Smith (raw \"a=1\")")]
+    [InlineData("observations for patients named Smith (using query x)")]
+    [InlineData("observations for patients named Smith (in the record of patient 23)")]
+    [InlineData("everything (in the record of patient 23)")]
+    public void The_whole_search_in_brackets_about_a_noun_is_an_error(string text) => FailedWith(text, "scope-conflict");
+
+    // After the search, a bracket is about any of the open nouns, as a clause is.
+    [Theory]
+    [InlineData("observations for patients named Smith sorted by date (with gender male)", "Observation?patient.name=Smith&patient.gender=male&_sort=date")]
+    [InlineData("observations for patients named Smith sorted by date (with status final)", "Observation?patient.name=Smith&status=final&_sort=date")]
+    [InlineData("observations for patients named Smith including the encounter (with gender male)", "Observation?patient.name=Smith&patient.gender=male&_include=Observation:encounter")]
+    [InlineData(
+        "encounters with a practitioner named Jones sorted by date (after 2020 or with status finished)",
+        "Encounter?practitioner.name=Jones&_filter=date gt 2020 or status eq finished&_sort=date")]
+    [InlineData("observations for patients named Smith, (matching filter (code eq X))", "Observation?patient.name=Smith&_filter=code eq X")]
+    [InlineData("observations for patients named Smith sorted by date (with gender male and after 1980)", "Observation?patient.name=Smith&patient.gender=male&patient.birthdate=gt1980&_sort=date", "Observation?patient.name=Smith&patient.gender=male&patient.death-date=gt1980&_sort=date")]
+    public void A_bracket_after_the_whole_search_is_about_an_open_noun(string text, params string[] readings) =>
+        Assert.Equal(readings.Order(StringComparer.Ordinal), OneOrMore(text));
+
     // The key is the main date, a comma ends the list, or a direction ends the key.
     [Theory]
     [InlineData("observations with code X sorted by date or after 2020", "Observation?_filter=code eq X or date gt 2020&_sort=date")]
@@ -857,6 +985,31 @@ public class FilterPhraseTests
         Assert.EndsWith("issued" + ending, named, StringComparison.Ordinal);
         Assert.Equal(query, Query(named));
     }
+
+    // Nothing before the list is a side of the "or": a word before the subject is one only when the subject is said again.
+    [Theory]
+    [InlineData("observations only issued or after 2020", "only issued, with date after 2020", "Observation?date=gt2020&_elements=issued")]
+    [InlineData("observations only code and issued or after 2020", "only code and issued, with date after 2020", "Observation?date=gt2020&_elements=code,issued")]
+    [InlineData("observations first 10 only issued or after 2020", "only issued, with date after 2020", "Observation?date=gt2020&_count=10&_elements=issued")]
+    [InlineData("observations in the record of patient 5 only issued or after 2020", "only issued, with date after 2020", "Patient/5/Observation?date=gt2020&_elements=issued")]
+    [InlineData("final observations only issued or after 2020", "only issued, with date after 2020", "Observation?status=final&date=gt2020&_elements=issued")]
+    [InlineData("observations only issued or (after 2020 or with code X)", "only issued, with (date after 2020", "Observation?_filter=date gt 2020 or code eq X&_elements=issued")]
+    [InlineData("observations only issued or either after 2020 or with code X", "only issued, with either date after 2020", "Observation?_filter=date gt 2020 or code eq X&_elements=issued")]
+    public void An_unsearched_date_after_or_with_no_condition_before_it_is_joined_with_a_comma(string text, string suggestion, string query)
+    {
+        var message = FailedWith(text, "condition-in-list");
+        Assert.Equal([suggestion], message.Suggestions);
+        Assert.DoesNotContain("or with", message.Text, StringComparison.Ordinal);
+        Assert.Equal(query, Query(Replace(text, message)));
+    }
+
+    // There is a condition before the list, which _filter cannot say. Without the "or" the search would be another one.
+    [Theory]
+    [InlineData("observations raw \"a=1\" only issued or after 2020")]
+    [InlineData("observations in list 42 only issued or after 2020")]
+    [InlineData("observations for patients with gender not male only issued or after 2020")]
+    public void An_unsearched_date_after_or_with_a_condition_that_a_filter_cannot_say_has_no_suggestion(string text) =>
+        Assert.Empty(FailedWith(text, "condition-in-list").Suggestions);
 
     [Theory]
     [InlineData("conditions with code X only note or after 2024")]

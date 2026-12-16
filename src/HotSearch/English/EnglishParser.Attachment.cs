@@ -276,13 +276,14 @@ internal sealed partial class EnglishParser
     // The draft with its innermost noun closed if nothing is said about it. Null when something must be.
     private Draft? CloseUnused(Draft draft, int position) => IsUnused(draft) && !IsFloor(draft) ? CloseNoun(draft, position) : draft;
 
-    // The draft with the nouns inside the target closed, or null.
+    // The draft with the nouns inside the target closed. Null when something must be said about one of them, or when the
+    // target is not open: outside the bracket, which then would never close.
     private Draft? CloseTo(Draft draft, Noun target, int position)
     {
         while (!ReferenceEquals(draft.Noun, target))
         {
             Step();
-            if (CloseNoun(draft, position) is not { } closed)
+            if (IsFloor(draft) || CloseNoun(draft, position) is not { } closed)
             {
                 return null;
             }

@@ -286,20 +286,23 @@ internal sealed partial class EnglishParser
             return results;
         }
 
-        var dates = OpenDates(draft, position);
-
         // R169: straight after a sort key or an element that is a date, the date can be that one, which is of the
         // subject. The main date of the subject is another reading, when the type has one, and so is the date of an
-        // open noun.
-        if (draft.NamedDates is { Dates.Count: > 0 } named && IsStraightAfter(named.End, position) && CloseTo(draft, subject, position) is { } outer)
+        // open noun. Brackets around the date change nothing: they are read for each open noun, and here for its dates.
+        var named = draft.NamedDates is { Dates.Count: > 0 } before && IsStraightAfter(before.End, position) ? before.Dates : null;
+        var dates = named is null || draft.Group is null ? OpenDates(draft, position)
+            : [.. OpenDates(draft with { Group = null }, position)
+                .Where(d => IsOpen(draft, d.Draft.Noun))
+                .Select(d => (d.Draft with { Group = draft.Group }, d.Parameter))];
+        if (named is not null && CloseTo(draft, subject, position) is { } outer)
         {
             var main = dates.Where(d => ReferenceEquals(d.Draft.Noun, subject)).ToList();
-            if (main.Count != 1 || named.Dates.Any(n => n.Code == main[0].Parameter.Code))
+            if (main.Count != 1 || named.Any(n => n.Code == main[0].Parameter.Code))
             {
                 dates.RemoveAll(d => ReferenceEquals(d.Draft.Noun, subject));
             }
 
-            dates.AddRange(named.Dates.Select(n => (outer, n)));
+            dates.AddRange(named.Select(n => (outer, n)));
         }
 
         if (onlyOthers)
@@ -340,6 +343,9 @@ internal sealed partial class EnglishParser
 
     private int SkipJoiner(int position) => IsWord(position, "and") || IsWord(position, "or") ? position + 1 : position;
 
+    // The answers of ReadsOr.
+    private readonly Dictionary<string, (bool Joins, bool Says)> _readsOr = new(StringComparer.Ordinal);
+
     // The error of R175, with the main date named before the date as the suggestion when the type has a main date. False
     // when no date of the type reads the words, which then get the error of a date with no name.
     private bool UnsearchedDate(Draft draft, string element, int listStart, int listEnd, int position, List<ParameterDefinition> dates, bool day)
@@ -351,9 +357,18 @@ internal sealed partial class EnglishParser
             return false;
         }
 
+        // Where the "or" joins nothing before the list, the date goes on with a comma. Where it joins a condition that a filter
+        // cannot say, there is no suggestion: without the "or" it would be another search.
         var to = ends.Max();
         var main = dates.Count == 1 ? dates[0] : null;
-        var or = IsWord(listEnd, "or") ? "or " : string.Empty;
+        var or = string.Empty;
+        if (main is not null && IsWord(listEnd, "or"))
+        {
+            var (joins, says) = ReadsOr($"{_text[.._tokens[listEnd - 1].End]}, or with {main.Code} {Original(position, to)}");
+            main = joins && !says ? null : main;
+            or = joins ? "or " : string.Empty;
+        }
+
         var opening = SkipJoiner(listEnd);
         var opened = opening == position ? string.Empty : Original(opening, position) + (IsWord(position - 1, "(") ? string.Empty : " ");
         var suggestion = main is null ? null : $"{Original(listStart, listEnd)}, {or}with {opened}{main.Code} {Original(position, to)}";
@@ -365,6 +380,35 @@ internal sealed partial class EnglishParser
             to,
             suggestion is null ? null : [suggestion]));
         return true;
+    }
+
+    // Whether the "or" of a text joins something before it, and whether a filter can say that.
+    private (bool Joins, bool Says) ReadsOr(string text)
+    {
+        if (_checking)
+        {
+            return (true, true);
+        }
+
+        if (_readsOr.TryGetValue(text, out var known))
+        {
+            return known;
+        }
+
+        var answer = (Joins: true, Says: false);
+        var (tokens, error) = Tokenizer.Tokenize(text);
+        if (error is null)
+        {
+            var parser = new EnglishParser(_vocabulary, text, tokens, _now) { _steps = _steps, _checking = true };
+            var readings = parser.Parse().ToList();
+            _steps = parser._steps;
+            answer = readings.Count > 0
+                ? (true, readings.TrueForAll(d => d.CriteriaInOrder().All(c => c.Refused is null)))
+                : (parser.Failure().Code != MessageCodes.OrNeedsFilter, false);
+        }
+
+        _readsOr.Add(text, answer);
+        return answer;
     }
 
     // After a number or quantity, whether the comparison words at a position repeat it, give the type's date, or

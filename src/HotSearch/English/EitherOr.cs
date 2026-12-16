@@ -643,7 +643,7 @@ internal sealed class EitherOr
         var lifted = shape;
         foreach (var (noun, item, adjectives) in lifts)
         {
-            if (Lift(lifted, noun, adjectives, items, items[item].IsEmpty) is not { } next)
+            if (Lift(lifted, noun, adjectives, items, items[item].IsEmpty ? item : -1) is not { } next)
             {
                 return null;
             }
@@ -654,12 +654,15 @@ internal sealed class EitherOr
         return lifted;
     }
 
-    private static Shape? Lift(Shape shape, Noun noun, int adjectives, List<Item> items, bool onlyAdjectives)
+    // The emptied item is the one with the noun phrase when it had only the adjectives, else -1. One that had only the
+    // adjectives of another noun says nothing about this one. The adjectives always end beside the emptied item, so no side of
+    // an "or" is left with no condition.
+    private static Shape? Lift(Shape shape, Noun noun, int adjectives, List<Item> items, int emptied)
     {
-        var about = Enumerable.Range(0, shape.Parts.Count).Where(i => shape.Parts[i].Items().Any(p => items[p].IsAbout(noun) || IsEmptyOf(p))).ToList();
+        var about = Enumerable.Range(0, shape.Parts.Count).Where(i => shape.Parts[i].Items().Any(p => p == emptied || items[p].IsAbout(noun))).ToList();
         if (about.Count == 1)
         {
-            return Lift(shape.Parts[about[0]], noun, adjectives, items, onlyAdjectives) is { } inner
+            return Lift(shape.Parts[about[0]], noun, adjectives, items, emptied) is { } inner
                 ? Shape.Join(shape.Kind, [.. shape.Parts.Select((p, i) => i == about[0] ? inner : p)])
                 : null;
         }
@@ -670,8 +673,7 @@ internal sealed class EitherOr
         }
 
         // "for female patients or named Smith": one side of the "or" has only the noun.
-        var emptyInside = onlyAdjectives && !(shape.Kind == ConditionKind.All && shape.Parts.Any(p => p.Kind == ConditionKind.One && IsEmptyOf(p.First)));
-        if (emptyInside)
+        if (emptied >= 0 && !(shape.Kind == ConditionKind.All && shape.Parts.Any(p => p.Kind == ConditionKind.One && p.First == emptied)))
         {
             return null;
         }
@@ -690,8 +692,6 @@ internal sealed class EitherOr
         var either = Shape.Join(ConditionKind.Any, [.. about.Select(i => shape.Parts[i])]);
         var described = Shape.Join(ConditionKind.All, [of, either]);
         return Shape.Join(ConditionKind.Any, [.. shape.Parts.Take(about[0]), described, .. shape.Parts.Skip(about[0] + 1).Where((_, i) => !about.Contains(i + about[0] + 1))]);
-
-        bool IsEmptyOf(int item) => items[item].IsEmpty;
 
         bool AlwaysAbout(Shape part) => part.Kind switch
         {

@@ -258,6 +258,18 @@ internal sealed record Draft(
     /// <summary>The criteria, in the order of the text.</summary>
     public IReadOnlyList<ParsedCriterion> CriteriaInOrder() => Chain<ParsedCriterion>.InOrder(Criteria);
 
+    /// <summary>
+    /// The draft with each condition on one record that is there twice written once. What a filter or the text gives as it is
+    /// stays.
+    /// </summary>
+    public Draft WithConditionsOnce()
+    {
+        var said = new HashSet<(Noun, Criterion)>();
+        var all = CriteriaInOrder();
+        var once = all.Where(c => c.Criterion is not ParameterCriterion || said.Add((c.Noun, c.Criterion))).ToList();
+        return once.Count == all.Count ? this : this with { Criteria = once.Aggregate((Chain<ParsedCriterion>?)null, (chain, c) => new(c, chain)) };
+    }
+
     /// <summary>The messages, in the order of the text.</summary>
     public IReadOnlyList<Message> MessagesInOrder() => Chain<Message>.InOrder(Messages);
 
