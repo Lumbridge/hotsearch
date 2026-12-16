@@ -209,6 +209,7 @@ The [design](docs/superpowers/specs/2026-12-15-hotsearch-design.md) has each rul
 - [Build plan](docs/superpowers/plans/2026-12-15-hotsearch.md)
 - [Decisions](docs/decisions.md): each ruling that the code names, such as R143, and why
 - [R4 coverage](docs/r4-coverage.md): which test covers each part of the FHIR search page
+- [Releasing](docs/releasing.md): versions, and how a version is published
 
 Hotsearch is under the MIT licence: see [LICENSE](LICENSE). The FHIR definitions it uses are CC0: see [NOTICE](NOTICE).
 

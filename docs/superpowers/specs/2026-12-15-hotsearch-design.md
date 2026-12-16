@@ -266,7 +266,8 @@ differ by FHIR version, so the profile does too.
 
 1. R4 complete: translate, explain, server check, command line.
 2. STU3, then R5.
-3. Packages are published, and the repository made public, only when the owner asks. A licence is chosen then.
+3. Packages are published only when the owner asks, by pushing a version tag: see `docs/releasing.md`. The
+   repository is public, under the MIT licence.
 
 ## Left to the builder
 
