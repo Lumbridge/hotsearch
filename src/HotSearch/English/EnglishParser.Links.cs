@@ -275,15 +275,24 @@ internal sealed partial class EnglishParser
 
     // The note for a link that was chosen while there are others. It does not name the chosen link, so that it is the
     // same for every reading.
-    private Message OtherLinks(Draft draft, string type, LinkChoice link, int from, int to)
+    private Message OtherLinks(Draft draft, string type, LinkChoice link, int from, int to) =>
+        OtherLinks(
+            draft.Types.Count > 1 ? $"{SharedBy(draft.Noun)} also linked to {type} by " : $"{TypeWords(draft.Noun)} and {type} are also linked by ",
+            link.LeftOut,
+            "searched",
+            from,
+            to);
+
+    // The note that other parameters link two types, for a noun ("searched") and for an include ("included"), with a
+    // "via" suggestion for each.
+    private Message OtherLinks(string linked, IEnumerable<ParameterDefinition> leftOut, string unused, int from, int to)
     {
-        var codes = link.LeftOut.Select(p => p.Code).Distinct(StringComparer.Ordinal).ToList();
+        var codes = leftOut.Select(p => p.Code).Distinct(StringComparer.Ordinal).ToList();
         var words = Original(from, to);
         return Message(
             Severity.Note,
             MessageCodes.OtherLinks,
-            (draft.Types.Count > 1 ? $"{SharedBy(draft.Noun)} also linked to {type} by " : $"{TypeWords(draft.Noun)} and {type} are also linked by ")
-                + $"{string.Join(" and ", codes)}, which {(codes.Count == 1 ? "is" : "are")} not searched. To use one, name it, such as \"{words} via {codes[0]}\".",
+            $"{linked}{string.Join(" and ", codes)}, which {(codes.Count == 1 ? "is" : "are")} not {unused}. To use one, name it, such as \"{words} via {codes[0]}\".",
             from,
             to,
             [.. codes.Select(c => $"{words} via {c}")]);

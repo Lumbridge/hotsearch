@@ -15,11 +15,12 @@ internal sealed partial class EnglishParser
 {
     private static readonly PhraseTable<string> IncludeWords = new([("including", "including"), ("include", "include")]);
 
-    // "the", "their" and "its" mean the same (R76).
+    // "the", "their" and "its" mean the same (R76), but after a linked noun "their" has a warning (R184).
     private static readonly PhraseTable<string> Determiners = new(
     [
         ("the", "the"), ("their", "their"), ("its", "its"), ("all", "all"), ("all the", "all the"), ("all their", "all their"),
-        ("all of the", "all of the"), ("all of their", "all of their"), ("any", "any"),
+        ("all of the", "all of the"), ("all of their", "all of their"), ("any", "any"), ("his", "his"), ("her", "her"),
+        ("all its", "all its"), ("all his", "all his"), ("all her", "all her"),
     ]);
 
     private static readonly PhraseTable<string> IfTypeWords = new(
@@ -123,7 +124,13 @@ internal sealed partial class EnglishParser
             {
                 Step();
                 var first = separator < 0;
-                foreach (var (includes, brought, notes, next) in IncludeNoun(sources, iterate, at, !first))
+                var nouns = IncludeNoun(sources, iterate, at, !first);
+                if (nouns.Count == 0 && !iterate)
+                {
+                    OnlyInnerHas(draft, position, at, separator);
+                }
+
+                foreach (var (includes, brought, notes, next) in nouns)
                 {
                     // R115: a noun after "and" or a comma goes on with the list, so a value after it is not a condition.
                     if (!first)
@@ -147,6 +154,11 @@ internal sealed partial class EnglishParser
                     }
 
                     result = notes.Aggregate(result, (d, m) => d.Add(m));
+                    if (!iterate && TheirOfSubject(draft, position, at, separator, next) is { } warning)
+                    {
+                        result = result.Add(warning);
+                    }
+
                     results.Add((result, next));
                     foreach (var (_, after) in AndWords.Match(_tokens, next))
                     {
@@ -193,12 +205,7 @@ internal sealed partial class EnglishParser
         IReadOnlyList<string> sources, bool iterate, int position, bool quiet)
     {
         var nounStart = position;
-        var at = position;
-        foreach (var (_, next) in Determiners.Match(_tokens, position))
-        {
-            at = Math.Max(at, next);
-        }
-
+        var at = AfterDeterminers(position);
         var results = new List<(List<Include> Includes, IReadOnlyList<string>? Brought, List<Message> Notes, int Next)>();
         if (at == _tokens.Count)
         {
@@ -263,6 +270,8 @@ internal sealed partial class EnglishParser
 
         return results;
     }
+
+    private int AfterDeterminers(int position) => Determiners.Match(_tokens, position).Select(d => d.Next).Append(position).Max();
 
     // One item of each list, in every combination, up to a limit.
     private static List<List<T>> Combinations<T>(IEnumerable<List<T>> choices)
@@ -398,7 +407,7 @@ internal sealed partial class EnglishParser
         var code = include.Code;
         var noun = Original(nounStart, end);
         var every = !Enumerable.Range(nounStart, end - nounStart).Any(i => IsWord(i, "via")) && LinksOnlyBack(sources, type, code);
-        var whose = string.Join(" or ", others.Select(o => WithArticle(TypeWords(o))));
+        var whose = string.Join(" or ", others.Select(o => ResourceNames.WithArticle(o)));
         var why = include.Iterate ? "an include that goes back is for every type that the include before it brought in" : "an include that goes back is for every type searched";
         return Message(
             Severity.Warning,
@@ -418,9 +427,6 @@ internal sealed partial class EnglishParser
 
     // A link name as "via" compares it: without hyphens or spaces.
     private static string Plain(string text) => text.Replace("-", string.Empty, StringComparison.Ordinal).Replace(" ", string.Empty, StringComparison.Ordinal);
-
-    // A word with "a" or "an" before it.
-    private static string WithArticle(string words) => ("aeiou".Contains(char.ToLowerInvariant(words[0]), StringComparison.Ordinal) ? "an " : "a ") + words;
 
     // The links taken together: their includes, and what they bring in (null when one brings in almost any type).
     private static (List<Include> Includes, IReadOnlyList<string>? Brought) Together(List<(string Key, Include Include, IReadOnlyList<string>? Brought, Message? Note, int Next)> links)
@@ -719,19 +725,9 @@ internal sealed partial class EnglishParser
     // True when the parameter can refer to almost any type, and nothing narrows it.
     private static bool AnyTarget(ParameterDefinition parameter) => parameter.AnyTarget && LinkResolver.ReferredTypes(parameter) is null;
 
-    // The note that other parameters also link the types (R76, design rule 2), with a "via" suggestion for each.
-    private Message OtherLinksNote(string source, string type, IReadOnlyList<ParameterDefinition> leftOut, int from, int to)
-    {
-        var codes = leftOut.Select(p => p.Code).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();
-        var noun = Original(from, to);
-        return Message(
-            Severity.Note,
-            MessageCodes.OtherLinks,
-            $"{source} and {type} are also linked by {string.Join(", ", codes)}, which this leaves out. To use one of them, write \"{noun} via\" and its name.",
-            from,
-            to,
-            [.. codes.Select(c => $"{noun} via {c}")]);
-    }
+    // The note that other parameters also link the types (R76, design rule 2).
+    private Message OtherLinksNote(string source, string type, IReadOnlyList<ParameterDefinition> leftOut, int from, int to) =>
+        OtherLinks($"{source} and {type} are also linked by ", leftOut.OrderBy(p => p.Code, StringComparer.Ordinal), "included", from, to);
 
     // A word after "including" that is neither a type nor a reference.
     private void UnknownIncludeNoun(IReadOnlyList<string> sources, int at)

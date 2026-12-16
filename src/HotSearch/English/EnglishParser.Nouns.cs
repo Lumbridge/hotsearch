@@ -64,7 +64,7 @@ internal sealed partial class EnglishParser
         }
 
         var article = IsWord(start, "a") || IsWord(start, "an");
-        var parallel = article ? Parallel(draft, position) : [];
+        var parallel = article && !OnlyConnectorsBetween(draft.OptionEnd, position) ? Parallel(draft, position) : [];
         foreach (var (basis, form, replaced) in parallel)
         {
             NounPhrase(basis, new NounStart(form, position, position, replaced), results);

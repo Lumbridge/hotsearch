@@ -1,0 +1,213 @@
+using HotSearch.Definitions;
+
+namespace HotSearch.English;
+
+// Includes and result options with linked nouns. They are about the subject (R75), whatever nouns are open, and they
+// close none, so a clause after them can still be about an open noun. "their" in an include can mean an open noun too:
+// a warning says whose it was read as, and when only that noun has the link, the error says how to write it (R184).
+internal sealed partial class EnglishParser
+{
+    private static readonly string[] PossessiveWords = ["their", "its", "his", "her"];
+
+    // The answers of IncludesThrough by text, of IncludeEnds by type, and of OnlyAboutTheSearch by the types searched.
+    private readonly Dictionary<string, bool> _throughInner = new(StringComparer.Ordinal);
+    private readonly Dictionary<(string Type, int Position), List<int>> _includeEnds = [];
+    private readonly Dictionary<(string Types, int Position), bool> _onlyAboutTheSearch = [];
+
+    // The linked nouns that "their" can mean where an include is read: the open nouns but the subject, innermost first.
+    private List<Noun> _inner = [];
+
+    // A clause about the whole search, read for the subject. In the brackets of a linked noun it is an error.
+    private List<(Draft Draft, int Next)> OfSubject(ClauseParser parser, Draft draft, int position, bool afterConnector)
+    {
+        var subject = SubjectOf(draft);
+        var failure = _failure;
+        var open = _open;
+        _open = [subject];
+        _inner = ReferenceEquals(draft.Noun, subject) && draft.Criteria?.Head.LinkType is null ? [] : InnerNouns(draft, position);
+        var results = parser(draft with { Noun = subject }, position, afterConnector).ToList();
+        if (draft.Group is { } group)
+        {
+            // What the subject does not have, the noun of the bracket can: "for (patients sorted by birthdate)".
+            _open = [group.Floor];
+            results.AddRange(parser(draft with { Noun = group.Floor }, position, afterConnector));
+            if (results.Count > 0)
+            {
+                _failure = failure;
+                InBrackets(draft, position, results.Max(r => r.Next));
+                results.Clear();
+            }
+        }
+
+        _open = open;
+        _inner = [];
+        return [.. results.Select(r => (r.Draft with { Noun = draft.Noun, OptionEnd = r.Next }, r.Next))];
+    }
+
+    // The open nouns but the subject, and the resource whose id is straight before: "for patient 23".
+    private List<Noun> InnerNouns(Draft draft, int position)
+    {
+        var inner = OpenNouns(draft).Where(n => n.Parent is not null).ToList();
+        var end = _tokens[position - (IsWord(position - 1, "and") && !IsWord(position - 2, ",") ? 2 : 1)].End;
+        if (draft.Criteria?.Head is { LinkType: { } type, Criterion: ParameterCriterion criterion } id && id.Start + id.Length == end)
+        {
+            if (id.Noun.Reverse && criterion.Code == "_id")
+            {
+                inner.Insert(0, id.Noun);
+            }
+            else if (_vocabulary.Definitions.Find(id.Noun.Types[0], criterion.Code) is { } link)
+            {
+                inner.Insert(0, new Noun(-1, [type]) { Parent = id.Noun, Link = link });
+            }
+        }
+
+        return inner;
+    }
+
+    // The nouns of the list that an include can start from for the words at a position, read to the same end.
+    private List<Noun> InnerWith(int position, int? end) =>
+        [.. _inner.Where(n => n.Types.SelectMany(t => IncludeEnds(t, position)).Any(e => end is null || e == end))];
+
+    // Where the nouns of an include can end that starts from a type, for the words at a position.
+    private List<int> IncludeEnds(string type, int position)
+    {
+        if (!_includeEnds.TryGetValue((type, position), out var ends))
+        {
+            var failure = _failure;
+            var at = AfterDeterminers(position);
+            ends = at == _tokens.Count ? [] : [.. IncludeLinks(type, false, position, at, [.. ParameterNouns(type, at).Select(p => p.End)]).Select(l => l.Next).Distinct()];
+            _failure = failure;
+            _includeEnds.Add((type, position), ends);
+        }
+
+        return ends;
+    }
+
+    // The warning for "including their encounters" after a linked noun that has encounters too, or null.
+    private Message? TheirOfSubject(Draft draft, int clauseStart, int nounStart, int separator, int next)
+    {
+        if (_inner.Count == 0 || !Enumerable.Range(nounStart, AfterDeterminers(nounStart) - nounStart).Any(i => PossessiveWords.Any(w => IsWord(i, w)))
+            || InnerWith(nounStart, next) is not { Count: > 0 } nouns)
+        {
+            return null;
+        }
+
+        // The comma closes the linked nouns. It goes before "and".
+        var from = clauseStart - (IsWord(clauseStart - 1, "and") ? 1 : 0);
+        var closes = OnlyAboutTheSearch(draft, next);
+        List<string> suggestions = closes ? [", " + Original(from, next)] : [];
+        var text = string.Empty;
+        if (closes && ThroughInner(draft.Types, nouns[0], clauseStart, nounStart, separator, next) is { } through)
+        {
+            text = $" To include those of {NounWords(nouns[0])}, write \"{through}\".";
+            suggestions.Add((from < clauseStart ? Original(from, clauseStart) + " " : string.Empty) + through);
+        }
+
+        return Message(
+            Severity.Warning,
+            MessageCodes.IncludeOfSubject,
+            $"\"{Original(nounStart, next)}\" is about the {string.Join(" and ", draft.Types.Select(s => _vocabulary.Resources.Plural(s)))} here, not about {string.Join(" or ", nouns.Select(NounWords).Distinct(StringComparer.Ordinal))}.{text}",
+            from,
+            next,
+            suggestions);
+    }
+
+    // The error for "including their GP" when no type searched has a GP and an open linked noun has one.
+    private void OnlyInnerHas(Draft draft, int clauseStart, int nounStart, int separator)
+    {
+        if (_inner.Count == 0 || InnerWith(nounStart, null) is not { Count: > 0 } nouns)
+        {
+            return;
+        }
+
+        var noun = nouns[0];
+        var at = AfterDeterminers(nounStart);
+        var next = noun.Types.SelectMany(t => IncludeEnds(t, nounStart)).Max();
+        var through = OnlyAboutTheSearch(draft, next) ? ThroughInner(draft.Types, noun, clauseStart, nounStart, separator, next) : null;
+        Fail(next, Decisive, Error(
+            MessageCodes.NoLink,
+            $"An include starts from what the search finds, and {string.Join(" and ", draft.Types)} {(draft.Types.Count == 1 ? "has" : "have")} no link to \"{Original(at, next)}\". {Sentence(NounWords(noun))} has one."
+                + (through is null ? string.Empty : $" To include it, write \"{through}\"."),
+            clauseStart,
+            next,
+            through is null ? null : [through]));
+    }
+
+    // True when only options and other includes follow, up to the end or a comma. The suggestions close the linked nouns,
+    // so a clause there would no longer be about one, and one more noun of the include would change what it starts from.
+    private bool OnlyAboutTheSearch(Draft draft, int position)
+    {
+        if (_onlyAboutTheSearch.TryGetValue((draft.Noun.Key, position), out var only))
+        {
+            return only;
+        }
+
+        var (failure, inner) = (_failure, _inner);
+        _inner = [];
+        var at = position;
+        while (at >= 0 && at < _tokens.Count && !_tokens[at].Is(","))
+        {
+            Step();
+            var from = _tokens[at].Is("and") ? at + 1 : at;
+            at = from == _tokens.Count
+                ? -1
+                : IncludeClause(draft, from, false).Concat(OptionClause(draft, from, false)).Select(r => r.Next).DefaultIfEmpty(-1).Max();
+        }
+
+        (_failure, _inner) = (failure, inner);
+        _onlyAboutTheSearch.Add((draft.Noun.Key, position), at >= 0);
+        return at >= 0;
+    }
+
+    // The includes that bring in the linked noun and then what the words name, such as "including the patient, then
+    // including their GP". Null when the text does not read back as that.
+    private string? ThroughInner(IReadOnlyList<string> sources, Noun inner, int clauseStart, int nounStart, int separator, int next)
+    {
+        var path = new List<Noun>();
+        for (var noun = inner; noun.Parent is not null; noun = noun.Parent)
+        {
+            path.Insert(0, noun);
+        }
+
+        var steps = new List<string>();
+        foreach (var noun in path)
+        {
+            var type = noun is { AnyType: false, Types: [var only] } ? only : null;
+            if (noun.Reverse && type is null)
+            {
+                return null;
+            }
+
+            steps.Add(
+                noun.Reverse ? $"their {_vocabulary.Resources.Plural(type!)} via {noun.Link!.Code}"
+                : $"the {noun.Link!.Code}{(type is not null && Targets(noun.Link).Count > 1 ? $" if it is {ResourceNames.WithArticle(type)}" : string.Empty)}");
+        }
+
+        var through = $"including {string.Join(", then including ", steps)}, then including {Original(nounStart, next)}";
+        var text = string.Join(" and ", sources.Select(s => _vocabulary.Resources.Plural(s))) + " " + through;
+        if (!_throughInner.TryGetValue(text, out var works))
+        {
+            works = IncludesThrough(text, path);
+            _throughInner.Add(text, works);
+        }
+
+        return !works ? null : separator < 0 ? through : $"{Original(clauseStart, separator)}, {through}";
+    }
+
+    // True when the text, which has no linked nouns, reads only as includes of each link of the path and one more.
+    private bool IncludesThrough(string text, List<Noun> path)
+    {
+        var (tokens, error) = Tokenizer.Tokenize(text);
+        if (error is not null)
+        {
+            return false;
+        }
+
+        var parser = new EnglishParser(_vocabulary, text, tokens, _now) { _steps = _steps };
+        var readings = parser.Parse().Select(d => Chain<Include>.InOrder(d.Includes)).ToList();
+        _steps = parser._steps;
+        return readings.Count > 0 && readings.All(includes =>
+            includes.Count > path.Count && includes[^1].Iterate
+            && path.Select((noun, i) => includes.Any(x => x.Reverse == noun.Reverse && x.Code == noun.Link!.Code && x.Iterate == (i > 0))).All(found => found));
+    }
+}

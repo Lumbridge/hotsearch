@@ -69,7 +69,12 @@ internal sealed partial class EnglishParser
 
         // The clause families that run once, with every open noun still open. Includes and result options are about the
         // subject (R75).
-        _wholeClauses = [Unnamed, AndNounClause, ScopeClause, PassThroughClause, IncludeClause, OptionClause];
+        _wholeClauses =
+        [
+            Unnamed, AndNounClause, ScopeClause, PassThroughClause,
+            (draft, position, afterConnector) => OfSubject(IncludeClause, draft, position, afterConnector),
+            (draft, position, afterConnector) => OfSubject(OptionClause, draft, position, afterConnector),
+        ];
 
         // The clause families about one noun, which run for each open noun. A later task adds its parser here.
         // Comparisons come first, so that at a tie their message about a comparison word wins over "not a parameter".

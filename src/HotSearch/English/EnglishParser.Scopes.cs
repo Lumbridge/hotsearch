@@ -118,7 +118,7 @@ internal sealed partial class EnglishParser
             ];
         }
 
-        Fail(end, Specific, Error(
+        Fail(end, Decisive, Error(
             MessageCodes.AdjectiveOnSeveralTypes,
             "A word before one of several types can describe that type alone or all of them, and FHIR can say only the second. "
                 + (suggestions.Count > 0 ? $"If it is meant for all of them, write \"{suggestions[0]}\"." : "Search each type on its own."),

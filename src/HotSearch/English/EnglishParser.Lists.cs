@@ -115,7 +115,7 @@ internal sealed partial class EnglishParser
 
             if (!keyword || (list.Reader.Parameter.Type == ParameterType.Token && FixedCodeMatches(list.Reader.Parameter, itemStart).Count > 0))
             {
-                foreach (var value in ReadItem(draft, reader, itemStart).Select(v => TypeAsValue(list, itemStart, v)))
+                foreach (var value in ReadItem(draft, reader, itemStart).Select(v => TypeAsValue(draft, list, itemStart, v)))
                 {
                     AddItem(draft, list, joinerAt, itemStart, value, needs, results);
                 }
@@ -210,12 +210,12 @@ internal sealed partial class EnglishParser
         list is { TakesValues: true, Reader: { LinkType: null, Parameter: { Type: ParameterType.String or ParameterType.Uri or ParameterType.Token } parameter } }
         && !HasFixedCodes(parameter);
 
-    // The value, with a warning when it is a type word before "with" that is not read as a noun (R180). A fixed code has
-    // none, and neither has a word after a modifier or a code system.
-    private ValueParse TypeAsValue(ListState list, int from, ValueParse value)
+    // The value, with a warning when it is a type word that is not read as a noun before "with" (R180), or before a comma
+    // and a clause (R183). A fixed code has none, and neither has a word after a modifier or a code system.
+    private ValueParse TypeAsValue(Draft draft, ListState list, int from, ValueParse value)
     {
         var to = value.To;
-        if (value.From != from || value.Next != to || !IsWord(to, "with") || HasFixedCodes(list.Reader.Parameter)
+        if (value.From != from || value.Next != to || !(IsWord(to, "with") || ClauseAfterComma(draft, to)) || HasFixedCodes(list.Reader.Parameter)
             || !_vocabulary.Resources.Match(_tokens, from).Any(m => m.Next == to))
         {
             return value;
@@ -235,6 +235,21 @@ internal sealed partial class EnglishParser
                     [Quote(from, to)]),
             ],
         };
+    }
+
+    // True at a comma with a clause after it, and not another value of the list.
+    private bool ClauseAfterComma(Draft draft, int position)
+    {
+        if (!IsWord(position, ",") || Connector(position) is not { } next || next == _tokens.Count || _tokens[next].Quoted)
+        {
+            return false;
+        }
+
+        // A parameter name or a number with nothing of its own after it is another value.
+        bool GoesOn(int end) => end < _tokens.Count && !IsWord(end, ",") && !IsWord(end, "or") && !IsWord(end, "and");
+        return (Vocabulary.IsClauseStart(_tokens[next].Text) && !IsWord(next, "nor"))
+            || NamesOf(SubjectOf(draft), next).Any(n => GoesOn(n.Next))
+            || (IsNumberWord(next) && GoesOn(next + 1));
     }
 
     // True for a modifier word that can start a value of the list: under, below and above only on a code, uri or
@@ -685,7 +700,7 @@ internal sealed partial class EnglishParser
         if (list.Reader.Negated)
         {
             // "not male and not female": one more value of the negated list.
-            foreach (var value in ReadItem(draft, reader, notAt + 1).Select(v => TypeAsValue(list, notAt + 1, v)))
+            foreach (var value in ReadItem(draft, reader, notAt + 1).Select(v => TypeAsValue(draft, list, notAt + 1, v)))
             {
                 AddItem(draft, list, notAt, notAt + 1, value, list.Needs, results);
             }
@@ -701,7 +716,7 @@ internal sealed partial class EnglishParser
         // "LOINC 1234-5 and not 5678-9": a criterion of its own, with the parts that the list named once.
         foreach (var read in ReadItem(basis, reader, notAt + 1))
         {
-            var value = TypeAsValue(list, notAt + 1, read);
+            var value = TypeAsValue(draft, list, notAt + 1, read);
             var code = value.Code ?? NamedCode(list);
             // The list was settled when it closed.
             var open = list with { Unitless = null, NotShared = null };

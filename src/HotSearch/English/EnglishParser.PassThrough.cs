@@ -154,6 +154,8 @@ internal sealed partial class EnglishParser
     // translates back to the same option (EnglishParser.Options.cs).
     private string? HeldEnglish(Draft draft, string name, string value)
     {
+        // It is about the whole search, whatever noun is open.
+        draft = draft with { Noun = SubjectOf(draft) };
         var values = value.Split(',');
         if (values.Any(v => v.Length == 0 || v.Any(char.IsWhiteSpace)))
         {
@@ -176,7 +178,7 @@ internal sealed partial class EnglishParser
             "_format" => value switch { "json" => "as json", "xml" => "as xml", "ttl" => "as turtle", _ => null },
             "_pretty" => value == "true" ? "indented" : null,
             "_include" => IncludeOnTheType(value.Split(':')) is { } include
-                ? $"including the {include.Code}{(include.TargetType is { } target ? $" if it is {WithArticle(TypeWords(target))}" : string.Empty)}"
+                ? $"including the {include.Code}{(include.TargetType is { } target ? $" if it is {ResourceNames.WithArticle(target)}" : string.Empty)}"
                 : null,
             "_revinclude" => value.Split(':') is [var type, var code] && code != "*" && !draft.AllTypes
                 && _vocabulary.Definitions.ResourceTypes.Contains(type) && LinksOnlyBack(draft.Types, type, code)
@@ -215,10 +217,6 @@ internal sealed partial class EnglishParser
                 : null;
         }
     }
-
-    // A type name as words, such as "medication request" for MedicationRequest.
-    private static string TypeWords(string type) =>
-        string.Concat(type.Select((c, i) => i > 0 && char.IsUpper(c) ? " " + char.ToLowerInvariant(c) : char.ToLowerInvariant(c).ToString()));
 
     // raw "name=value": one parameter, as it is (R92).
     private List<(Draft Draft, int Next)> Raw(Draft draft, int position)

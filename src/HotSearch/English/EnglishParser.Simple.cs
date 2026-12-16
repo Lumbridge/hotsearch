@@ -301,7 +301,7 @@ internal sealed partial class EnglishParser
     // The parameters of nouns with several types, by the types and the code.
     private readonly Dictionary<(string Types, string Code), ParameterDefinition?> _parameters = [];
 
-    // The codes of such a parameter that some of the types have, when another type takes any code.
+    // The codes that some of the types after a chain with no type have, when another of them takes any code.
     private readonly Dictionary<ParameterDefinition, HashSet<string>> _someCodes = new(ReferenceEqualityComparer.Instance);
 
     private readonly Dictionary<(string Types, int Position), List<(ParameterDefinition Parameter, string? System, int Next)>> _names = [];
@@ -363,7 +363,7 @@ internal sealed partial class EnglishParser
         {
             parameter = SearchPaths.Shared(noun.Types, code, _vocabulary.Definitions, every: !noun.AnyType).Parameter;
             _parameters[(noun.Key, code)] = parameter;
-            if (parameter is { Codes.Count: 0 })
+            if (noun.AnyType && parameter is { Codes.Count: 0 })
             {
                 var codes = noun.Types.Select(t => _vocabulary.Definitions.Find(t, code)).OfType<ParameterDefinition>().SelectMany(p => p.Codes).ToHashSet(StringComparer.Ordinal);
                 if (codes.Count > 0)

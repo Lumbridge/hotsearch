@@ -352,6 +352,13 @@ public static class MessageCodes
     public const string OtherLinks = "other-links";
 
     /// <summary>
+    /// Warning: <c>their</c> in an include after a linked resource that has the link too, as in <c>conditions for patients
+    /// named Smith including their encounter</c>, is read as that of the resources searched for. The suggestions say that
+    /// plainly, with a comma, and the other meaning, with <c>then including</c>.
+    /// </summary>
+    public const string IncludeOfSubject = "include-of-subject";
+
+    /// <summary>
     /// Warning: a <c>_revinclude</c> chosen for one type of the search that can also refer to another type of it, by a
     /// link not chosen for that type. A <c>_revinclude</c> names no source type, so it is for every type searched:
     /// <c>patients and practitioners including their observations</c> gives <c>_revinclude=Observation:performer</c>

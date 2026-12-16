@@ -149,6 +149,12 @@ internal sealed record Draft(
     /// <summary>True when <see cref="Noun"/> is the subject of a search of all types.</summary>
     public bool AllTypes => Noun.AllTypes;
 
+    /// <summary>
+    /// The token after the last include or result option, or 0. A noun after <c>and</c> goes on with its list, so it is
+    /// not parallel to a noun before it.
+    /// </summary>
+    public int OptionEnd { get; init; }
+
     /// <summary>What the last include brought in, which <c>then including</c> straight after it starts from; or null.</summary>
     public IncludeState? LastInclude { get; init; }
 

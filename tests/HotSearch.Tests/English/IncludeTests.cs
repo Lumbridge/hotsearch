@@ -397,7 +397,7 @@ public class IncludeTests
     [Fact]
     public void The_note_of_other_links_names_both_types() =>
         Assert.Contains(
-            "Patient and Observation are also linked by focus, performer",
+            "Patient and Observation are also linked by focus and performer, which are not included.",
             Assert.Single(Success("patients including their observations").Messages).Text,
             StringComparison.Ordinal);
 
