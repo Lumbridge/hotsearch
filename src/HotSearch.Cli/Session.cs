@@ -38,6 +38,7 @@ internal sealed class Session(SearchTranslator translator, ServerProfile? server
         }
 
         output.WriteLine(Display.Clean(result.English));
+        WarnIfCleaned(error, result.English, "");
         foreach (var message in server?.Check(result.Request, false) ?? [])
         {
             Display.WriteMessage(error, message, query, "server");
@@ -109,6 +110,18 @@ internal sealed class Session(SearchTranslator translator, ServerProfile? server
         return added.Length > 0 && e.Message.EndsWith(added, StringComparison.Ordinal) ? e.Message[..^added.Length] : e.Message;
     }
 
+    /// <summary>
+    /// Warns when the English holds a control character, which is shown as a space: pasted back, the English shown gives
+    /// another query.
+    /// </summary>
+    private static void WarnIfCleaned(TextWriter error, string english, string indent)
+    {
+        if (Display.Clean(english) != english)
+        {
+            error.WriteLine($"{indent}warning: The English has a control character, shown as a space. Pasted back, it gives another query.");
+        }
+    }
+
     /// <summary>Translates one text and writes the result.</summary>
     /// <returns>0 for a search, 1 when the text is not understood, 2 when it is ambiguous.</returns>
     public int Translate(string text, TextWriter output, TextWriter error)
@@ -151,6 +164,7 @@ internal sealed class Session(SearchTranslator translator, ServerProfile? server
                     if (reading.English.Length > 0)
                     {
                         error.WriteLine($"     {Display.Clean(reading.English)}");
+                        WarnIfCleaned(error, reading.English, "     ");
                     }
 
                     // The messages that every reading has were written once, before the list (R181).

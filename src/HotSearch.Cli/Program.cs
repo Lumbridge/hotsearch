@@ -26,8 +26,9 @@ public static class Program
           --server google     Checks the query against the Google Cloud Healthcare API. Can be given twice.
           --help              Shows this text.
 
-        Exit codes: 0 a query, 1 not understood or a wrong argument, 2 more than one reading.
-        The query is on standard output. Messages are on standard error.
+        Exit codes: 0 a query, or the English of a query; 1 not understood, a query with no English, or a wrong
+        argument; 2 more than one reading.
+        The query or the English is on standard output. Messages are on standard error.
         """;
 
     // To add a command, add its name and the method that runs it. A command is the first word that is not an option.
@@ -41,11 +42,24 @@ public static class Program
     public static int Main(string[] args)
     {
         // Set before the console streams are read, so that they use UTF-8 and not the code page of the terminal.
-        var utf8 = new UTF8Encoding(false);
-        Console.OutputEncoding = utf8;
-        Console.InputEncoding = utf8;
-        var input = Console.IsInputRedirected ? OpenInput(Console.OpenStandardInput()) : Console.In;
-        return Run(args, input, Console.Out, Console.Error, !Console.IsInputRedirected);
+        // The code page belongs to the terminal, so it is put back when the program ends, also after an exception.
+        var outputEncoding = Console.OutputEncoding;
+        var inputEncoding = Console.InputEncoding;
+        try
+        {
+            var utf8 = new UTF8Encoding(false);
+            Console.OutputEncoding = utf8;
+            Console.InputEncoding = utf8;
+            var input = Console.IsInputRedirected ? OpenInput(Console.OpenStandardInput()) : Console.In;
+            return Run(args, input, Console.Out, Console.Error, !Console.IsInputRedirected);
+        }
+        finally
+        {
+            Console.Out.Flush();
+            Console.Error.Flush();
+            Console.OutputEncoding = outputEncoding;
+            Console.InputEncoding = inputEncoding;
+        }
     }
 
     /// <summary>

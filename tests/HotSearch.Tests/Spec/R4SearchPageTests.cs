@@ -140,8 +140,8 @@ public class R4SearchPageTests
         { "3.1.1.4.16", "patients with an observation with code 123 and an observation with code 456", "Patient?_has:Observation:patient:code=123&_has:Observation:patient:code=456", null },
         { "3.1.1.4.16", "patients with an observation with an audit event via entity with agent MyUserId", "Patient?_has:Observation:patient:_has:AuditEvent:entity:agent=MyUserId", null },
 
-        // 3.1.1.4.17 Composite Search Parameters. Group characteristic-value=gender$mixed,owner$Eve has no English
-        // (NoEnglish).
+        // 3.1.1.4.17 Composite Search Parameters. English cannot say Group characteristic-value=gender$mixed,owner$Eve:
+        // Explain gives it with raw (Cli/CommandLineTests).
         { "3.1.1.4.17", "patients with language FR and language NL", "Patient?language=FR&language=NL", null },
         { "3.1.1.4.17", "patients with language FR or NL", "Patient?language=FR,NL", null },
         { "3.1.1.4.17", "conditions with code text this or \"that\"", "Condition?code:text=this,that", null },
@@ -206,7 +206,7 @@ public class R4SearchPageTests
         { "3.1.1.5.4", "observations including the has member repeatedly", "Observation?_include:iterate=Observation:has-member", null },
         { "3.1.1.5.4", "observations including everything they refer to", "Observation?_include=Observation:*", null },
 
-        // 3.1.1.5.5 Contained Resources. _contained=false has no English (NoEnglish).
+        // 3.1.1.5.5 Contained Resources. English cannot say _contained=false: Explain gives it with raw (Cli/CommandLineTests).
         { "3.1.1.5.5", "medication requests with a medication with ingredient code abc", "MedicationRequest?medication.ingredient-code=abc", null },
         { "3.1.1.5.5", "medications with ingredient code abc", "Medication?ingredient-code=abc", null },
         { "3.1.1.5.5", "medications, only contained resources", "Medication?_contained=true", null },
@@ -214,7 +214,7 @@ public class R4SearchPageTests
         { "3.1.1.5.5", "medication requests including contained resources, returning the container", "MedicationRequest?_contained=both&_containedType=container", null },
         { "3.1.1.5.5", "medications including contained resources, returning the contained resources", "Medication?_contained=both&_containedType=contained", null },
 
-        // 3.1.1.5.8 Summary. _summary=false has no English (NoEnglish).
+        // 3.1.1.5.8 Summary. English cannot say _summary=false: Explain gives it with raw (Cli/CommandLineTests).
         { "3.1.1.5.8", "value sets, summary only", "ValueSet?_summary=true", null },
         { "3.1.1.5.8", "value sets, narrative only", "ValueSet?_summary=text", null },
         { "3.1.1.5.8", "value sets without narrative", "ValueSet?_summary=data", null },
@@ -284,7 +284,7 @@ public class R4SearchPageTests
         Assert.DoesNotContain("raw \"", explained.English, StringComparison.Ordinal);
     }
 
-    // Examples whose query Hotsearch reads and writes back, but that no English gives.
+    // Examples whose query Hotsearch reads and writes back, but that no English gives without raw.
     [Theory]
     [InlineData("3.1.1.4.17", "Group?characteristic-value=gender$mixed,owner$Eve")] // "or" between two pairs gives _filter.
     [InlineData("3.1.1.5.5", "Medication?_contained=false")] // The default: say nothing.

@@ -253,6 +253,37 @@ public sealed partial class CommandLineTests
     // explain.
 
     [Fact]
+    public void Explain_warns_when_the_english_has_a_control_character_shown_as_a_space()
+    {
+        var result = Run(["explain", "Patient?name=a%1Bb"]);
+
+        Assert.Equal(0, result.Code);
+        Assert.Equal(["patients named \"a b\""], result.OutLines);
+        Assert.Contains(result.ErrLines, l => l.StartsWith("warning: ", StringComparison.Ordinal) && l.Contains("control character", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Explain_gives_no_such_warning_for_plain_english()
+    {
+        Assert.Equal("", Run(["explain", "Patient?name=a%20b"]).Err);
+    }
+
+    [Fact]
+    public void A_reading_warns_when_its_english_has_a_control_character_shown_as_a_space()
+    {
+        var result = Run(["patients named \"a\u001Bb\" born after 01/02/1980"]);
+
+        Assert.Equal(2, result.Code);
+        var lines = result.ErrLines;
+        var first = Array.IndexOf(lines, "  1. Patient?name=a%1Bb&birthdate=gt1980-02-01");
+        Assert.True(first > 0);
+        Assert.Equal("     patients named \"a b\" and born after 1980-02-01", lines[first + 1]);
+        Assert.StartsWith("     warning: ", lines[first + 2], StringComparison.Ordinal);
+        Assert.Contains("control character", lines[first + 2], StringComparison.Ordinal);
+        Assert.Equal(2, lines.Count(l => l.StartsWith("     warning: ", StringComparison.Ordinal)));
+    }
+
+    [Fact]
     public void Explain_prints_only_the_english_on_standard_output()
     {
         var result = Run(["explain", "Patient?name=Smith"]);
@@ -689,6 +720,10 @@ public sealed partial class CommandLineTests
         Assert.Contains("--post", result.Out);
         Assert.Contains("params", result.Out);
         Assert.Contains("hotsearch [options] explain ", result.Out);
+
+        // The exit codes say what they mean for explain too.
+        var codes = Assert.Single(result.OutLines, l => l.StartsWith("Exit codes:", StringComparison.Ordinal));
+        Assert.Contains("English", codes, StringComparison.Ordinal);
 
         // The prompt takes explain too.
         Assert.Contains(result.OutLines, l => l.Contains("explain <query>", StringComparison.Ordinal));

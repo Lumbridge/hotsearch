@@ -17,6 +17,9 @@ dotnet pack src/HotSearch.Cli -c Release -o artifacts
 dotnet tool install --global HotSearch.Cli --add-source artifacts
 ```
 
+The tool goes in `~/.dotnet/tools` (on Windows, `%USERPROFILE%\.dotnet\tools`). That folder must be on the PATH. To
+remove the tool, use `dotnet tool uninstall --global HotSearch.Cli`.
+
 To try it without installing, use `dotnet run --project src/HotSearch.Cli -- "patients named Smith"`.
 
 ## Use from the command line
@@ -32,20 +35,33 @@ hotsearch --help                           shows all the options
 At the prompt, a line `explain <query>` explains that query.
 
 ```
-$ hotsearch explain "Patient?_has:Observation:patient:code-value-quantity=http://loinc.org|8867-4$gt100"
-patients with an observation with code LOINC 8867-4 and value over 100
+$ hotsearch explain "Patient?_has:Observation:patient:code=http://loinc.org|8867-4"
+patients with an observation with code LOINC 8867-4
 ```
 
-Put the whole text in quotes. Options:
+Put the whole text in quotes. In bash, zsh and PowerShell, double quotes change a `$`, so a text with `$`, or with
+double quotes in it, goes in single quotes, which keep it as it is:
+
+```
+$ hotsearch 'patients named "Smith, John"'
+Patient?name=Smith\, John
+```
+
+In Windows PowerShell 5.1, also put a backslash before each double quote inside: `'patients named \"Smith, John\"'`.
+In `cmd`, use double quotes and write each double quote inside twice: `"patients named ""Smith, John"""`.
+
+Options:
 
 - `--fhir stu3`, `--fhir r4` or `--fhir r5` chooses the FHIR version. The default is R4.
 - `--encoded` prints the query percent-encoded, ready to send.
 - `--post` prints a POST `_search`: the path, then the form body.
-- `--server metadata.json` checks the query against the capability statement of a server.
+- `--server metadata.json` checks the query against the capability statement of a server: the answer to
+  `GET [base]/metadata`, saved as a file.
   `--server google` checks it against the Google Cloud Healthcare API.
 
-The query goes to standard output. Messages go to standard error. The exit code is 0 for a query, 1 when the text
-is not understood, and 2 when it has more than one meaning.
+The query, or the English of `explain`, goes to standard output. Messages go to standard error. The exit code is 0
+for a query or its English, 1 when the text is not understood, when a query has an error or no English, or when an
+argument is wrong, and 2 when the text has more than one meaning.
 
 ## Use from C#
 

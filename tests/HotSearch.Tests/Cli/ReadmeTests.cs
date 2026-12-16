@@ -24,22 +24,19 @@ public sealed partial class ReadmeTests
         return data;
     }
 
-    /// <summary>
-    /// Each line <c>$ hotsearch "text"</c> or <c>$ hotsearch explain "query"</c> in a code block, with the lines shown under
-    /// it. The arguments are joined with a line break.
-    /// </summary>
+    /// <summary>Each line that starts with <c>$ hotsearch</c>, as it is written, with the lines shown under it.</summary>
     public static TheoryData<string, string> Runs()
     {
         var data = new TheoryData<string, string>();
         for (var i = 0; i < Readme.Length; i++)
         {
-            var command = Command().Match(Readme[i]);
-            if (!command.Success)
+            var trimmed = Readme[i].TrimStart(' ');
+            if (!trimmed.StartsWith("$ hotsearch", StringComparison.Ordinal))
             {
                 continue;
             }
 
-            var indent = command.Groups["indent"].Value;
+            var indent = Readme[i][..^trimmed.Length];
             var shown = new List<string>();
             for (var j = i + 1; !Readme[j].Trim().StartsWith("```", StringComparison.Ordinal); j++)
             {
@@ -47,8 +44,7 @@ public sealed partial class ReadmeTests
                 shown.Add(Readme[j][indent.Length..]);
             }
 
-            var args = command.Groups["explain"].Success ? "explain\n" + command.Groups["text"].Value : command.Groups["text"].Value;
-            data.Add(args, string.Join("\n", shown));
+            data.Add(trimmed["$ hotsearch".Length..], string.Join("\n", shown));
         }
 
         return data;
@@ -59,7 +55,7 @@ public sealed partial class ReadmeTests
     {
         Assert.Equal(10, Examples().Count);
         var runs = Runs().ToList();
-        Assert.Contains(runs, r => ((string)r[0]).StartsWith("explain\n", StringComparison.Ordinal));
+        Assert.Contains(runs, r => ((string)r[0]).StartsWith(" explain ", StringComparison.Ordinal));
         var shown = runs.Select(r => (string)r[1]).ToList();
         foreach (var start in new[] { "error: ", "warning: ", "note: ", "ambiguous: " })
         {
@@ -80,13 +76,93 @@ public sealed partial class ReadmeTests
 
     [Theory]
     [MemberData(nameof(Runs))]
-    public void A_run_in_the_readme_prints_what_it_shows(string args, string shown)
+    public void A_run_in_the_readme_prints_what_it_shows(string commandLine, string shown)
     {
         // A terminal shows both streams, in the order they are written.
         var both = new StringWriter { NewLine = "\n" };
-        Program.Run(args.Split('\n'), TextReader.Null, both, both);
+        var code = Program.Run(ShellWords(commandLine), TextReader.Null, both, both);
 
         Assert.Equal(shown, both.ToString().TrimEnd('\n'));
+        var expected = shown.StartsWith("ambiguous: ", StringComparison.Ordinal) ? 2
+            : shown.Split('\n').Any(l => l.StartsWith("error: ", StringComparison.Ordinal)) ? 1
+            : 0;
+        Assert.Equal(expected, code);
+    }
+
+    [Theory]
+    [InlineData(" \"patients named Smith\"", "patients named Smith")]
+    [InlineData(" --fhir r5 params Patient", "--fhir|r5|params|Patient")]
+    [InlineData(" 'patients named \"Smith, John\"'", "patients named \"Smith, John\"")]
+    [InlineData(" explain 'Observation?code=a$b'", "explain|Observation?code=a$b")]
+    public void A_command_line_is_split_as_bash_and_powershell_split_it(string commandLine, string words)
+    {
+        Assert.Equal(words.Split('|'), ShellWords(commandLine));
+    }
+
+    [Theory]
+    [InlineData(" explain \"Observation?code=a$b\"")]
+    [InlineData(" \"patients named `Smith`\"")]
+    [InlineData(" \"patients named Smith!\"")]
+    [InlineData(" \"patients named \\\"Smith\\\"\"")]
+    [InlineData(" patients&named")]
+    [InlineData(" 'patients named Smith")]
+    public void A_command_line_that_a_shell_changes_is_refused(string commandLine)
+    {
+        Assert.Throws<FormatException>(() => ShellWords(commandLine));
+    }
+
+    /// <summary>
+    /// The words of a command line, as bash and PowerShell 7 give them to the program. Only what both read the same is
+    /// allowed: single quotes, double quotes with nothing that either shell changes in them, and plain words.
+    /// </summary>
+    private static string[] ShellWords(string commandLine)
+    {
+        var words = new List<string>();
+        var i = 0;
+        while (i < commandLine.Length)
+        {
+            if (commandLine[i] == ' ')
+            {
+                i++;
+                continue;
+            }
+
+            var word = new System.Text.StringBuilder();
+            while (i < commandLine.Length && commandLine[i] != ' ')
+            {
+                var c = commandLine[i];
+                if (c is '\'' or '"')
+                {
+                    var end = commandLine.IndexOf(c, i + 1);
+                    if (end < 0)
+                    {
+                        throw new FormatException($"A quote is not closed: {commandLine}");
+                    }
+
+                    var quoted = commandLine[(i + 1)..end];
+                    if (c == '"' && quoted.IndexOfAny(['$', '`', '!', '\\']) >= 0)
+                    {
+                        throw new FormatException($"A shell changes $, `, ! or \\ in double quotes: {commandLine}");
+                    }
+
+                    word.Append(quoted);
+                    i = end + 1;
+                }
+                else if (char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.' or '/' or ':' or '=')
+                {
+                    word.Append(c);
+                    i++;
+                }
+                else
+                {
+                    throw new FormatException($"A shell reads {c} outside quotes: {commandLine}");
+                }
+            }
+
+            words.Add(word.ToString());
+        }
+
+        return [.. words];
     }
 
     [Fact]
@@ -116,7 +192,4 @@ public sealed partial class ReadmeTests
 
     [GeneratedRegex(@"(?<!\\)\|")]
     private static partial Regex CellBreak();
-
-    [GeneratedRegex("^(?<indent> *)\\$ hotsearch (?<explain>explain )?\"(?<text>[^\"]*)\"$")]
-    private static partial Regex Command();
 }
