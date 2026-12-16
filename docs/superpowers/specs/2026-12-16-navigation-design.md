@@ -65,7 +65,9 @@ second line.
   The arrow points from the filled head to the other. Clicking the arrow also turns around **(call: it is a mouse
   shortcut; the heads are the control for the keyboard and screen readers)**. On a phone the strip stays side by side.
 - "Read it in English" and "Turn it back into a query" stay by the result.
-- After the translator, a row "Examples" with links to the nine sections. Each section has an id to link to.
+- After the translator, a row "Examples" with links to the nine sections. Each section has an id to link to, and is
+  named by its heading. A link puts the section in the address, and a page opened with a section in its address opens
+  there **(call, after the review: so a link to a section can be shared)**.
 - Every example row has a small arrow on the line, pointing from the text to its answer, so the "Read a query" examples
   point left. On a phone the halves stack, and the arrow sits where they meet and points down.
 - After a person picks an example, a link above the translator goes back to that example and puts the focus on it.
@@ -73,7 +75,10 @@ second line.
 **The tool**
 
 - The FHIR version and Your server go in a band under the bar, on white across the whole width, and the two halves
-  start under it **(call: they are settings, so they are off the pink; the tool's footer goes on white too)**.
+  start under it **(call: they are settings, so they are off the pink; the tool's footer goes on white too)**. Your
+  server opens on white under the band, and the search parameters are on white beside the recent list, with the names
+  of the parameters in the query's blue **(call, after the review: they are about the server and the query, not a
+  query)**.
 - A strip of two heads over the box and the result, as on the demo, but not a choice: the left head names what the box
   holds and the right head names the answer. "Read as" stays the control. The answer's own caption ("FHIR search",
   "What it asks for") is only for screen readers now, on both pages, because the head says it **(call)**.

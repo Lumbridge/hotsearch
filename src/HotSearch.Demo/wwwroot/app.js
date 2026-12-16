@@ -10,19 +10,25 @@ window.hotsearch = {
         }
     },
 
-    /** Brings an element to the top of the window and moves the focus there. */
-    show(element) {
-        const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    /** Brings an element to the top of the window and moves the focus there. It jumps when asked to, or for reduced motion. */
+    show(element, jump = false) {
+        const still = jump || matchMedia("(prefers-reduced-motion: reduce)").matches;
         element.focus({ preventScroll: true });
         element.scrollIntoView({ behavior: still ? "auto" : "smooth", block: "start" });
     },
 
     /** Brings the element with this id to the top of the window and moves the focus there, if there is one. */
-    showId(id) {
+    showId(id, jump = false) {
         const element = document.getElementById(id);
         if (element) {
-            this.show(element);
+            this.show(element, jump);
         }
+    },
+
+    /** Shows the element with this id, and puts the id in the address without loading the page again. */
+    goTo(id) {
+        history.replaceState(history.state, "", `${location.pathname}${location.search}#${encodeURIComponent(id)}`);
+        this.showId(id);
     },
 
     /** Moves the focus to the element with this id. */

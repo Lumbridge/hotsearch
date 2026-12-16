@@ -30,4 +30,14 @@ else
     public bool Disabled { get; set; }
 
     private string Way => PointsLeft ? "to-left" : "to-right";
+
+    /// <inheritdoc />
+    protected override void OnParametersSet()
+    {
+        // A button needs a name, for screen readers.
+        if (OnTurn.HasDelegate && string.IsNullOrWhiteSpace(Label))
+        {
+            throw new InvalidOperationException("An arrow that turns the translation around needs a Label.");
+        }
+    }
 }

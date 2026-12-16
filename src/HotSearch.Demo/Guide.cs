@@ -106,9 +106,19 @@ public static class Guide
     /// The id of an example in the page: the id of its section and its number there, counted from 1. Null for an
     /// example that is in no section.
     /// </summary>
-    public static string? IdOf(GuideExample example) =>
-        Sections.Select(s => (s, Index: s.Examples.ToList().IndexOf(example)))
-            .Where(f => f.Index >= 0)
-            .Select(f => $"{f.s.Id}-{f.Index + 1}")
-            .FirstOrDefault();
+    public static string? IdOf(GuideExample example)
+    {
+        foreach (var section in Sections)
+        {
+            for (var i = 0; i < section.Examples.Count; i++)
+            {
+                if (section.Examples[i] == example)
+                {
+                    return $"{section.Id}-{i + 1}";
+                }
+            }
+        }
+
+        return null;
+    }
 }

@@ -1,5 +1,6 @@
-/* The everyday tool. It has the demo's two sheets, but here the left is what you write and the right is what you get,
-   whichever direction. Denser than the demo: it is used every day, not read once. */
+/* The everyday tool. The box is always on the left and the answer on the right, and the colours follow the language,
+   as on the demo. Denser than the demo: it is used every day, not read once. Each row's spacing below names .tool, so
+   that it wins over the dense default here. */
 .tool {
     font-size: 1rem;
 }
@@ -9,12 +10,12 @@
     padding-bottom: .35rem;
 }
 
-/* The settings, under the bar. Each row's spacing names .tool, so that it wins over the dense default above. */
 .tool a {
     color: inherit;
     text-underline-offset: .2em;
 }
 
+/* The settings, under the bar */
 .band .settings {
     display: flex;
     flex-wrap: wrap;
@@ -36,25 +37,19 @@
     cursor: pointer;
 }
 
-.server-button[aria-expanded="true"], .server-button:hover {
+.server-button[aria-expanded="true"], .server-button:hover, .server-panel button:hover {
     background: var(--ink);
     border-color: var(--ink);
     color: var(--paper);
 }
 
-.server-panel button:hover {
-    background: var(--carbon);
-    border-color: var(--carbon);
-    color: #fff;
-}
-
-/* Your server */
+/* Your server, on white under the settings */
 .tool .server-panel > * {
     padding-top: 1rem;
     padding-bottom: 1.5rem;
 }
 
-.server-panel .english p + p, .server-panel .query > * + * {
+.server-panel .english p + p, .server-panel .about > * + * {
     margin-top: .6rem;
 }
 
@@ -77,10 +72,10 @@
     display: block;
     width: 100%;
     padding: .45rem .65rem;
-    border: 1.5px solid var(--carbon);
+    border: 1.5px solid var(--ink);
     border-radius: 0;
-    background: #fdeef0;
-    color: var(--carbon);
+    background: #fff;
+    color: var(--ink);
     font: 400 1rem/1.5 var(--type);
 }
 
@@ -89,7 +84,7 @@
 }
 
 .field input::placeholder {
-    color: #5f6798;
+    color: #6b7488;
     opacity: 1;
 }
 
@@ -302,10 +297,12 @@ kbd {
 
 .parameters li {
     padding: .5rem 0;
-    border-top: 1px solid #c58e9a;
+    border-top: 1px solid #d3d8e3;
 }
 
+/* A parameter is part of a query, so it is in the query's blue. */
 .parameters code {
+    color: var(--carbon);
     font: 700 1rem/1.5 var(--type);
 }
 

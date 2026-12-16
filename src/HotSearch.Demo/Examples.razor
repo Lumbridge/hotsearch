@@ -1,4 +1,5 @@
 @inject IJSRuntime Js
+@inject NavigationManager Nav
 
 <nav class="row contents" aria-labelledby="examples-title">
     <div class="english">
@@ -14,10 +15,10 @@
 
 @foreach (var section in Guide.Sections)
 {
-    <section class="guide" id="@section.Id" tabindex="-1">
+    <section class="guide" id="@section.Id" tabindex="-1" aria-labelledby="@($"{section.Id}-title")">
         <div class="row">
             <div class="english">
-                <h2>@section.Title</h2>
+                <h2 id="@($"{section.Id}-title")">@section.Title</h2>
                 <p>@section.Text</p>
             </div>
         </div>
@@ -102,11 +103,20 @@
             _changed = true;
             StateHasChanged();
         }
+
+        // An address with a section in it, from a link elsewhere. Every example is shown by now, so nothing above the
+        // section grows after it is in view. It jumps there, as a page that opens at a section does.
+        await Task.Delay(1);
+        var fragment = Uri.UnescapeDataString(new Uri(Nav.Uri).Fragment.TrimStart('#'));
+        if (Guide.Sections.Any(s => s.Id == fragment))
+        {
+            await Js.InvokeVoidAsync("hotsearch.showId", fragment, true);
+        }
     }
 
     // A link of the contents. It scrolls here rather than following the address, which is not this page's when the page
-    // was opened as index.html.
-    private async Task JumpAsync(string id) => await Js.InvokeVoidAsync("hotsearch.showId", id);
+    // was opened as index.html, and puts the section in the address, to share.
+    private async Task JumpAsync(string id) => await Js.InvokeVoidAsync("hotsearch.goTo", id);
 
     // The most serious message without its suggestions: those work in the translator.
     private static ShownMessage First(Result result)

@@ -28,7 +28,6 @@
     </p>
 </header>
 
-<main class="sheet">
 @if (_serverOpen)
 {
     <ServerPanel AddressText="@_addressText" Address="@_address" AddressProblem="@_addressProblem" Statement="_statement"
@@ -37,6 +36,10 @@
                  OnAddress="SetAddressAsync" OnStatement="LoadStatementAsync" OnGoogle="SetGoogleAsync" OnForget="ForgetAsync"
                  OnClose="CloseServer" />
 }
+
+<main>
+@* The two sheets hold the translation. What is around it is on white. *@
+<div class="sheet">
 
 @* The heads name what the box holds and what the answer is. The arrow points from the box to the answer, and swaps them. *@
 <div class="row heads @flipped">
@@ -151,6 +154,7 @@
         <div class="query"><Seam /><QueryText Query="@reading.Query" /></div>
     </div>
 }
+</div>
 
 <div class="row lower">
     <div class="english">
@@ -164,7 +168,7 @@
             </ul>
         </section>
     </div>
-    <div class="query">
+    <div class="about">
         <ParameterList Version="_bench.Version" SearchType="@result.ResourceType" Statement="_statement" />
     </div>
 </div>

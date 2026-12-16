@@ -155,11 +155,15 @@ h1, h2, p, ul, fieldset {
     padding: clamp(1.75rem, 4vw, 3.25rem) 0 clamp(1.5rem, 3vw, 2.5rem);
 }
 
-.intro .about {
+/* The second column of a row on white, beside the English column. */
+.about {
     grid-column: 2;
     grid-row: 1;
     width: min(100%, 44rem);
     padding: .5rem var(--edge);
+}
+
+.intro .about {
     color: var(--ink-soft);
 }
 
@@ -360,8 +364,10 @@ h2 {
     }
 }
 
+/* Turned off, it stays solid, so the line does not show through it. */
 .heads > .seam:disabled {
-    opacity: .4;
+    border-color: #b4bac7;
+    color: #9aa1b1;
     cursor: default;
 }
 
@@ -845,7 +851,7 @@ footer {
         background: none;
     }
 
-    .english, .query, .intro .about {
+    .english, .query, .about {
         width: 100%;
     }
 
@@ -932,6 +938,23 @@ footer {
     .translator > .heads > :is(.english, .query) {
         padding-top: 1rem;
         padding-bottom: .5rem;
+    }
+
+    /* Room for "FHIR query" on a narrow phone, and with larger text. */
+    .heads > .english, .heads.flipped > .query {
+        padding-right: 1.6rem;
+        padding-left: 1rem;
+    }
+
+    .heads > .query, .heads.flipped > .english {
+        padding-right: 1rem;
+        padding-left: 1.6rem;
+    }
+
+    .head-name, .heads label span {
+        padding-inline: .55rem;
+        letter-spacing: .03em;
+        white-space: nowrap;
     }
 
     .heads > .seam {
