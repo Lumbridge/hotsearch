@@ -7,7 +7,7 @@ namespace HotSearch.Definitions;
 /// valid, which underscore parameters exist, and how an include is repeated. Instances do not change and are safe to
 /// share between threads.
 /// </summary>
-public sealed class VersionRules
+internal sealed class VersionRules
 {
     private static readonly Lazy<VersionRules>[] Cache =
         [.. Enum.GetValues<FhirVersion>().Select(v => new Lazy<VersionRules>(() => new VersionRules(v)))];

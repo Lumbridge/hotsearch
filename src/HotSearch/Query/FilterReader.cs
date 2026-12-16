@@ -6,7 +6,7 @@ namespace HotSearch.Query;
 /// <summary>Why a filter could not be read.</summary>
 /// <param name="Position">The index in the filter text where reading stopped, from 0 to the length of the text.</param>
 /// <param name="Text">What was expected there, as a sentence that names the character, counted from 1.</param>
-public sealed record FilterProblem(int Position, string Text);
+internal sealed record FilterProblem(int Position, string Text);
 
 /// <summary>A filter-only parameter of section 3.1.3.3 of the <c>_filter</c> page, such as <c>related</c> on Observation.</summary>
 /// <param name="ResourceType">The resource type that has the name.</param>
@@ -34,7 +34,7 @@ internal sealed record FilterOnlyParameter(
 /// Brackets can be <see cref="MaxDepth"/> deep. A chain of <c>and</c> and <c>or</c> does not use the call stack.
 /// </para>
 /// </remarks>
-public static class FilterReader
+internal static class FilterReader
 {
     /// <summary>The most levels of brackets, round and square together, in a filter.</summary>
     public const int MaxDepth = 100;

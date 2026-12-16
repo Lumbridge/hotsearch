@@ -3,7 +3,7 @@ using System.Text;
 namespace HotSearch.Query;
 
 /// <summary>The FHIR escape rules for search values: <c>\</c>, <c>$</c>, <c>,</c> and <c>|</c> have a backslash in front.</summary>
-public static class ValueEscaping
+internal static class ValueEscaping
 {
     /// <summary>Puts a backslash in front of <c>\</c>, <c>$</c>, <c>,</c> and <c>|</c>.</summary>
     /// <exception cref="ArgumentNullException"><paramref name="value"/> is null.</exception>

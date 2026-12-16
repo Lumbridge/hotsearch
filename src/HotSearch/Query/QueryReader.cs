@@ -8,7 +8,7 @@ namespace HotSearch.Query;
 /// Reads a query into a <see cref="SearchRequest"/>, the opposite of <see cref="QueryWriter"/>, and then checks it with
 /// <see cref="RequestValidator"/>.
 /// </summary>
-public static class QueryReader
+internal static class QueryReader
 {
     /// <summary>
     /// Reads a query such as <c>Patient?name=Smith</c>, <c>GET [base]/Patient?name=Smith</c> or an absolute URL, in

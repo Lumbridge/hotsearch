@@ -6,7 +6,7 @@ namespace HotSearch.Query;
 /// Checks a <see cref="SearchRequest"/> against the definitions of its version: types, parameters, modifiers, prefixes,
 /// values, includes and result options. A <see cref="RawCriterion"/> is not checked.
 /// </summary>
-public static class RequestValidator
+internal static class RequestValidator
 {
     private static readonly string[] NoSystemTypes = ["ContactPoint", "uri", "boolean"];
 

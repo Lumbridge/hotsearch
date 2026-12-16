@@ -71,7 +71,7 @@ public enum FilterOperator
 /// </summary>
 public abstract record FilterExpression
 {
-    /// <summary>The expression in <c>_filter</c> syntax, as <see cref="FilterWriter"/> writes it.</summary>
+    /// <summary>The expression in <c>_filter</c> syntax, as the query writes it.</summary>
     public sealed override string ToString() => FilterWriter.Write(this);
 }
 
@@ -145,7 +145,12 @@ public sealed record FilterNot(FilterExpression Inner) : FilterExpression
 
 /// <summary>A <c>_filter</c> parameter.</summary>
 /// <param name="Expression">The filter.</param>
-public sealed record FilterCriterion(FilterExpression Expression) : Criterion;
+public sealed record FilterCriterion(FilterExpression Expression) : Criterion
+{
+    internal override void IsClosed()
+    {
+    }
+}
 
 /// <summary>Equality and hash codes of filter expressions, with a stack of their own in place of the call stack.</summary>
 internal static class FilterEquality

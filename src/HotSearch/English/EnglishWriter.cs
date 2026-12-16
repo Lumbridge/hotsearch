@@ -7,7 +7,7 @@ namespace HotSearch.English;
 /// Writes a <see cref="SearchRequest"/> in English, the opposite of <see cref="SearchTranslator.Translate(string)"/>.
 /// Each text is translated again before it is given, so it never means something else than the request.
 /// </summary>
-public static class EnglishWriter
+internal static class EnglishWriter
 {
     private static readonly ConditionalWeakTable<FhirDefinitions, Vocabulary> Vocabularies = new();
 

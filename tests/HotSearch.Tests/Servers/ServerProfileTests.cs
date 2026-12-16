@@ -310,7 +310,13 @@ public class ServerProfileTests
             Statement.Check(request).Select(m => (m.Code, m.Severity)));
     }
 
-    private sealed record OtherCriterion : Criterion;
+    // The tests can derive from it; callers cannot.
+    private sealed record OtherCriterion : Criterion
+    {
+        internal override void IsClosed()
+        {
+        }
+    }
 
     [Fact]
     public void A_criterion_of_an_unknown_kind_is_not_skipped()

@@ -407,4 +407,28 @@ public class QueryWriterTests
     [Fact]
     public void Unknown_version_throws() =>
         Assert.Throws<ArgumentOutOfRangeException>(() => QueryWriter.Write(Request(new TypeScope("Patient"), version: (FhirVersion)99)));
+
+    // Only the tests can make a kind that the writer does not know. Its message does not repeat what it was given.
+    private sealed record OtherCriterion(string Secret) : Criterion
+    {
+        internal override void IsClosed()
+        {
+        }
+    }
+
+    private sealed record OtherValue(string Secret) : SearchValue
+    {
+        internal override void IsClosed()
+        {
+        }
+    }
+
+    [Fact]
+    public void An_unknown_kind_throws_without_its_value()
+    {
+        var criterion = Assert.Throws<ArgumentOutOfRangeException>(() => Readable("Patient", [new OtherCriterion("Secret1")]));
+        Assert.DoesNotContain("Secret1", criterion.Message, StringComparison.Ordinal);
+        var value = Assert.Throws<ArgumentOutOfRangeException>(() => Readable("Patient", [P("name", new OtherValue("Secret2"))]));
+        Assert.DoesNotContain("Secret2", value.Message, StringComparison.Ordinal);
+    }
 }

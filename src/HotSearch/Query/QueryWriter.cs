@@ -85,7 +85,7 @@ public static class QueryWriter
                 parameters.Add(("_filter", FilterWriter.Write(filter.Expression)));
                 break;
             default:
-                throw new ArgumentOutOfRangeException(nameof(criterion), criterion, "The writer cannot write this criterion.");
+                throw new ArgumentOutOfRangeException(nameof(criterion), "The writer cannot write this criterion.");
         }
     }
 
@@ -167,7 +167,7 @@ public static class QueryWriter
             case BooleanValue boolean:
                 return boolean.Value ? "true" : "false";
             default:
-                throw new ArgumentOutOfRangeException(nameof(value), value, "The writer cannot write this value.");
+                throw new ArgumentOutOfRangeException(nameof(value), "The writer cannot write this value.");
         }
     }
 

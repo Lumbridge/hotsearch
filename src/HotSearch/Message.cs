@@ -15,14 +15,14 @@ public enum Severity
 
 /// <summary>A problem or a note about the input.</summary>
 /// <param name="Severity">How serious the message is.</param>
-/// <param name="Code">A stable kebab-case id, one of the <see cref="MessageCodes"/>.</param>
+/// <param name="Code">A kebab-case id, one of the <see cref="MessageCodes"/>.</param>
 /// <param name="Text">The message for people. The wording can change.</param>
 /// <param name="Start">The position in the input of the part that the message is about.</param>
 /// <param name="Length">The length of that part. 0 with a <paramref name="Start"/> of 0 means the whole input.</param>
 /// <param name="Suggestions">Replacement text that could be meant, best first. Empty when there is none.</param>
 public sealed record Message(Severity Severity, string Code, string Text, int Start, int Length, IReadOnlyList<string> Suggestions);
 
-/// <summary>The codes of <see cref="Message"/>. They do not change between releases.</summary>
+/// <summary>The codes of <see cref="Message"/>. They can change until version 1.0.</summary>
 public static class MessageCodes
 {
     /// <summary>Error: the path is a read of one resource, such as <c>Patient/23</c>, not a search.</summary>

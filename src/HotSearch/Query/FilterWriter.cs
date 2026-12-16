@@ -23,7 +23,7 @@ namespace HotSearch.Query;
 /// use the call stack for nesting, so any depth is safe.
 /// </para>
 /// </remarks>
-public static class FilterWriter
+internal static class FilterWriter
 {
     /// <summary>Writes a filter, with no percent-encoding.</summary>
     /// <exception cref="ArgumentNullException"><paramref name="expression"/> is null.</exception>

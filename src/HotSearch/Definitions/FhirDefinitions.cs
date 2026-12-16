@@ -81,7 +81,7 @@ public sealed class FhirDefinitions
     public FhirVersion Version { get; }
 
     /// <summary>The modifier, prefix and parameter rules of this version.</summary>
-    public VersionRules Rules { get; }
+    internal VersionRules Rules { get; }
 
     /// <summary>The concrete resource types, in ordinal order. Abstract types such as DomainResource are not included.</summary>
     public IReadOnlyList<string> ResourceTypes { get; }

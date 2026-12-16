@@ -17,13 +17,13 @@ namespace HotSearch.English;
 /// parameter can be on either type: when one direction has a choice and the other has only any-target links, the
 /// dropped parameters of the other direction are in the <c>LeftOut</c> of the choice.
 /// </param>
-public sealed record LinkChoice(ParameterDefinition Parameter, bool Reverse, IReadOnlyList<ParameterDefinition> LeftOut);
+internal sealed record LinkChoice(ParameterDefinition Parameter, bool Reverse, IReadOnlyList<ParameterDefinition> LeftOut);
 
 /// <summary>
 /// Decides which search parameter links two resource types. One item is a clear link, several are ambiguous, and none
 /// is no link. Results do not change for the same definitions, and the methods are safe to call from many threads.
 /// </summary>
-public static partial class LinkResolver
+internal static partial class LinkResolver
 {
     // One entry for each definitions instance. The table does not keep the definitions alive.
     private static readonly ConditionalWeakTable<FhirDefinitions, Cache> Caches = [];
