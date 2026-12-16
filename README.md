@@ -7,7 +7,8 @@ the search syntax. It is a .NET library and a command line.
 Hotsearch only writes the query. It does not send it.
 
 Try it in the browser on the [demo site](https://lumbridge.github.io/hotsearch/). The library runs in the page, so what
-you type is not sent anywhere.
+you type is not sent anywhere. For everyday use, the [tool](https://lumbridge.github.io/hotsearch/tool/) has one box for
+both directions, your server's address and capability statement, and a URL or curl command to copy.
 
 ## Install from source
 
