@@ -164,13 +164,6 @@
 </main>
 
 @code {
-    private enum ReadAs
-    {
-        Guess,
-        English,
-        Query,
-    }
-
     private static readonly (ReadAs ReadAs, string Name)[] ReadAsChoices =
         [(ReadAs.Guess, "Guess"), (ReadAs.English, "English"), (ReadAs.Query, "Query")];
 
@@ -348,12 +341,7 @@
         _bench.Text = _text;
         change();
         _text = _bench.Text;
-        _bench.Direction = _readAs switch
-        {
-            ReadAs.English => Direction.ToQuery,
-            ReadAs.Query => Direction.ToEnglish,
-            _ => Guess.Of(_bench.Text),
-        };
+        _bench.Direction = ReadAsChoice.DirectionOf(_readAs, _bench.Text);
         _copied = null;
     }
 
@@ -379,7 +367,7 @@
 
     private void PickRecent(RecentText item)
     {
-        _readAs = Guess.Of(item.Text) == item.Direction ? ReadAs.Guess : item.Direction == Direction.ToQuery ? ReadAs.English : ReadAs.Query;
+        _readAs = ReadAsChoice.For(item.Text, item.Direction);
         Use(item.Text);
         _focusNext = "text";
     }

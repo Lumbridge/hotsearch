@@ -106,4 +106,24 @@ public class GuideTests
 
         Assert.Equal((false, FhirVersion.R4, QueryForm.Encoded), (workbench.CheckGoogle, workbench.Version, workbench.Form));
     }
+
+    [Fact]
+    public void Each_section_has_its_own_id()
+    {
+        var ids = Guide.Sections.Select(s => s.Id).ToList();
+
+        Assert.Equal("find-records", ids[0]);
+        Assert.Equal(ids.Count, ids.Distinct().Count());
+        Assert.All(ids, id => Assert.Matches("^[a-z0-9]+(-[a-z0-9]+)*$", id));
+    }
+
+    [Fact]
+    public void Each_example_has_its_own_id()
+    {
+        var ids = Guide.Sections.SelectMany(s => s.Examples).Select(Guide.IdOf).ToList();
+
+        Assert.Equal("find-records-1", ids[0]);
+        Assert.Equal(ids.Count, ids.Distinct().Count());
+        Assert.Null(Guide.IdOf(Guide.First));
+    }
 }

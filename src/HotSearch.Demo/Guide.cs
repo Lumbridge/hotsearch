@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using static HotSearch.Demo.Direction;
 
 namespace HotSearch.Demo;
@@ -19,7 +20,14 @@ public sealed record GuideExample(
 /// <param name="Text">What the examples show.</param>
 /// <param name="ShowsMessages">True when the messages are the point, so that the page shows the first one.</param>
 /// <param name="Examples">The examples.</param>
-public sealed record GuideSection(string Title, string Text, bool ShowsMessages, IReadOnlyList<GuideExample> Examples);
+public sealed partial record GuideSection(string Title, string Text, bool ShowsMessages, IReadOnlyList<GuideExample> Examples)
+{
+    /// <summary>The id of the section in the page: its title in lower case, with a <c>-</c> between the words.</summary>
+    public string Id => NotLetterOrDigit().Replace(Title.ToLowerInvariant(), "-").Trim('-');
+
+    [GeneratedRegex("[^a-z0-9]+", RegexOptions.CultureInvariant)]
+    private static partial Regex NotLetterOrDigit();
+}
 
 /// <summary>The guided examples of the page.</summary>
 public static class Guide
@@ -93,4 +101,14 @@ public static class Guide
             new("Observation?patient=23&_sort=-date&_count=5", "observations for patient 23, newest first, 5 per page", ToEnglish),
         ]),
     ];
+
+    /// <summary>
+    /// The id of an example in the page: the id of its section and its number there, counted from 1. Null for an
+    /// example that is in no section.
+    /// </summary>
+    public static string? IdOf(GuideExample example) =>
+        Sections.Select(s => (s, Index: s.Examples.ToList().IndexOf(example)))
+            .Where(f => f.Index >= 0)
+            .Select(f => $"{f.s.Id}-{f.Index + 1}")
+            .FirstOrDefault();
 }

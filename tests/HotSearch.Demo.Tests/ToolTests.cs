@@ -136,4 +136,17 @@ public class ToolTests
 
         Assert.Equal(new RecentText("Patient?name=Smith", Direction.ToEnglish), recent.Items[0]);
     }
+
+    [Theory]
+    [InlineData("Patient?name=Smith", Direction.ToEnglish, ReadAs.Guess)]
+    [InlineData("Patient", Direction.ToEnglish, ReadAs.Query)]
+    [InlineData("patients named Smith", Direction.ToQuery, ReadAs.Guess)]
+    [InlineData("name=Smith", Direction.ToQuery, ReadAs.English)]
+    public void The_read_as_choice_keeps_the_direction(string text, Direction direction, ReadAs expected)
+    {
+        var readAs = ReadAsChoice.For(text, direction);
+
+        Assert.Equal(expected, readAs);
+        Assert.Equal(direction, ReadAsChoice.DirectionOf(readAs, text));
+    }
 }
