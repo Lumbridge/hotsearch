@@ -54,7 +54,7 @@ open.
   not repeat, or an empty range. It is given only when it is certain.
 - **R111** With several types, a parameter is shared only when it has the same type on each. A fixed code must be in
   the list of at least one type; a type that cannot match it gets a warning. The order of the types changes nothing. A
-  useful search should not be refused when the query says what the text says.
+  useful search should not be refused when the query says what the text says. R132 extends it to chains.
 - **R132** (extends R111) After a chain with no type, a parameter is read only when every target type reads it the same
   way. Otherwise English asks for the type, and a query gets a warning.
 - **R149** A chain followed by `_has` stays. STU3 and R4 do not describe that form, so there it has a warning.
@@ -72,12 +72,13 @@ open.
 - **R19** The warning for a word used as a code is only for parameters of codes. A true-or-false parameter takes only
   `true` or `false`, and the checks give an error for any other value, as for a code outside a fixed list.
 - **R20** Single quotes also hold a value. Of two equal readings the one with fewer warnings is kept. An ambiguous result
-  has no query, and its messages are those of every reading. A limit on the work gives `too-complex`.
+  has no query, and its messages are those that every reading has. A limit on the work gives `too-complex`.
 - **R21** The warning for a word used as a code is for words of 4 letters or more. Shorter ones are often real codes,
   such as `fr` and `AMB`.
 - **R22** A named code system on a parameter with a fixed list, or on a true-or-false one, is the error
   `system-not-allowed`. `gender LOINC male` would otherwise search for a wrong code. A whole `url|code` still works.
-- **R50** A word that starts a clause, such as `born` or `today`, is not an unquoted id. In quotes it is.
+- **R50** A word that starts a clause, such as `born` or `today`, is not an unquoted id. In quotes it is. R62 reads
+  `for patients born after 1980` and the like, which were errors under R50.
 - **R84** A code that is also an everyday word before a noun, such as `other` or `unknown`, is not read as an
   adjective. It is an error that suggests the full form. `other patients` must not mean `gender=other`.
 - **R150** After `or`, or in a list, a type word that starts a noun phrase is never a value. In quotes it is.
@@ -91,7 +92,8 @@ open.
 - **R23** The comparison words: those of the design, and `since`, `on or after`, `until`, `more than`, `less than`,
   `around`, `from A to B`, `or over`, `or more`, `>` and the like. `on` and `in` before a date give no prefix.
 - **R24** Where a value is expected, a comparison phrase followed by something is a comparison. On a type that takes no
-  prefix it is `prefix-not-allowed`. Ordinary names such as `May` still work.
+  prefix it is `prefix-not-allowed`. Ordinary names such as `May` still work. R39 changes this for `under`, `below` and
+  `above` on token, uri and reference, where they are hierarchy.
 - **R25** Dates in the usual forms are read. A date with no year, or with two digits for the year, is an error: a year
   is never guessed.
 - **R26** A date such as `01/02/1980` has both readings, day first and month first, when both are real dates. All such
@@ -131,7 +133,7 @@ open.
 - **R41** `without X` gives `:missing=true`; `with any X` gives `:missing=false`.
 - **R42** `A or B`, `A, B or C` and `either A or B` are a list of values for one name. A comma makes a list only when the
   list ends in `or`. Each value of a date or number keeps its own comparison.
-- **R43** A code system, unit or type named once covers the list, with a note that says so.
+- **R43** A code system, unit or type named once covers the list, with a note that says so. R99 and R108 limit it.
 - **R44** `language FR and NL` is an error: people write it for both meanings. It suggests both forms.
 - **R46** `of type` needs the system, the code and the value, as R4 requires.
 - **R99** A system written as a URL belongs to its own value only. The bare code after it has no system, with a note.
@@ -188,12 +190,14 @@ open.
 ## The same record and composites
 
 - **R6** At the top level, a pair of conditions becomes a composite only when both parameters repeat. There is no
-  warning otherwise: one on `given` and `family` would be noise.
+  warning otherwise: one on `given` and `family` would be noise. R139 and R170 say which composites.
 - **R137** Two conditions that FHIR evaluates apart but that the text puts on one record get the warning
-  `may-match-different-records`, once for each such record. Conditions on the subject do not.
+  `may-match-different-records`, once for each such record. Conditions on the subject do not; R170 changes that for the
+  components of one element.
 - **R138** The warning names the type and the parameters, and never a value.
 - **R139** A composite replaces conditions on one record when its components read the same elements. On the subject,
-  only for an element that can repeat, such as `component`. A list in a part gives every combination, up to 16.
+  only for an element that can repeat, such as `component`. A list in a part gives every combination, up to 16. R170
+  changes this for components given more than once.
 - **R140** Two conditions on an element that can repeat, such as `address`, get no warning.
 - **R141** Grouping runs on each complete reading, before the checks. A query that is read keeps its form.
 - **R170** (amends R137, R139) Components given in the same order each time, as in a blood pressure, give one composite
@@ -214,7 +218,7 @@ open.
   page is unclear, the filter is accepted: a server can know more.
 - **R66** Deep brackets and long chains never throw or take long: 100 levels, then `bad-filter`.
 - **R74** `A or B and C` with different parameters and no brackets has both readings. Brackets, or a comma before
-  `and`, settle it.
+  `and`, settle it. R198 to R200 extend it.
 - **R198, R199, R200** (extend R74) An `or` whose second side names the same parameter again has both readings when a
   condition follows. A word before the first noun can be about both sides. A comma before `or` ends the side before
   it, so that gives one reading.
@@ -258,8 +262,8 @@ open.
 - **R79** With several types, each must have the link or sort key.
 - **R80** `newest first` uses the same default date as a date with no name. Only "updated" uses `_lastUpdated`.
 - **R81** `first 10` has the note `page-size-not-limit`. `last 10` is an error that suggests `newest first`.
-- **R82** After `only` comes a list of elements. One name that is also a true-or-false or fixed-code parameter gives two
-  readings.
+- **R82** After `only` comes a list of elements. R117 changes this: only one name that is also a true-or-false parameter
+  gives two readings, `returning only active` and `with active true`. `patients, only gender` has one.
 - **R83** `including contained resources` is not an include, `no total` is not `:missing`, and `as` is a format only
   before XML, JSON or Turtle.
 - **R116, R154** On MedicationRequest, `date` is not the main date, so a date with no name and `newest first` are
@@ -268,7 +272,7 @@ open.
 - **R168** An include for several types that brings in more than was asked for has a warning that says so, and a
   `via` suggestion when one parameter links every type. It only brings in more.
 - **R169, R175** A date with no name straight after a date sort key other than the main date is ambiguous. After an
-  `only` list that ends in a date element that is not a parameter, it is `condition-in-list`.
+  `only` list that ends in a date element that is not a parameter, it is `condition-in-list`. R203 extends both.
 - **R184, R192, R213** `their X` or `the X` after an inner noun, or after another include, that also links to X gets the
   warning `include-of-subject`, with a suggestion that says it the other way. "Their" can be either.
 - **R193** `including encounters`, with no `the` or `their`, is about the subject. It names no earlier record.
@@ -285,8 +289,9 @@ open.
 - **R90** The pairs after `using query NAME with` are passed on with a note. Only the server knows them.
 - **R91** `near` is checked for range, and miles are written as `[mi_i]`, with a note.
 - **R92** `raw "name=value"` is one parameter, plain text. A `&` in it is an error. It never changes another part of the
-  query.
+  query. R157 and R216 change what it gives: see below.
 - **R112** `raw` with a name that the model holds itself, such as `_sort`, is refused with the English phrase for it.
+  R157 and R216 change this: one with no phrase is read into its own place.
 - **R157, R209, R216** `raw` that the query reader can read, and that writes back as the same text, becomes an ordinary
   condition or option. It is checked like any other condition and has no note, also when the reader only warns
   (R209). What Hotsearch cannot read, or finds an error in, is passed on as it is with the note `passed-through`.
