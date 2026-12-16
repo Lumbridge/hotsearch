@@ -84,9 +84,10 @@ second line.
   directions; it is a real button, and is turned off while there is no answer.
 - Recent queries show in carbon blue, as queries do elsewhere **(call)**.
 
-**The arrow** is a round disc on the perforated line, white with a dark ring, and the arrow in dark ink. On hover or
-focus, the arrow of a disc that is a button turns to show the way it would go after a click; with reduced motion it
-turns without moving.
+**The arrow** is a round disc on the perforated line, white with a dark ring, and the arrow in dark ink. When the
+direction turns, the arrow turns with it; with reduced motion it turns without moving. A disc that is a button fills
+dark on focus, and on hover where the pointer can hover **(call, after the review: an arrow that turned on hover kept
+pointing the old way after a tap or Enter)**.
 
 ## Constraints
 

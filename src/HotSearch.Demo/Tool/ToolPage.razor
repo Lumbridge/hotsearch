@@ -41,7 +41,7 @@
 @* The heads name what the box holds and what the answer is. The arrow points from the box to the answer, and swaps them. *@
 <div class="row heads @flipped">
     <div class="@boxSide head"><p class="head-name writes">@(toQuery ? "English" : "FHIR query")</p></div>
-    <div class="@answerSide head"><h2 class="head-name">@(toQuery ? "FHIR query" : "English")</h2></div>
+    <div class="@answerSide head"><p class="head-name">@(toQuery ? "FHIR query" : "English")</p></div>
     <Seam OnTurn="Swap" Label="Swap: put the answer in the box" Disabled="@(result.Other is null)" />
 </div>
 
@@ -71,6 +71,7 @@
         }
     </div>
     <div class="@answerSide">
+        <h2 class="unseen">@(toQuery ? "FHIR search" : "What it asks for")</h2>
         @if (toQuery)
         {
             @switch (result.Kind)

@@ -295,7 +295,8 @@ h2 {
 }
 
 /* The round arrow on the line. It points from what a person writes to what they get. In a row of two halves it sits
-   in the half that it points to, on the line, level with the first line of text. In the heads it is a button. */
+   in the half that it points to, on the line, level with the first line of text. In the heads it is a button, and its
+   arrow turns when the direction turns. */
 .seam {
     position: absolute;
     z-index: 2;
@@ -346,18 +347,17 @@ h2 {
     cursor: pointer;
 }
 
-.heads > .seam:not(:disabled):is(:hover, :focus-visible) {
+.heads > .seam:not(:disabled):focus-visible {
     background: var(--ink);
     color: var(--paper);
 }
 
-/* On hover the arrow turns to show the way that it would go after a click. */
-.heads > .seam.to-right:not(:disabled):is(:hover, :focus-visible) svg {
-    rotate: 180deg;
-}
-
-.heads > .seam.to-left:not(:disabled):is(:hover, :focus-visible) svg {
-    rotate: 360deg;
+/* A phone keeps the hover on what was tapped, so only a pointer that can hover fills the disc. */
+@media (hover: hover) {
+    .heads > .seam:not(:disabled):hover {
+        background: var(--ink);
+        color: var(--paper);
+    }
 }
 
 .heads > .seam:disabled {
@@ -863,12 +863,24 @@ footer {
         gap: .25rem 1.1rem;
     }
 
+    /* Short enough that the translator's box starts on the first screen of a phone. */
     .intro {
-        padding: 1.25rem 0 1rem;
+        padding: 1rem 0 .75rem;
+    }
+
+    h1 {
+        font-size: 1.75rem;
+    }
+
+    .lead {
+        margin-top: .6rem;
+        font-size: 1.0625rem;
+        line-height: 1.45;
     }
 
     .intro .about {
-        font-size: 1rem;
+        font-size: .9375rem;
+        line-height: 1.45;
     }
 
     .intro .about p + p {
