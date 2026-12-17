@@ -7,14 +7,20 @@ namespace HotSearch.BigQuery.Writing;
 /// <c>:missing</c>.
 /// </summary>
 /// <remarks>
+/// <para>
 /// A single field has no value when it is NULL. A field that repeats has none when it has no element. With a step
 /// condition it has none when no element meets the condition: <c>phone:missing=true</c> on Patient means no telecom
-/// with the system phone. A Reference path that allows fewer types than its column has a value when one of the typed
-/// ids of those types is set: <c>patient:missing=false</c> on Condition tests <c>subject.patientId</c>, because a
-/// subject may be a Group. Google sets a typed id only for a relative reference. A reference written as an absolute
-/// URL counts as missing there. That is narrower than the FHIR search, never wider. <c>:missing=true</c> is the AND
-/// over the paths of "no value". <c>:missing=false</c> is the OR of "has a value". Every path counts, also one that a
-/// type writer would leave out, such as a Timing.
+/// with the system phone. <c>:missing=true</c> is the AND over the paths of "no value". <c>:missing=false</c> is the OR
+/// of "has a value". Every path counts, also one that a type writer would leave out, such as a Timing.
+/// </para>
+/// <para>
+/// A Reference path that allows fewer types than its column has a value when the reference is to one of those types.
+/// <c>patient:missing=false</c> on Condition does not count a subject that is a Group. Google sets a typed id only for
+/// a relative reference. It keeps an absolute URL in <c>reference</c>. So the path has a value when one of the typed
+/// ids of its types is set or when <c>reference</c> is a URL that ends in one of its types and an id, as
+/// <c>[base]/Patient/23</c> or <c>[base]/Patient/23/_history/2</c>. That is how a URL value is read too. "No value" is
+/// the NOT of that. Neither form is ever NULL.
+/// </para>
 /// </remarks>
 internal static class MissingSql
 {
@@ -48,12 +54,12 @@ internal static class MissingSql
     {
         var steps = path.Steps;
         var fields = string.Join('.', steps.Select(s => s.Name));
-        var ids = ReferenceSql.NarrowedTargets(context, row, path)?.Select(ReferenceSql.TypedId).ToList();
+        var targets = ReferenceSql.NarrowedTargets(context, row, path);
         if (steps.All(s => s is { Repeats: false, Where: null }))
         {
-            WriteValue(context, row, fields, ids, missing, sql);
+            WriteValue(context, row, fields, targets, missing, sql);
         }
-        else if (ids is null && steps is [{ Repeats: true, Where: null }])
+        else if (targets is null && steps is [{ Repeats: true, Where: null }])
         {
             // A field of the row that repeats is an empty array when it has no element, never NULL.
             sql.Sql("ARRAY_LENGTH(");
@@ -66,7 +72,7 @@ internal static class MissingSql
                 sql.Sql("NOT ");
             }
 
-            WriteHasValue(context, row, string.Empty, steps, 0, ids, sql);
+            WriteHasValue(context, row, string.Empty, steps, 0, targets, sql);
         }
     }
 
@@ -76,7 +82,7 @@ internal static class MissingSql
     /// brackets. A repeating field that may sit in a NULL struct is read with UNNEST, which gives no element for NULL.
     /// </summary>
     private static void WriteHasValue(WriterContext context, string row, string prefix, IReadOnlyList<ColumnStep> steps,
-        int from, List<string>? ids, SqlText sql)
+        int from, IReadOnlyList<string>? targets, SqlText sql)
     {
         var fields = prefix;
         for (var i = from; i < steps.Count; i++)
@@ -90,8 +96,8 @@ internal static class MissingSql
                 sql.Sql("EXISTS (SELECT 1 FROM UNNEST(");
                 context.Column(sql, row, fields).Sql($") AS {element}");
 
-                // Any element has a value, unless more steps follow or only some typed ids count.
-                var more = !last || ids is not null;
+                // Any element has a value, unless more steps follow or only some types count.
+                var more = !last || targets is not null;
                 if (step.Where is not null || more)
                 {
                     sql.Sql(" WHERE ");
@@ -106,11 +112,11 @@ internal static class MissingSql
 
                     if (!last)
                     {
-                        WriteHasValue(context, element, string.Empty, steps, i + 1, ids, sql);
+                        WriteHasValue(context, element, string.Empty, steps, i + 1, targets, sql);
                     }
-                    else if (ids is not null)
+                    else if (targets is not null)
                     {
-                        WriteValue(context, element, string.Empty, ids, false, sql);
+                        WriteValue(context, element, string.Empty, targets, false, sql);
                     }
                 }
 
@@ -127,12 +133,12 @@ internal static class MissingSql
                 if (!last)
                 {
                     sql.Sql(" AND ");
-                    WriteHasValue(context, row, fields, steps, i + 1, ids, sql);
+                    WriteHasValue(context, row, fields, steps, i + 1, targets, sql);
                 }
-                else if (ids is not null)
+                else if (targets is not null)
                 {
                     sql.Sql(" AND ");
-                    WriteValue(context, row, fields, ids, false, sql);
+                    WriteValue(context, row, fields, targets, false, sql);
                 }
 
                 sql.Sql(")");
@@ -140,26 +146,32 @@ internal static class MissingSql
             }
         }
 
-        WriteValue(context, row, fields, ids, false, sql);
+        WriteValue(context, row, fields, targets, false, sql);
     }
 
     /// <summary>
     /// Writes "no value" or "has a value" for the field at <paramref name="fields"/> under a row. An empty
-    /// <paramref name="fields"/> is the row itself. With typed ids it is one term about them: one of them is set, or
-    /// none is.
+    /// <paramref name="fields"/> is the row itself. With the targets of a narrowed reference it is one term: the
+    /// reference is to one of them. "No value" is the NOT of that.
     /// </summary>
     private static void WriteValue(
-        WriterContext context, string row, string fields, List<string>? ids, bool missing, SqlText sql)
+        WriterContext context, string row, string fields, IReadOnlyList<string>? targets, bool missing, SqlText sql)
     {
-        var test = missing ? " IS NULL" : " IS NOT NULL";
-        if (ids is null)
+        if (targets is null)
         {
-            context.Column(sql, row, fields).Sql(test);
+            context.Column(sql, row, fields).Sql(missing ? " IS NULL" : " IS NOT NULL");
             return;
         }
 
-        Join(sql, ids.Count, missing ? " AND " : " OR ", k =>
-            context.Column(sql, row, fields.Length == 0 ? ids[k] : fields + "." + ids[k]).Sql(test));
+        sql.Sql(missing ? "NOT (" : "(");
+        foreach (var target in targets)
+        {
+            context.Column(sql, row, PathWalk.Join(fields, ReferenceSql.TypedId(target))).Sql(" IS NOT NULL OR ");
+        }
+
+        // The type names come from the layout. They are fixed text. A NULL reference is FALSE.
+        context.Column(sql.Sql("IFNULL(REGEXP_CONTAINS("), row, PathWalk.Join(fields, "reference"))
+            .Sql($", r'/(?:{string.Join('|', targets)})/[^/?#]+(?:/_history/[^/?#]+)?(?:[?#].*)?$'), FALSE))");
     }
 
     private static void Join(SqlText sql, int count, string joiner, Action<int> write)

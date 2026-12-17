@@ -102,7 +102,22 @@ public class WriterTests
         var request = new SearchRequest(FhirVersion.R4, new TypeScope("Condition"),
             [new ParameterCriterion([], "patient", Modifier.Missing, [new BooleanValue(false)])], [], new ResultOptions());
         var result = new RequestWriter(R4, new BigQueryOptions(), FixedClock.Default).Write(request);
-        Assert.Equal([("Condition", "subject.patientId")], result.UsedColumns);
+        Assert.Equal([("Condition", "subject.patientId"), ("Condition", "subject.reference")], result.UsedColumns);
+    }
+
+    // No R4 path narrows a reference to more than one type. A path made here does: each typed id and each type name.
+    [Fact]
+    public void Missing_on_a_reference_narrowed_to_several_types_tests_each()
+    {
+        var context = Context();
+        context.MainTableAlias("Observation");
+        var sql = new SqlText();
+        ColumnPath path = new([new ColumnStep("subject", false, null)], "Reference", ["Patient", "Group"]);
+        Assert.True(MissingSql.TryWrite(context, "t", [path], new ParameterCriterion([], "x", Modifier.Missing, [new BooleanValue(true)]), sql));
+        Assert.Equal(
+            "NOT (t.subject.patientId IS NOT NULL OR t.subject.groupId IS NOT NULL"
+            + " OR IFNULL(REGEXP_CONTAINS(t.subject.reference, r'/(?:Patient|Group)/[^/?#]+(?:/_history/[^/?#]+)?(?:[?#].*)?$'), FALSE))",
+            sql.ToQuery().Readable);
     }
 
     [Theory]

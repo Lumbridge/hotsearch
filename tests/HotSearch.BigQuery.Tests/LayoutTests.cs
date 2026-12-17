@@ -120,7 +120,14 @@ public class LayoutTests
                 continue;
             }
 
-            var ids = layout.TypedIds(type, string.Join('.', path.Steps.Select(s => s.Name)));
+            // :missing on a narrowed path also reads the absolute URL in reference.
+            var fields = string.Join('.', path.Steps.Select(s => s.Name));
+            if (layout.Shape(type, fields + ".reference") is null)
+            {
+                missing.Add($"{type}.{p.Code} reference");
+            }
+
+            var ids = layout.TypedIds(type, fields);
             foreach (var target in path.Targets)
             {
                 checkedTargets++;
@@ -131,7 +138,7 @@ public class LayoutTests
             }
         }
 
-        Assert.True(missing.Count == 0, "No typed id: " + string.Join(", ", missing));
+        Assert.True(missing.Count == 0, "No field: " + string.Join(", ", missing));
         Assert.True(checkedTargets > 500, $"{checkedTargets} targets checked");
     }
 

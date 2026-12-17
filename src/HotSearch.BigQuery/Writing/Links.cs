@@ -4,34 +4,43 @@ using HotSearch.Definitions;
 namespace HotSearch.BigQuery.Writing;
 
 /// <summary>
-/// Writes chains, reverse chains (<c>_has</c>) and compartments. Each link to another table is a semi-join on a typed
-/// id such as <c>subject.patientId</c>: <c>&lt;column&gt; IN (SELECT ...)</c>. The rest of the criterion is written on
-/// the new row by <see cref="RequestWriter.TryWriteCriterion"/>. Links nest that way.
+/// Writes chains, reverse chains (<c>_has</c>) and compartments. Each link to another table is a semi-join:
+/// <c>&lt;column&gt; IN (SELECT &lt;column&gt; FROM ...)</c>. The rest of the criterion is written on the new row by
+/// <see cref="RequestWriter.TryWriteCriterion"/>. Links nest that way.
 /// </summary>
 /// <remarks>
 /// <para>
 /// Nothing inside a link refers to a row outside it. BigQuery refuses another table inside a correlated subquery when
 /// it cannot de-correlate it, such as a table inside an UNNEST of the outer row once the rest nests arrays. An
-/// uncorrelated link never meets that. Any nesting of links is then safe.
+/// uncorrelated link never meets that. Any nesting of links is then safe. There are four forms.
 /// </para>
 /// <para>
-/// A chain through a single reference is <c>t.subject.patientId IN (SELECT t2.id FROM &lt;target table&gt; AS t2 WHERE
-/// &lt;rest&gt;)</c>. Step conditions on its fields come first, outside. A chain through a reference whose path has a
-/// repeating step is a semi-join on the row's id: <c>t.id IN (SELECT t2.id FROM &lt;row's table&gt; AS t2,
-/// UNNEST(t2.performer) AS c1, &lt;target table&gt; AS t3 WHERE t3.id = c1.practitionerId AND &lt;rest&gt;)</c>. A
-/// chain with no type through a reference that allows several types is an OR of one link for each type that has the
-/// next parameter. Types without it are skipped.
+/// A chain through a path of single steps tests the typed id against the target's id:
+/// <c>t.subject.patientId IN (SELECT t2.id FROM &lt;target table&gt; AS t2 WHERE &lt;rest&gt;)</c>. A step condition
+/// on one of its fields is ANDed in front, outside the semi-join.
 /// </para>
 /// <para>
-/// A <c>_has</c> selects the typed id for this type from the source table: <c>t.id IN (SELECT t2.subject.patientId
-/// FROM &lt;source table&gt; AS t2 WHERE t2.subject.patientId IS NOT NULL AND &lt;rest&gt;)</c>. A repeating source path
-/// selects from its UNNEST: <c>t.id IN (SELECT c1.patientId FROM &lt;source table&gt; AS t2, UNNEST(t2.performer) AS
-/// c1 WHERE c1.patientId IS NOT NULL AND &lt;rest&gt;)</c>. IS NOT NULL keeps a miss FALSE: a NULL in the list of an
-/// IN turns FALSE into NULL. Several source paths are an OR of one link each. Paths that cannot refer to this type are
-/// skipped. Two <c>_has</c> criteria are two links, as in FHIR.
+/// A chain through a path with a repeating step tests the row's id. It reads the row's table again:
+/// <c>t.id IN (SELECT t2.id FROM &lt;row's table&gt; AS t2, UNNEST(t2.performer) AS c1, &lt;target table&gt; AS t3
+/// WHERE t3.id = c1.practitionerId AND &lt;rest&gt;)</c>. Each repeating step is an UNNEST before the target table.
+/// Step conditions come first in its WHERE, before the join on the typed id.
 /// </para>
 /// <para>
-/// In each form every repeating step is an UNNEST in the FROM of the link. Step conditions go first in its WHERE.
+/// A <c>_has</c> through a path of single steps tests the row's id against the source's typed id:
+/// <c>t.id IN (SELECT t2.subject.patientId FROM &lt;source table&gt; AS t2 WHERE t2.subject.patientId IS NOT NULL AND
+/// &lt;rest&gt;)</c>. Step conditions come first in its WHERE.
+/// </para>
+/// <para>
+/// A <c>_has</c> through a path with a repeating step selects the typed id from its UNNEST:
+/// <c>t.id IN (SELECT c1.patientId FROM &lt;source table&gt; AS t2, UNNEST(t2.performer) AS c1 WHERE c1.patientId IS
+/// NOT NULL AND &lt;rest&gt;)</c>. Step conditions come first in its WHERE.
+/// </para>
+/// <para>
+/// IS NOT NULL keeps a miss FALSE: a NULL in the list of an IN turns FALSE into NULL. The chain forms select an id,
+/// which is never NULL. A chain with no type through a reference that allows several types is an OR of one link for
+/// each type that has the next parameter. Types without it are skipped. A <c>_has</c> whose parameter has several
+/// paths is an OR of one link for each path that can refer to this type. Two <c>_has</c> criteria are two links, as in
+/// FHIR.
 /// </para>
 /// <para>
 /// A link through a Reference to any type has no SQL. How Google stores such a reference is not checked. Nor does a

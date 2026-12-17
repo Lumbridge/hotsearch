@@ -40,7 +40,7 @@ public class ReferenceTests
         Assert.Contains("t.subject.identifier.system = 'https://fhir.nhs.uk/Id/nhs-number'",
             Sql.Query("Observation?subject:identifier=https://fhir.nhs.uk/Id/nhs-number|9000000009").Sql!.Readable);
 
-    // Ruling AE: every link is an uncorrelated semi-join. It supersedes the brief's EXISTS text.
+    // Ruling AE: every link is an uncorrelated semi-join.
     [Fact]
     public void A_chain_joins_on_the_typed_id() =>
         Assert.Contains("WHERE t.subject.patientId IN (SELECT t2.id FROM `my-project.fhir_export.Patient` AS t2 WHERE ",
@@ -61,8 +61,8 @@ public class ReferenceTests
         Assert.Contains(".patientId = '23'", text[(text.IndexOf("performer", StringComparison.Ordinal))..]);
     }
 
-    // Ruling E: "encounters with a condition" has three readings in the core. The brief's two-reading assertions use a
-    // sentence that the core's LinkTests show with two: a reference and a _has. The next test has the brief's sentence.
+    // Ruling E: this sentence has two readings in the core, a reference and a _has. "encounters with a condition" has
+    // three. The next test pins those.
     [Fact]
     public void Each_reading_gets_its_own_sql()
     {
@@ -181,7 +181,7 @@ public class ReferenceTests
         Assert.DoesNotContain(result.Messages, m => m.Code == BigQueryMessageCodes.UntypedReference);
     }
 
-    // Minor 1: a URL's type segment must be one that the path allows.
+    // A URL's type segment must be one that the path allows.
     [Theory]
     [InlineData("Observation?patient=https://other.example.org/fhir/Patient/23", "t.subject.reference = 'https://other.example.org/fhir/Patient/23'")]
     [InlineData("Observation?patient=https://other.example.org/fhir/Patient/23/_history/2", "t.subject.reference = 'https://other.example.org/fhir/Patient/23/_history/2'")]
@@ -203,6 +203,17 @@ public class ReferenceTests
         Assert.DoesNotContain("uuid", message.Text, StringComparison.Ordinal);
     }
 
+    // patient on Observation is subject.where(resolve() is Patient). A subject has a patient when its typed id is set
+    // or its absolute URL names the type Patient, as a URL value is read. A subject that is a Group has none.
+    [Theory]
+    [InlineData("Observation?patient:missing=false", "(t.subject.patientId IS NOT NULL OR IFNULL(REGEXP_CONTAINS(t.subject.reference, r'/(?:Patient)/[^/?#]+(?:/_history/[^/?#]+)?(?:[?#].*)?$'), FALSE))")]
+    [InlineData("Observation?patient:missing=true", "NOT (t.subject.patientId IS NOT NULL OR IFNULL(REGEXP_CONTAINS(t.subject.reference, r'/(?:Patient)/[^/?#]+(?:/_history/[^/?#]+)?(?:[?#].*)?$'), FALSE))")]
+    [InlineData(
+        "Encounter?practitioner:missing=false",
+        "EXISTS (SELECT 1 FROM UNNEST(t.participant) AS c1 WHERE (c1.individual.practitionerId IS NOT NULL OR IFNULL(REGEXP_CONTAINS(c1.individual.reference, r'/(?:Practitioner)/[^/?#]+(?:/_history/[^/?#]+)?(?:[?#].*)?$'), FALSE)))")]
+    public void Missing_on_a_narrowed_reference_counts_an_absolute_url_to_an_allowed_type(string query, string expected) =>
+        Assert.Equal(expected, Where(query));
+
     [Fact]
     public void Above_on_a_reference_has_no_sql() =>
         Assert.StartsWith("subject:above has no SQL", NoSql("Observation?subject:above=Patient/23").Text, StringComparison.Ordinal);
@@ -221,9 +232,6 @@ public class ReferenceTests
     public void A_canonical_by_id_has_no_sql() =>
         Assert.StartsWith("questionnaire has no SQL", NoSql("QuestionnaireResponse?questionnaire=Questionnaire/phq-9").Text, StringComparison.Ordinal);
 
-    // Ruling AD. BigQuery refuses another table inside an UNNEST of the outer row once the rest nests arrays, such as
-    // given inside name. It cannot de-correlate it. A chain through a repeating reference is a semi-join on the row's id
-    // instead. It is correlated to nothing outside. The dry runs on a test export pass with this form.
     private static string StartsWith(string column, string value) =>
         $"STARTS_WITH(LOWER(REGEXP_REPLACE(NORMALIZE({column}, NFD), r'\\pM', '')), LOWER(REGEXP_REPLACE(NORMALIZE('{value}', NFD), r'\\pM', '')))";
 
@@ -238,6 +246,9 @@ public class ReferenceTests
     private static string OrganizationName(string row, int c, string value) =>
         $"({StartsWith($"{row}.name", value)} OR EXISTS (SELECT 1 FROM UNNEST({row}.alias) AS c{c} WHERE {StartsWith($"c{c}", value)}))";
 
+    // Ruling AD. BigQuery refuses another table inside a correlated subquery when it cannot de-correlate it. A table
+    // inside an UNNEST of the outer row is such a case once the rest nests arrays, such as given inside name. A chain
+    // through a repeating reference is a semi-join on the row's id. It refers to nothing outside.
     [Fact]
     public void A_chain_through_a_repeating_reference_is_a_semi_join_on_the_row_id() =>
         Assert.Equal(

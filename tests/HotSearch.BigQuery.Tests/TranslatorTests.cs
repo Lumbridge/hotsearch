@@ -88,14 +88,15 @@ public class TranslatorTests
         Assert.EndsWith("\nWHERE " + expected, Sql.Query(query).Sql!.Readable);
 
     [Theory]
-    // Condition.subject.where(resolve() is Patient). A Condition about a Group has a subject but no patient.
-    [InlineData("Condition?patient:missing=false", "t.subject.patientId IS NOT NULL")]
-    [InlineData("Condition?patient:missing=true", "t.subject.patientId IS NULL")]
+    // Condition.subject.where(resolve() is Patient). A Condition about a Group has a subject but no patient. A
+    // reference to a patient is a typed id or an absolute URL whose type is Patient.
+    [InlineData("Condition?patient:missing=false", "(t.subject.patientId IS NOT NULL OR IFNULL(REGEXP_CONTAINS(t.subject.reference, r'/(?:Patient)/[^/?#]+(?:/_history/[^/?#]+)?(?:[?#].*)?$'), FALSE))")]
+    [InlineData("Condition?patient:missing=true", "NOT (t.subject.patientId IS NOT NULL OR IFNULL(REGEXP_CONTAINS(t.subject.reference, r'/(?:Patient)/[^/?#]+(?:/_history/[^/?#]+)?(?:[?#].*)?$'), FALSE))")]
     // Encounter.participant.individual.where(resolve() is Practitioner). A RelatedPerson is not a practitioner.
     [InlineData("Encounter?practitioner:missing=true",
-        "NOT EXISTS (SELECT 1 FROM UNNEST(t.participant) AS c1 WHERE c1.individual.practitionerId IS NOT NULL)")]
+        "NOT EXISTS (SELECT 1 FROM UNNEST(t.participant) AS c1 WHERE (c1.individual.practitionerId IS NOT NULL OR IFNULL(REGEXP_CONTAINS(c1.individual.reference, r'/(?:Practitioner)/[^/?#]+(?:/_history/[^/?#]+)?(?:[?#].*)?$'), FALSE)))")]
     // Account.subject repeats. Its length alone would count a subject that is a Device.
-    [InlineData("Account?patient:missing=true", "NOT EXISTS (SELECT 1 FROM UNNEST(t.subject) AS c1 WHERE c1.patientId IS NOT NULL)")]
+    [InlineData("Account?patient:missing=true", "NOT EXISTS (SELECT 1 FROM UNNEST(t.subject) AS c1 WHERE (c1.patientId IS NOT NULL OR IFNULL(REGEXP_CONTAINS(c1.reference, r'/(?:Patient)/[^/?#]+(?:/_history/[^/?#]+)?(?:[?#].*)?$'), FALSE)))")]
     // Condition.subject allows Patient and Group, every type its column has. The struct is tested.
     [InlineData("Condition?subject:missing=false", "t.subject IS NOT NULL")]
     public void Missing_on_a_reference_tests_only_the_types_the_parameter_allows(string query, string expected) =>
