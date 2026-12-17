@@ -1,0 +1,11 @@
+# FHIR searches over the one-record-of-each-type synthetic bundle. One per line.
+Composition?date=2024-01-10
+Composition?status=amended
+Composition?title:exact=x
+Group?type=animal
+Group?actual=true
+Encounter?class=x
+Patient?_id=min-patient
+Patient?_has:Observation:subject:status=final
+Patient?_summary=count
+Patient?_id:missing=false

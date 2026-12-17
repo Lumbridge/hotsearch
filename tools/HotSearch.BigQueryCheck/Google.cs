@@ -111,6 +111,17 @@ internal static class Google
             return message.GetString() ?? "No message.";
         }
 
+        // A Healthcare search error is an OperationOutcome. Its diagnostics say what is not supported.
+        if (document.RootElement.ValueKind == JsonValueKind.Object
+            && document.RootElement.TryGetProperty("issue", out var issues)
+            && issues.ValueKind == JsonValueKind.Array
+            && issues.GetArrayLength() > 0
+            && issues[0].TryGetProperty("diagnostics", out var diagnostics)
+            && diagnostics.ValueKind == JsonValueKind.String)
+        {
+            return diagnostics.GetString() ?? "No message.";
+        }
+
         return "No error message in the response.";
     }
 }

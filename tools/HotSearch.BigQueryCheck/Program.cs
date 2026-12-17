@@ -17,6 +17,13 @@ const string Usage = """
           Creates the BigQuery dataset if missing. Exports with the ANALYTICS_V2 schema. Waits for the end.
       columns --to <bigquery dataset> --out <csv>
           Writes table_name,field_path,data_type for every column of the dataset.
+      dry-run --to <bigquery dataset> --queries <file>[,<file>...] [--out <tsv>]
+          Writes SQL for one criterion of every R4 search parameter and for each FHIR query in the files.
+          Sends the readable SQL and the parameterized SQL of each as a free dry run. Lists every one that BigQuery
+          rejects. A line of a file is a FHIR query. A line that starts with # is ignored.
+      compare --dataset <healthcare dataset> --store <fhir store> --to <bigquery dataset> --queries <file> [--out <tsv>]
+          Runs each FHIR query of the file as a search on the store and as SQL on the export. Prints one line for each.
+          It reports the resource ids that only one side finds. A _summary=count query compares the totals.
 
     Sign in first with: gcloud auth login
     """;
@@ -34,8 +41,11 @@ var required = args[0] switch
     "load" => ["project", "location", "dataset", "store", "bundle"],
     "export" => ["project", "location", "dataset", "store", "to"],
     "columns" => ["project", "location", "to", "out"],
+    "dry-run" => ["project", "location", "to", "queries"],
+    "compare" => ["project", "location", "dataset", "store", "to", "queries"],
     _ => null,
 };
+string[] optional = args[0] is "dry-run" or "compare" ? ["out"] : [];
 if (required is null)
 {
     Console.Error.WriteLine("Unknown command.");
@@ -47,7 +57,7 @@ var options = new Dictionary<string, string>(StringComparer.Ordinal);
 for (var i = 1; i < args.Length; i++)
 {
     if (!args[i].StartsWith("--", StringComparison.Ordinal) || i + 1 >= args.Length
-        || !required.Contains(args[i][2..]) || !options.TryAdd(args[i][2..], args[i + 1]))
+        || !(required.Contains(args[i][2..]) || optional.Contains(args[i][2..])) || !options.TryAdd(args[i][2..], args[i + 1]))
     {
         Console.Error.WriteLine("An option is bad or repeated. Or a value is missing.");
         Console.Error.WriteLine(Usage);
@@ -74,6 +84,8 @@ try
         "create-store" => run.CreateStoreAsync(),
         "load" => run.LoadAsync(),
         "export" => run.ExportAsync(),
+        "dry-run" => run.DryRunAsync(),
+        "compare" => run.CompareAsync(),
         _ => run.ColumnsAsync(),
     });
     return 0;

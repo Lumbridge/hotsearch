@@ -3,4 +3,7 @@
     <OutputType>Exe</OutputType>
     <IsPackable>false</IsPackable>
   </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/HotSearch.BigQuery/HotSearch.BigQuery.csproj" />
+  </ItemGroup>
 </Project>

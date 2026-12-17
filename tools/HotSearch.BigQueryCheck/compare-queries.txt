@@ -1,0 +1,79 @@
+# FHIR searches over the synthetic UK Core bundle. One per line. A line that starts with # is ignored.
+# Token
+Patient?gender=female
+Patient?gender:not=female
+Patient?gender=male,female
+Patient?gender:missing=false
+Patient?active:missing=true
+Observation?code=http://snomed.info/sct|364075005
+Observation?code=364075005
+Observation?code:not=http://snomed.info/sct|364075005
+Observation?code:text=heart
+Patient?identifier=https://fhir.nhs.uk/Id/nhs-number|9000000009
+Encounter?class=http://terminology.hl7.org/CodeSystem/v3-ActCode|IMP
+Observation?_id=uk-obs-hr,uk-obs-sys
+# String
+Patient?family=synth
+Patient?family:exact=Synthetic
+Patient?family:exact=synthetic
+Patient?name:contains=nthet
+Patient?given=ALEX
+Patient?address-city:missing=true
+# Dates of each precision and prefix
+Patient?birthdate=1975
+Patient?birthdate=1975-06
+Patient?birthdate=ne1975-06-15
+Patient?birthdate=gt1975-06-15
+Patient?birthdate=le1975-06-15
+Patient?birthdate=sa1975-05
+Patient?birthdate=eb1976
+Patient?birthdate=ap1975-06-15
+Observation?date=2024-01-10
+Observation?date=2024-01-11
+Observation?date=ge2024-01-10T09:00:00Z
+Observation?date=lt2024-01-10T09:03:00Z
+Observation?date=gt2024-01-10T09:04:00Z
+Observation?date=2024-01-10T09:00:00Z
+Encounter?date=2024-01
+Encounter?date=ge2024-02-01
+Encounter?date=sa2024-01-30
+Patient?_lastUpdated=gt2000-01-01
+# Quantities
+Observation?value-quantity=72
+Observation?value-quantity=gt70
+Observation?value-quantity=lt100|http://unitsofmeasure.org|/min
+Observation?value-quantity=128||mm[Hg]
+Observation?value-quantity=ap72
+Observation?value-quantity=ne72
+Observation?value-quantity=le64|http://unitsofmeasure.org|/min
+# References and chains
+Observation?subject=Patient/uk-pat-1
+Observation?patient=uk-pat-1
+Observation?subject=https://example.org/fhir/Patient/uk-pat-2
+Observation?subject:Patient=uk-pat-1
+Observation?subject:missing=true
+Observation?subject.family=Synthetic
+Observation?patient.name=alex
+Observation?subject:Patient.gender=female
+Encounter?patient.birthdate=1975
+# _has
+Patient?_has:Observation:patient:code=http://snomed.info/sct|364075005
+Patient?_has:Observation:patient:code=http://snomed.info/sct|364075005&_has:Observation:patient:status=final
+Patient?_has:Observation:patient:code=http://snomed.info/sct|72313002
+# Compartments
+Patient/uk-pat-1/Observation
+Patient/uk-pat-1/Encounter?status=finished
+Patient/uk-pat-1/Observation?_summary=count
+# Composites
+Observation?code-value-quantity=http://snomed.info/sct|364075005$gt70
+Observation?component-code-value-quantity=http://snomed.info/sct|271649006$gt100
+Observation?code-value-quantity=http://snomed.info/sct|271649006$lt100
+# Sort and count
+Observation?_sort=-date&_count=2
+Observation?_sort=value-quantity&_count=3
+Patient?_sort=birthdate
+# Counts
+Observation?_summary=count
+Observation?status=final&_summary=count
+Patient?birthdate=gt1970&_summary=count
+Encounter?_summary=count
