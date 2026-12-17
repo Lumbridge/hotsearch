@@ -137,6 +137,23 @@ internal sealed class WriterContext
         }
     }
 
+    /// <summary>The number of columns used so far, for <see cref="ResetUsed"/>.</summary>
+    public int UsedMark() => _used.Count;
+
+    /// <summary>
+    /// Forgets the columns used after the mark. A writer calls it with the text it takes out, so that
+    /// <see cref="UsedColumns"/> lists only the columns of the SQL that is kept.
+    /// </summary>
+    public void ResetUsed(int mark)
+    {
+        for (var i = _used.Count - 1; i >= mark; i--)
+        {
+            _usedSet.Remove(_used[i]);
+        }
+
+        _used.RemoveRange(mark, _used.Count - mark);
+    }
+
     /// <summary>The definition of a search parameter of a resource type. Null when it has none.</summary>
     public ParameterDefinition? Definition(string resourceType, string code) => Definitions.Find(resourceType, code);
 

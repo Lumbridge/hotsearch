@@ -142,6 +142,19 @@ public class WriterTests
     }
 
     [Fact]
+    public void A_path_left_out_does_not_count_as_a_used_column()
+    {
+        var (context, sql) = Start();
+        PathWriter write = (c, row, path, _, s) =>
+        {
+            c.Use("Patient", path.Steps[0].Name);
+            return path.Type == "Timing" ? c.LeaveOut() : Fake(c, row, path, null!, s);
+        };
+        Assert.True(RequestWriter.TryWritePaths(context, "t", [Path("a"), Path("b", "Timing"), Path("c")], Criterion(null), sql, write));
+        Assert.Equal([("Patient", "a"), ("Patient", "c")], context.UsedColumns);
+    }
+
+    [Fact]
     public void A_path_left_out_under_not_is_an_error()
     {
         var (context, sql) = Start();

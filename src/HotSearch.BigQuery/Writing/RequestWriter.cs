@@ -101,7 +101,25 @@ internal sealed class RequestWriter
 
         CheckIncludes(context, request.Includes, count);
         CheckOptions(context, request.Options, count, records, sql);
+        CheckColumns(context);
         return new WriteResult(context.HasErrors ? null : sql.ToQuery(), context.Messages, context.UsedColumns);
+    }
+
+    // With a column list every column of the SQL must be in it. A request that has an error has no SQL to check.
+    private void CheckColumns(WriterContext context)
+    {
+        if (_options.Columns is not { } columns || context.HasErrors)
+        {
+            return;
+        }
+
+        foreach (var (table, fieldPath) in context.UsedColumns.ToList())
+        {
+            if (!columns.Has(table, fieldPath))
+            {
+                context.Error(BigQueryMessageCodes.MissingColumn, $"The column list has no {fieldPath} in the {table} table.");
+            }
+        }
     }
 
     // What a SELECT returns: the records, their count or a row with the type's name and its count.
@@ -318,6 +336,7 @@ internal sealed class RequestWriter
         foreach (var path in paths)
         {
             var start = sql.Mark();
+            var usedStart = context.UsedMark();
             if (written > 0)
             {
                 sql.Sql(not ? " AND " : " OR ");
@@ -346,6 +365,7 @@ internal sealed class RequestWriter
                 }
 
                 sql.Reset(start);
+                context.ResetUsed(usedStart);
                 if (!leftOut.Contains(path.Type))
                 {
                     leftOut.Add(path.Type);
