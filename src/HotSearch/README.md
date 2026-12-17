@@ -26,6 +26,9 @@ Console.WriteLine(explanation.English);  // observations for patient 23, newest 
 When the outcome is `Ambiguous`, `result.Readings` has each query that the text can mean, with English that gives
 only that query.
 
+`translator.Interpret(text)` gives the requests that the text means before they are written as FHIR queries. It is
+for another output such as SQL: a request there can have a breakdown, which no FHIR query can ask.
+
 - [Try it in the browser](https://lumbridge.github.io/hotsearch/)
 - [What it understands, its rules and its limits](https://github.com/Lumbridge/hotsearch#readme)
 - The command line is the .NET tool [HotSearch.Cli](https://www.nuget.org/packages/HotSearch.Cli).

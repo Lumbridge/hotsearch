@@ -384,6 +384,9 @@ open.
   default dataset. They never put in a placeholder dataset.
 - **R231** A request with a breakdown has no FHIR query. `Translate` refuses it with `breakdown-needs-sql`. The model
   is `Breakdown` with groups, measures and a top N. A measure can name a unit.
+- **R232** `Interpret` is the core's step for outputs other than a FHIR query. It gives the requests that English
+  means with their English and messages. `Translate` is `Interpret` and a FHIR query for each reading. Only for a FHIR
+  query does the validator refuse a breakdown. The English of a reading is always read back as `Interpret` reads it.
 
 ## Tests
 

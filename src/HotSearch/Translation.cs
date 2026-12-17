@@ -43,3 +43,26 @@ public sealed record Explanation(string? English, SearchRequest? Request, IReadO
 /// </param>
 public sealed record Translation(
     Outcome Outcome, SearchRequest? Request, SearchQuery? Query, IReadOnlyList<Reading> Readings, IReadOnlyList<Message> Messages);
+
+/// <summary>One meaning of a text, before it is written as a FHIR query.</summary>
+/// <param name="English">English that gives only this request. Empty when there is none. A message then says why.</param>
+/// <param name="Request">The request.</param>
+/// <param name="Messages">
+/// The warnings and notes of this reading that not every reading has. With those of <see cref="Interpretation.Messages"/>
+/// they are everything about it.
+/// </param>
+public sealed record RequestReading(string English, SearchRequest Request, IReadOnlyList<Message> Messages);
+
+/// <summary>
+/// The requests that a text means, before they are written as FHIR queries. It is for an output such as SQL. A request
+/// here can have a breakdown, which no FHIR query can ask.
+/// </summary>
+/// <param name="Outcome">Whether the text gave one request, several or none.</param>
+/// <param name="Request">The request when the outcome is <see cref="Outcome.Success"/>. Else null.</param>
+/// <param name="Readings">One item on success. Two or more when ambiguous. None when failed.</param>
+/// <param name="Messages">
+/// On success, the warnings and notes of the reading. When ambiguous, only the messages that every reading has. When
+/// failed, at least one error.
+/// </param>
+public sealed record Interpretation(
+    Outcome Outcome, SearchRequest? Request, IReadOnlyList<RequestReading> Readings, IReadOnlyList<Message> Messages);

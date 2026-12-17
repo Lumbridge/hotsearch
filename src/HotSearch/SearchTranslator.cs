@@ -53,14 +53,53 @@ public sealed class SearchTranslator
     public Translation Translate(string text)
     {
         ArgumentNullException.ThrowIfNull(text);
-        var translation = Translate(text, m => Translate(Replaced(text, m), null).Outcome != Outcome.Failed);
-        if (translation.Readings.Count == 0)
+
+        // A FHIR query for each reading (R232).
+        var interpretation = Interpret(text, forQuery: true);
+        List<Reading> readings = [.. interpretation.Readings.Select(r => new Reading(r.English, r.Request, QueryWriter.Write(r.Request), r.Messages))];
+        return new Translation(
+            interpretation.Outcome,
+            interpretation.Request,
+            interpretation.Request is null ? null : readings[0].Query,
+            readings.AsReadOnly(),
+            interpretation.Messages);
+    }
+
+    /// <summary>
+    /// The requests that English means, before they are written as FHIR queries. For an output such as SQL. A request
+    /// can have a breakdown here.
+    /// </summary>
+    /// <param name="text">The English, such as <c>patients named Smith</c>.</param>
+    /// <returns>The request when there is one. The readings and the messages.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="text"/> is null.</exception>
+    public Interpretation Interpret(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        return Interpret(text, forQuery: false);
+    }
+
+    // The requests of a text with English for each reading. ForQuery is true when the output is a FHIR query. The
+    // validator then refuses a breakdown.
+    private Interpretation Interpret(string text, bool forQuery)
+    {
+        var interpretation = Interpret(text, m => Gives(Replaced(text, m), forQuery), forQuery);
+        if (interpretation.Readings.Count == 0)
         {
-            return translation;
+            return interpretation;
         }
 
-        var english = EnglishWriter.Writer(_vocabulary, _maxTextLength).WriteAll([.. translation.Readings.Select(r => r.Request)]);
-        return translation with { Readings = [.. translation.Readings.Zip(english, WithEnglish)] };
+        var english = EnglishWriter.Writer(_vocabulary, _maxTextLength).WriteAll([.. interpretation.Readings.Select(r => r.Request)]);
+        return interpretation with { Readings = [.. interpretation.Readings.Zip(english, WithEnglish)] };
+    }
+
+    // True when the text with a suggestion gives a request. For a FHIR query a text that gives a breakdown counts too. Its
+    // error then says that SQL answers it.
+    private bool Gives(string text, bool forQuery)
+    {
+        var interpretation = Interpret(text, null, forQuery);
+        var errors = interpretation.Messages.Where(m => m.Severity == Severity.Error).ToList();
+        return interpretation.Outcome != Outcome.Failed
+            || (errors.Count > 0 && errors.TrueForAll(m => m.Code == MessageCodes.BreakdownNeedsSql));
     }
 
     /// <summary>Explains a query in English, the opposite of <see cref="Translate(string)"/>.</summary>
@@ -94,12 +133,12 @@ public sealed class SearchTranslator
     private static readonly Message NoEnglish = new(
         Severity.Warning, MessageCodes.NoEnglish, "No English was found that gives exactly this search, within the limits for its length and for the work to check it, so none is shown.", 0, 0, []);
 
-    private static Reading WithEnglish(Reading reading, string? english) =>
+    private static RequestReading WithEnglish(RequestReading reading, string? english) =>
         english is not null ? reading with { English = english } : reading with { Messages = [.. reading.Messages, NoEnglish] };
 
     /// <summary>
-    /// What a text gives, as <see cref="Translate(string)"/> reads it, until it is certain that it is not only the expected
-    /// request.
+    /// What a text gives, as <see cref="Interpret(string)"/> reads it, until it is certain that it is not only the expected
+    /// request. A breakdown is a request here too. Its English can then be checked.
     /// </summary>
     /// <param name="text">The text.</param>
     /// <param name="expected">The request that it should give.</param>
@@ -134,7 +173,7 @@ public sealed class SearchTranslator
 
                 var isExpected = request == expected;
                 if ((found && isExpected && draft.ListCondition is not null)
-                    || Problems(request, criteria, vocabulary.Definitions).Exists(m => m.Severity == Severity.Error))
+                    || Problems(request, criteria, vocabulary.Definitions, forQuery: false).Exists(m => m.Severity == Severity.Error))
                 {
                     continue;
                 }
@@ -167,8 +206,9 @@ public sealed class SearchTranslator
     private static string Replaced(string text, Message message) =>
         string.Concat(text.AsSpan(0, message.Start), message.Suggestions[0], text.AsSpan(message.Start + message.Length));
 
-    // Translates says whether the text with the suggestion of a message translates, or is null not to look.
-    private Translation Translate(string text, Func<Message, bool>? translates)
+    // Keeps says whether to keep the suggestion of a message. It is null not to look. ForQuery is true when the output is a
+    // FHIR query.
+    private Interpretation Interpret(string text, Func<Message, bool>? keeps, bool forQuery)
     {
         if (text.Length > _maxTextLength)
         {
@@ -181,10 +221,11 @@ public sealed class SearchTranslator
                 []));
         }
 
-        return Translate(text, translates, _vocabulary, _clock.GetLocalNow());
+        return Interpret(text, keeps, _vocabulary, _clock.GetLocalNow(), forQuery);
     }
 
-    private static Translation Translate(string text, Func<Message, bool>? translates, Vocabulary vocabulary, DateTimeOffset now)
+    private static Interpretation Interpret(
+        string text, Func<Message, bool>? keeps, Vocabulary vocabulary, DateTimeOffset now, bool forQuery)
     {
         var (tokens, error) = Tokenizer.Tokenize(text);
         if (error is not null)
@@ -221,11 +262,11 @@ public sealed class SearchTranslator
 
                 return (request, d.MessagesInOrder(), d.CriteriaInOrder());
             });
-            var translation = Choose(parses, vocabulary.Definitions, parser.Failure, translates);
-            return translation is { Outcome: Outcome.Success, Request: { } chosen } && !plain.Contains(chosen)
+            var interpretation = Choose(parses, vocabulary.Definitions, parser.Failure, keeps, forQuery);
+            return interpretation is { Outcome: Outcome.Success, Request: { } chosen } && !plain.Contains(chosen)
                 && listConditions.TryGetValue(chosen, out var listCondition)
                 ? Failed(listCondition)
-                : translation;
+                : interpretation;
         }
         catch (TooComplexException)
         {
@@ -247,12 +288,14 @@ public sealed class SearchTranslator
     /// <param name="parses">Each complete parse, with its messages from the parser.</param>
     /// <param name="definitions">The definitions, for the validator.</param>
     /// <param name="failure">The message when no parse is complete.</param>
-    /// <param name="translates">Says whether the text with the suggestion of an error translates, or null to give none.</param>
-    internal static Translation Choose(
+    /// <param name="keeps">Says whether to keep the suggestion of an error. Null gives none.</param>
+    /// <param name="forQuery">True when the output is a FHIR query. The validator then refuses a breakdown.</param>
+    internal static Interpretation Choose(
         IEnumerable<(SearchRequest Request, IReadOnlyList<Message> Messages, IReadOnlyList<ParsedCriterion> Criteria)> parses,
         FhirDefinitions definitions,
         Func<Message> failure,
-        Func<Message, bool>? translates = null)
+        Func<Message, bool>? keeps = null,
+        bool forQuery = true)
     {
         var readings = new List<(SearchRequest Request, List<Message> Messages)>();
         var index = new Dictionary<SearchRequest, int>();
@@ -263,7 +306,7 @@ public sealed class SearchTranslator
         while (parse.MoveNext())
         {
             var (request, parserMessages, criteria) = parse.Current;
-            var problems = Problems(request, criteria, definitions);
+            var problems = Problems(request, criteria, definitions, forQuery);
             var errors = problems.Count(m => m.Severity == Severity.Error);
             if (errors > 0)
             {
@@ -279,7 +322,7 @@ public sealed class SearchTranslator
             // something else (R143).
             if (criteria.FirstOrDefault(c => c.Refused is not null) is { Refused: { } refused, RefusedWithSuggestion: var suggested })
             {
-                return Failed(translates is null ? refused : suggested.FirstOrDefault(translates) ?? refused);
+                return Failed(keeps is null ? refused : suggested.FirstOrDefault(keeps) ?? refused);
             }
 
             var messages = parserMessages.Concat(problems).Distinct(MessageComparer.Instance).ToList();
@@ -297,7 +340,7 @@ public sealed class SearchTranslator
             readings.Add((request, messages));
             if (readings.Count == MaxReadings)
             {
-                more = MoreReadings(parse, index, definitions);
+                more = MoreReadings(parse, index, definitions, forQuery);
                 break;
             }
         }
@@ -305,14 +348,13 @@ public sealed class SearchTranslator
         if (readings.Count == 0)
         {
             return rejected is not null
-                ? new Translation(Outcome.Failed, null, null, [], rejected)
+                ? new Interpretation(Outcome.Failed, null, [], rejected)
                 : Failed(failure());
         }
 
         if (readings is [var (chosen, its)])
         {
-            var query = QueryWriter.Write(chosen);
-            return new Translation(Outcome.Success, chosen, query, [new Reading(string.Empty, chosen, query, [])], its.AsReadOnly());
+            return new Interpretation(Outcome.Success, chosen, [new RequestReading(string.Empty, chosen, [])], its.AsReadOnly());
         }
 
         // The messages that every reading has.
@@ -320,14 +362,14 @@ public sealed class SearchTranslator
         var shared = readings[0].Messages.Select(RecordGrouping.WithoutQuery).Where(m => each.TrueForAll(e => e.Contains(m))).ToList();
         var inAll = shared.ToHashSet(MessageComparer.Instance);
         var all = readings
-            .Select(r => new Reading(string.Empty, r.Request, QueryWriter.Write(r.Request), [.. r.Messages.Where(m => !inAll.Contains(RecordGrouping.WithoutQuery(m)))]))
+            .Select(r => new RequestReading(string.Empty, r.Request, [.. r.Messages.Where(m => !inAll.Contains(RecordGrouping.WithoutQuery(m)))]))
             .ToList();
         if (more is not null && !inAll.Contains(more))
         {
             shared.Add(more);
         }
 
-        return new Translation(Outcome.Ambiguous, null, null, all.AsReadOnly(), shared.AsReadOnly());
+        return new Interpretation(Outcome.Ambiguous, null, all.AsReadOnly(), shared.AsReadOnly());
 
         static int Warnings(List<Message> messages) => messages.Count(m => m.Severity == Severity.Warning);
     }
@@ -337,7 +379,8 @@ public sealed class SearchTranslator
     private static Message? MoreReadings(
         IEnumerator<(SearchRequest Request, IReadOnlyList<Message> Messages, IReadOnlyList<ParsedCriterion> Criteria)> parse,
         Dictionary<SearchRequest, int> shown,
-        FhirDefinitions definitions)
+        FhirDefinitions definitions,
+        bool forQuery)
     {
         string text;
         try
@@ -350,7 +393,7 @@ public sealed class SearchTranslator
                 }
 
                 var (request, _, criteria) = parse.Current;
-                if (!shown.ContainsKey(request) && !Problems(request, criteria, definitions).Exists(m => m.Severity == Severity.Error))
+                if (!shown.ContainsKey(request) && !Problems(request, criteria, definitions, forQuery).Exists(m => m.Severity == Severity.Error))
                 {
                     text = $"The text has more readings than the {MaxReadings} shown.";
                     break;
@@ -366,8 +409,10 @@ public sealed class SearchTranslator
     }
 
     // The validator's messages, at their places in the text. The conditions in a filter that an "or" gave are checked as the
-    // ordinary conditions they are in the text, those that must all match together.
-    private static List<Message> Problems(SearchRequest request, IReadOnlyList<ParsedCriterion> criteria, FhirDefinitions definitions)
+    // ordinary conditions they are in the text, those that must all match together. ForQuery is true when the output is a
+    // FHIR query.
+    private static List<Message> Problems(
+        SearchRequest request, IReadOnlyList<ParsedCriterion> criteria, FhirDefinitions definitions, bool forQuery)
     {
         var groups = new List<IReadOnlyList<ParsedCriterion>> { criteria };
         if (criteria.Any(c => c.Conditions is not null))
@@ -378,7 +423,8 @@ public sealed class SearchTranslator
         return
         [
             .. groups.SelectMany(group => RequestValidator
-                .ValidateWithSources(groups.Count == 1 ? request : request with { Criteria = [.. group.Select(c => c.Criterion)] }, definitions, strict: true)
+                .ValidateWithSources(
+                    groups.Count == 1 ? request : request with { Criteria = [.. group.Select(c => c.Criterion)] }, definitions, strict: true, forQuery)
                 .Select(m => Locate(m.Message, m.Source, group)))
                 .Distinct(MessageComparer.Instance),
         ];
@@ -444,7 +490,7 @@ public sealed class SearchTranslator
             : message with { Start = parsed.Start, Length = parsed.Length, Suggestions = [] };
     }
 
-    private static Translation Failed(Message message) => new(Outcome.Failed, null, null, [], [message]);
+    private static Interpretation Failed(Message message) => new(Outcome.Failed, null, [], [message]);
 
     // Messages are equal when their fields and suggestions are equal.
     private sealed class MessageComparer : IEqualityComparer<Message>
