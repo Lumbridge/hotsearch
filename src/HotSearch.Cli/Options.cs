@@ -12,6 +12,18 @@ internal sealed class Options
     /// <summary>True for <c>--post</c>: print a POST search.</summary>
     public bool Post { get; private set; }
 
+    /// <summary>True for <c>--parameterized</c>: print the SQL with query parameters.</summary>
+    public bool Parameterized { get; private set; }
+
+    /// <summary>The <c>--dataset</c> value, or null.</summary>
+    public string? Dataset { get; private set; }
+
+    /// <summary>The <c>--mapping</c> value: the path of a mappings file, or null.</summary>
+    public string? Mapping { get; private set; }
+
+    /// <summary>The <c>--columns</c> value: the path of a column list, or null.</summary>
+    public string? Columns { get; private set; }
+
     /// <summary>True for <c>--help</c>.</summary>
     public bool Help { get; private set; }
 
@@ -58,7 +70,10 @@ internal sealed class Options
                 case "--post":
                     options.Post = true;
                     break;
-                case "--fhir" or "--server":
+                case "--parameterized":
+                    options.Parameterized = true;
+                    break;
+                case "--fhir" or "--server" or "--dataset" or "--mapping" or "--columns":
                     if (i + 1 == args.Count)
                     {
                         options.Problem = $"{arg} needs a value. See hotsearch --help.";
@@ -81,6 +96,18 @@ internal sealed class Options
         if (option == "--server")
         {
             Servers.Add(value);
+        }
+        else if (option == "--dataset")
+        {
+            Dataset = value;
+        }
+        else if (option == "--mapping")
+        {
+            Mapping = value;
+        }
+        else if (option == "--columns")
+        {
+            Columns = value;
         }
         else if (value.Equals("stu3", StringComparison.OrdinalIgnoreCase))
         {

@@ -913,4 +913,74 @@ public sealed partial class CommandLineTests
         Assert.Equal("", result.Out);
         Assert.Contains("params", result.Err);
     }
+
+    [Fact]
+    public void Sql_prints_the_query()
+    {
+        var result = Run(["sql", "how many patients", "--dataset", "my-project.fhir_export"]);
+        Assert.Equal(0, result.Code);
+        Assert.Equal(["SELECT COUNT(*) AS count", "FROM `my-project.fhir_export.Patient` AS t"], result.OutLines);
+    }
+
+    [Fact]
+    public void Sql_reads_a_query_when_the_text_looks_like_one() =>
+        Assert.Contains("WHERE t.gender = 'male'", Run(["sql", "Patient?gender=male"]).Out);
+
+    [Fact]
+    public void Sql_with_a_server_is_an_error() =>
+        Assert.Equal(1, Run(["sql", "how many patients", "--server", "google"]).Code);
+
+    [Fact]
+    public void A_bad_dataset_is_an_error() =>
+        Assert.Equal(1, Run(["sql", "how many patients", "--dataset", "x`;DROP"]).Code);
+
+    [Fact]
+    public void Sql_without_a_dataset_uses_the_placeholder() =>
+        Assert.Contains("`my-project.fhir_export.Patient`", Run(["sql", "how many patients"]).Out);
+
+    [Fact]
+    public void Sql_parameterized_prints_the_parameters_after_a_blank_line()
+    {
+        var result = Run(["sql", "Patient?gender=male", "--parameterized"]);
+        Assert.Equal(0, result.Code);
+        Assert.Contains("\n\n", result.Out);
+        Assert.Contains("p1 STRING male", result.OutLines);
+        Assert.DoesNotContain("'male'", result.Out);
+    }
+
+    [Fact]
+    public void Sql_parameterized_writes_a_value_with_a_new_line_on_one_line()
+    {
+        var result = Run(["sql", "Patient?family=a%0Ab", "--parameterized"]);
+        Assert.Equal(0, result.Code);
+        Assert.Contains(result.OutLines, l => l.StartsWith("p1 STRING \"", StringComparison.Ordinal) && l.Contains("\\n", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Sql_with_a_missing_mapping_file_is_an_error()
+    {
+        var result = Run(["sql", "how many patients", "--mapping", "no-such-mapping.json"]);
+        Assert.Equal(1, result.Code);
+        Assert.Equal("", result.Out);
+        Assert.Contains("no-such-mapping.json", result.Err);
+    }
+
+    [Fact]
+    public void Sql_with_a_bad_mapping_file_is_an_error()
+    {
+        using var folder = new TempFolder();
+        var result = Run(["sql", "how many patients", "--mapping", folder.Write("m.json", "[1]")]);
+        Assert.Equal(1, result.Code);
+        Assert.Equal("", result.Out);
+        Assert.StartsWith("error:", result.Err, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Sql_with_a_bad_columns_file_is_an_error()
+    {
+        using var folder = new TempFolder();
+        var result = Run(["sql", "how many patients", "--columns", folder.Write("c.txt", "not a column list")]);
+        Assert.Equal(1, result.Code);
+        Assert.Equal("", result.Out);
+    }
 }

@@ -12,9 +12,13 @@
     <None Include="README.md" Pack="true" PackagePath="/" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="../Shared/QueryLook.cs" Link="QueryLook.cs" />
+  </ItemGroup>
+  <ItemGroup>
     <InternalsVisibleTo Include="HotSearch.Tests" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../HotSearch/HotSearch.csproj" />
+    <ProjectReference Include="../HotSearch.BigQuery/HotSearch.BigQuery.csproj" />
   </ItemGroup>
 </Project>

@@ -20,7 +20,20 @@ hotsearch "patients named Smith"           prints the query
 hotsearch explain "Patient?name=Smith"     prints the query in English
 hotsearch                                  asks for one text on each line, until exit
 hotsearch params Patient                   lists the search parameters of a type
+hotsearch sql "how many patients"          prints BigQuery SQL (R4)
 hotsearch --help                           shows all the options
+```
+
+The `sql` command writes one BigQuery `SELECT` for the tables that the Google Cloud Healthcare API exports. It takes
+English or a query. `--dataset my-project.fhir_export` names the dataset. Without it the command uses
+`my-project.fhir_export`. `--mapping <file>` gives columns for search parameters. `--columns <file>` gives the columns
+of the dataset. `--parameterized` prints the SQL with query parameters, a blank line and one `name TYPE value` line for
+each parameter.
+
+```
+$ hotsearch sql "how many patients" --dataset my-project.fhir_export
+SELECT COUNT(*) AS count
+FROM `my-project.fhir_export.Patient` AS t
 ```
 
 - [Try it in the browser](https://lumbridge.github.io/hotsearch/)

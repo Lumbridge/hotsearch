@@ -15,6 +15,7 @@ public static class Program
           hotsearch [options]                                Asks for one text on each line, until exit.
           hotsearch [options] explain "Patient?name=Smith"   Prints the query in English.
           hotsearch [options] params Patient                 Lists the search parameters of a resource type.
+          hotsearch [options] sql "how many patients"        Prints BigQuery SQL for a text or a query. R4 only.
 
         Put the whole text in quotes. Put -- before a text that starts with a dash.
         At the prompt, a line explain <query> prints the query in English.
@@ -25,6 +26,11 @@ public static class Program
           --post              Prints a POST _search: the path, a new line and the form body.
           --server <file>     Checks the query against a capability statement (the metadata of a server).
           --server google     Checks the query against the Google Cloud Healthcare API. Can be given twice.
+          --dataset <name>    For sql: the BigQuery dataset, as project.dataset. The default is my-project.fhir_export.
+          --mapping <file>    For sql: a JSON file of columns for search parameters.
+          --columns <file>    For sql: a text file with the columns of the dataset. Every column the SQL uses is checked.
+          --parameterized     For sql: prints the SQL with query parameters, a blank line and one line for each
+                              parameter: name TYPE value. A value with a new line is written as a JSON string.
           --help              Shows this text.
           --version           Shows the version of hotsearch.
 
@@ -38,6 +44,7 @@ public static class Program
     {
         ["explain"] = Explain,
         ["params"] = Parameters,
+        ["sql"] = SqlCommand.Run,
     };
 
     /// <summary>Runs the command line against the real console.</summary>
