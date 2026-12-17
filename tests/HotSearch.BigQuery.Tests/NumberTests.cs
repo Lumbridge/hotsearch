@@ -175,6 +175,26 @@ public class NumberTests
             Where("Encounter?length=ne5.4||d"));
 
     [Fact]
+    public void The_comparator_symbols_are_fixed_text_not_parameters()
+    {
+        var query = Sql.Query("Observation?value-quantity=gt90").Sql!;
+        Assert.Contains("comparator = '<'", query.Parameterized, StringComparison.Ordinal);
+        Assert.All(query.Parameters, p => Assert.Equal("FLOAT64", p.Type));
+        Assert.Equal(3, query.Parameters.Count);
+    }
+
+    [Fact]
+    public void A_unit_on_a_range_target_needs_each_present_end_to_match()
+    {
+        var where = Where("PlanDefinition?context-quantity=5.4||mg");
+        Assert.EndsWith(
+            "AS c2 WHERE (c2.value.`range`.low.value >= 5.35 AND c2.value.`range`.high.value < 5.45 "
+            + "AND (c2.value.`range`.low.value IS NULL OR (c2.value.`range`.low.code = 'mg' OR c2.value.`range`.low.unit = 'mg')) "
+            + "AND (c2.value.`range`.high.value IS NULL OR (c2.value.`range`.high.code = 'mg' OR c2.value.`range`.high.unit = 'mg'))))",
+            where[..^1]);
+    }
+
+    [Fact]
     public void A_range_target_follows_the_same_rules_with_open_ends()
     {
         var open = $"({Low} IS NULL AND {High} IS NOT NULL)";
@@ -223,6 +243,8 @@ public class NumberTests
     [InlineData("1e400")]
     [InlineData("99999999999999999999999999999")]
     [InlineData("1e-40")]
+    [InlineData("1e-2147483648")]
+    [InlineData("1e2147483647")]
     public void A_value_too_large_for_decimal_is_an_error_that_names_the_parameter(string value)
     {
         var result = Write("RiskAssessment", "probability", new OrderedValue(null, value));
@@ -242,7 +264,7 @@ public class NumberTests
     {
         var result = Write("RiskAssessment", "probability", new OrderedValue(null, value));
         Assert.Null(result.Sql);
-        Assert.Equal("probability has no SQL. It is a number that SQL cannot hold here.", Assert.Single(result.Messages).Text);
+        Assert.Equal("probability has no SQL. It is not a number SQL can hold.", Assert.Single(result.Messages).Text);
     }
 
     [Fact]

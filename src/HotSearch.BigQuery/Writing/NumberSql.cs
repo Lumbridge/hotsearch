@@ -198,7 +198,7 @@ internal static partial class NumberSql
         var prefix = read.Prefix ?? Prefix.Eq;
         if (Bounds(read.Text, prefix) is not var (from, to, number, lo, hi))
         {
-            problem = "It is a number that SQL cannot hold here.";
+            problem = "It is not a number SQL can hold.";
             return null;
         }
 
@@ -225,7 +225,7 @@ internal static partial class NumberSql
 
         var exponent = 0;
         var hasExponent = match.Groups[4].Success;
-        if (hasExponent && (!int.TryParse(match.Groups[4].ValueSpan, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out exponent) || Math.Abs(exponent) > MaxDigits))
+        if (hasExponent && (!int.TryParse(match.Groups[4].ValueSpan, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out exponent) || exponent is < -MaxDigits or > MaxDigits))
         {
             return null;
         }
@@ -239,7 +239,7 @@ internal static partial class NumberSql
 
         // The place of the half unit as a power of ten. An exponent form has one more digit than its mantissa shows.
         var halfPlace = hasExponent ? exponent - fraction.Length - 1 : -fraction.Length;
-        if (fraction.Length - exponent > MaxDigits - 1 || halfPlace < -MaxDigits + 1 || halfPlace > MaxDigits - 1)
+        if (fraction.Length - exponent > MaxDigits - 1 || halfPlace is < -MaxDigits + 1 or > MaxDigits - 1)
         {
             return null;
         }
@@ -336,7 +336,7 @@ internal static partial class NumberSql
         sql.Sql("CASE WHEN ");
         context.Column(sql, row, comparator).Sql(" IS NULL THEN ");
         WriteRule(context, sql, row, field, stored, PointRule(search.Prefix, Comparator.None), search, range: false);
-        foreach (var (kind, text) in new[] { (Comparator.Less, "<"), (Comparator.LessOrEqual, "<="), (Comparator.GreaterOrEqual, ">="), (Comparator.Greater, ">") })
+        foreach (var (kind, text) in new[] { (Comparator.Less, "'<'"), (Comparator.LessOrEqual, "'<='"), (Comparator.GreaterOrEqual, "'>='"), (Comparator.Greater, "'>'") })
         {
             var branch = PointRule(search.Prefix, kind);
             if (branch.Special == Special.Never)
@@ -345,7 +345,7 @@ internal static partial class NumberSql
             }
 
             sql.Sql(" WHEN ");
-            context.Column(sql, row, comparator).Sql(" = ").Value(text, SqlType.String).Sql(" THEN ");
+            context.Column(sql, row, comparator).Sql(" = " + text + " THEN ");
             WriteRule(context, sql, row, field, stored, branch, search, range: false);
         }
 
