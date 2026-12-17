@@ -387,6 +387,8 @@ open.
 - **R232** `Interpret` is the core's step for outputs other than a FHIR query. It gives the requests that English
   means with their English and messages. `Translate` is `Interpret` and a FHIR query for each reading. Only for a FHIR
   query does the validator refuse a breakdown. The English of a reading is always read back as `Interpret` reads it.
+  Both keep a suggestion when the text with it gives a request as `Interpret` reads it. A suggestion that leads to a
+  breakdown is kept for a FHIR query too. Its error then says that SQL answers it.
 
 ## Tests
 

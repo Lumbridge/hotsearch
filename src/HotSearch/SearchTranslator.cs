@@ -82,7 +82,7 @@ public sealed class SearchTranslator
     // validator then refuses a breakdown.
     private Interpretation Interpret(string text, bool forQuery)
     {
-        var interpretation = Interpret(text, m => Gives(Replaced(text, m), forQuery), forQuery);
+        var interpretation = Interpret(text, m => Gives(Replaced(text, m)), forQuery);
         if (interpretation.Readings.Count == 0)
         {
             return interpretation;
@@ -92,15 +92,9 @@ public sealed class SearchTranslator
         return interpretation with { Readings = [.. interpretation.Readings.Zip(english, WithEnglish)] };
     }
 
-    // True when the text with a suggestion gives a request. For a FHIR query a text that gives a breakdown counts too. Its
-    // error then says that SQL answers it.
-    private bool Gives(string text, bool forQuery)
-    {
-        var interpretation = Interpret(text, null, forQuery);
-        var errors = interpretation.Messages.Where(m => m.Severity == Severity.Error).ToList();
-        return interpretation.Outcome != Outcome.Failed
-            || (errors.Count > 0 && errors.TrueForAll(m => m.Code == MessageCodes.BreakdownNeedsSql));
-    }
+    // True when the text with a suggestion gives a request as Interpret reads it. Translate and Interpret both use this
+    // check. For a FHIR query a suggestion that leads to a breakdown is kept too. Its error then says that SQL answers it.
+    private bool Gives(string text) => Interpret(text, null, forQuery: false).Outcome != Outcome.Failed;
 
     /// <summary>Explains a query in English, the opposite of <see cref="Translate(string)"/>.</summary>
     /// <param name="query">The query, such as <c>Patient?name=Smith</c>, or an absolute URL.</param>
