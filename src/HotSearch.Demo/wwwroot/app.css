@@ -847,6 +847,13 @@ select {
     background: linear-gradient(90deg, var(--paper-marked) 50%, var(--copy-marked) 50%);
 }
 
+/* An example's English sits against the line, beside the arrow. It then reads as one with the query across the line. */
+.example > .english {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+}
+
 .example .english > p:not(.aside) {
     font-size: 1.1875rem;
     line-height: 1.6;
@@ -930,6 +937,11 @@ footer {
 
 /* On a narrow screen the copy goes under the English. */
 @media (max-width: 54rem) {
+    /* One half under the other: the English starts at the edge like the rest of the page. */
+    .example > .english {
+        align-items: flex-start;
+    }
+
     .sheet {
         background: none;
     }

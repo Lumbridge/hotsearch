@@ -78,6 +78,13 @@
     padding-bottom: .9rem;
 }
 
+/* In a run the English sits against the line, beside the arrow. It then reads as one with what is across the line.
+   Its lines stay ragged on the right, as English is. */
+.command-line .run > .english > pre {
+    width: fit-content;
+    margin-left: auto;
+}
+
 /* English that hotsearch prints reads as English. */
 .command-line .english .printed, .command-line .english .printed code {
     font: 1.1875rem/1.5 var(--form);
@@ -89,7 +96,12 @@
         padding-bottom: .75rem;
     }
 
-    /* The halves of a run lie one under the other. The arrow sits where they meet, pointing down. */
+    /* The halves of a run lie one under the other. The English starts at the edge like the rest of the page. */
+    .command-line .run > .english > pre {
+        margin-left: 0;
+    }
+
+    /* The arrow sits where the halves meet, pointing down. */
     .command-line .run > :has(> .seam) {
         padding-top: 1.15rem;
     }
