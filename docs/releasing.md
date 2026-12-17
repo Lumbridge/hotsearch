@@ -29,7 +29,7 @@ From an up-to-date `main`, with the notes as the message of the tag:
 ```powershell
 git switch main
 git pull
-git tag -a v0.1.0 -m "First release: plain English to FHIR search queries, and back. STU3, R4 and R5."
+git tag -a v0.1.0 -m "First release: plain English to FHIR search queries and back. STU3, R4 and R5."
 git push origin v0.1.0
 ```
 
