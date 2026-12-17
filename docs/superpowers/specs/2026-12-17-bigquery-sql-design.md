@@ -229,7 +229,7 @@ By parameter type:
 | string | Starts with, ignoring case and accents, as the specification says. `:exact` is equality. `:contains` is a substring match, with `%`, `_` and `\` escaped |
 | date | The stored value as a range by its precision, compared with the search range by the specification's prefix rules. See the date rules below |
 | number, quantity | Ranges from the precision of the written value, as the specification says: `5.4` means 5.35 up to 5.45. A unit with no system matches `code` or `unit`. `ap` is plus or minus 10% |
-| reference | The typed id, such as `subject.patientId`, for a typed or relative reference. An absolute URL, or a reference element with no typed id fields, uses `reference` **(to check)**. `:identifier` uses the reference's `identifier` |
+| reference | The typed id, such as `subject.patientId`, for a typed or relative reference. An absolute URL uses `reference`, where Google keeps it as written (check 3). A `Reference(Any)` element has only `resourceId`. How Google fills it and `type` for a relative reference is not checked yet. Until it is, a reference search on such an element is a `not-in-sql` error **(call)**. `:identifier` uses the reference's `identifier` |
 | uri | Equality. `:below` and `:above` are prefix tests |
 | composite | Both parts on the same element, inside one `EXISTS` |
 | `:missing` | `IS NULL` or an empty array |
@@ -260,21 +260,28 @@ A test export of synthetic R4 resources (`ANALYTICS_V2`, recursion depth 2) show
 - A Reference has `reference`, `type`, `display` and `identifier`. It also has a typed id field for each target
   type of the element: `Observation.subject` has `patientId`, `groupId`, `deviceId` and `locationId`. When a
   reference is parsed into a typed id, `reference` is NULL. `reference` keeps only what was not parsed, such as
-  `#med1`. Joins use the typed ids. A `Reference(Any)` element, such as `Observation.focus`, has no typed id
-  fields.
+  `#med1` or an absolute URL. Joins use the typed ids. A `Reference(Any)` element, such as `Observation.focus`, has
+  one `resourceId` field in place of typed ids.
 - There is no `extension` column. Each extension is a column named after the last segment of its URL, with `-`
   changed to `_`. Its type is `ARRAY<STRUCT<value STRUCT<...>>>`, holding only the value types and fields that
   the data used. A nested extension becomes a nested array named by its URL, such as `ombCategory` inside a race
   extension. An extension on a primitive goes in a column named after the element with a leading underscore:
-  `_birthDate.patient_birthTime.value.dateTime`.
+  `_birthDate.patient_birthTime.value.dateTime`. An extension on a complex element is a field of that element's
+  struct: `identifier.Extension_UKCore_NHSNumberVerificationStatus`.
+- When two extension URLs on one element end with the same segment, each column is named after its whole URL
+  without the scheme, with `.`, `/` and `-` changed to `_`: `http://example.org/a/shared-name` becomes
+  `example_org_a_shared_name`. They are never merged.
+- An extension whose name is the name of a core element of the same struct, such as one ending in `gender` on a
+  Patient, is not exported at all.
+- An extension's `valueInteger` is stored as FLOAT64.
 - `contained` is `ARRAY<STRING>` of JSON. It exists only when records had contained resources.
 - Every table has a `commitTimestamp` TIMESTAMP column, even after a batch export.
 - Recursive types stop at the depth: `identifier.assigner.identifier.assigner` has only `display`,
   `organizationId`, `reference` and `type`.
 - `end`, `range` and `when` are reserved words and are quoted with backticks.
 
-So UK Core's `Extension-UKCore-EthnicCategory` should become `Extension_UKCore_EthnicCategory`. The test export
-had only lower-case URLs. Whether the capitals stay is **(to check)**.
+So UK Core's `Extension-UKCore-EthnicCategory` becomes `Extension_UKCore_EthnicCategory`. The capitals stay
+(check 1).
 
 ### Layout data
 
@@ -309,9 +316,11 @@ CodeableConcept`, `.value.ofType(CodeableConcept)`), Hotsearch uses that field. 
 uses the fields that the column list shows for the parameter's type. With no column list, that parameter is an
 error that asks for the column list or a mapping **(call)**.
 
-What happens when two extension URLs end with the same segment is **(to check)**. If Google keeps them apart by
-some rule, the generator follows that rule. If it puts both in one column, SQL that uses an extension column
-found this way gets a warning that other extensions whose URLs end the same way match too.
+Google keeps two extensions whose URLs end the same way apart by naming each after its whole URL (check 2). So an
+extension's column name depends on which other extensions the data holds. With a column list, Hotsearch uses
+whichever of the two names the list has. With no column list, it uses the short name, with a warning that the name
+assumes no other extension URL on that element ends the same way **(call)**. An extension whose short name is a
+core element's name is not in the export. A parameter on one is a `not-in-sql` error **(call)**.
 
 ### Mappings
 
@@ -442,7 +451,8 @@ New messages, with codes and wording left to the builder:
 - Error: an extension parameter whose value field is not known (no value type in the expression and no column
   list).
 - Error: a measure on a parameter with several values for one record, with no condition that picks out a part.
-- Warning: an extension column that other extensions share, only if the clash test shows that Google merges them.
+- Warning: an extension column named with no column list, whose name assumes that no other extension URL on that
+  element ends the same way.
 - Note: a record with several values counts in each of their groups.
 - Note: dates too short for the grouping went in the none row.
 - Note: periods are grouped by when they start.
@@ -462,11 +472,20 @@ time.
    death notification status, and observations coded in SNOMED CT. This shows whether the capitals in
    `Extension-UKCore-EthnicCategory` are kept. It also shows where an extension on `Patient.identifier` goes,
    such as UK Core's NHS number verification status.
+   **Done 2026-12-17.** The capitals stay. The identifier's extension is the field
+   `identifier.Extension_UKCore_NHSNumberVerificationStatus`. Nested extensions are nested arrays:
+   `Extension_UKCore_DeathNotificationStatus.deathNotificationStatus.value.codeableConcept`. Extension value
+   structs hold only the fields the data used (a coding had `code`, `display` and `system`).
 2. **Clashes.** Two extension URLs whose last segments are the same. An extension whose last segment is the name
    of a core element, such as `gender`.
+   **Done 2026-12-17.** The two are kept apart, each named after its whole URL. The `gender` extension is left out
+   of the export. See [Google's layout](#googles-layout).
 3. **Every R4 resource type.** One synthetic record of each type. Its column list is committed as the fixture
    that the generated layout is tested against. It holds names and types only. This also shows how
    `Reference(Any)` elements and absolute URL references are stored.
+   **Done 2026-12-17.** All 146 types exported. An absolute URL stays in `reference` with the typed ids NULL. A
+   `Reference(Any)` element has `display`, `identifier`, `reference`, `resourceId` and `type`. How a relative
+   reference fills `resourceId` and `type` there needs a record with one, which this export did not have.
 4. **Streaming.** A stream from the test store, with an update and a delete. This shows the table and view
    names, history rows and deletes.
 5. **STU3 and R5.** One test export of each, before that version ships.

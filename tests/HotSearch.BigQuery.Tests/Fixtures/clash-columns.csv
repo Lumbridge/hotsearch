@@ -1,0 +1,367 @@
+table_name,field_path,data_type
+Patient,active,BOOL
+Patient,address,"ARRAY<STRUCT<city STRING, country STRING, district STRING, line ARRAY<STRING>, period STRUCT<`end` STRING, start STRING>, postalCode STRING, state STRING, text STRING, type STRING, use STRING>>"
+Patient,address.city,STRING
+Patient,address.country,STRING
+Patient,address.district,STRING
+Patient,address.line,ARRAY<STRING>
+Patient,address.period,"STRUCT<`end` STRING, start STRING>"
+Patient,address.period.end,STRING
+Patient,address.period.start,STRING
+Patient,address.postalCode,STRING
+Patient,address.state,STRING
+Patient,address.text,STRING
+Patient,address.type,STRING
+Patient,address.use,STRING
+Patient,birthDate,STRING
+Patient,commitTimestamp,TIMESTAMP
+Patient,communication,"ARRAY<STRUCT<language STRUCT<coding ARRAY<STRUCT<code STRING, display STRING, system STRING, userSelected BOOL, version STRING>>, text STRING>, preferred BOOL>>"
+Patient,communication.language,"STRUCT<coding ARRAY<STRUCT<code STRING, display STRING, system STRING, userSelected BOOL, version STRING>>, text STRING>"
+Patient,communication.language.coding,"ARRAY<STRUCT<code STRING, display STRING, system STRING, userSelected BOOL, version STRING>>"
+Patient,communication.language.coding.code,STRING
+Patient,communication.language.coding.display,STRING
+Patient,communication.language.coding.system,STRING
+Patient,communication.language.coding.userSelected,BOOL
+Patient,communication.language.coding.version,STRING
+Patient,communication.language.text,STRING
+Patient,communication.preferred,BOOL
+Patient,contact,"ARRAY<STRUCT<address STRUCT<city STRING, country STRING, district STRING, line ARRAY<STRING>, period STRUCT<`end` STRING, start STRING>, postalCode STRING, state STRING, text STRING, type STRING, use STRING>, gender STRING, name STRUCT<family STRING, given ARRAY<STRING>, period STRUCT<`end` STRING, start STRING>, prefix ARRAY<STRING>, suffix ARRAY<STRING>, text STRING, use STRING>, organization STRUCT<display STRING, identifier STRUCT<assigner STRUCT<display STRING, identifier STRUCT<assigner STRUCT<display STRING, organizationId STRING, reference STRING, type STRING>, period STRUCT<`end` STRING, start STRING>, system STRING, type STRUCT<coding ARRAY<STRUCT<code STRING, display STRING, system STRING, userSelected BOOL, version STRING>>, text STRING>, use STRING, value STRING>, organizationId STRING, reference STRING, type STRING>, period STRUCT<`end` STRING, start STRING>, system STRING, type STRUCT<coding ARRAY<STRUCT<code STRING, display STRING, system STRING, userSelected BOOL, version STRING>>, text STRING>, use STRING, value STRING>, organizationId STRING, reference STRING, type STRING>, period STRUCT<`end` STRING, start STRING>, relationship ARRAY<STRUCT<coding ARRAY<STRUCT<code STRING, display STRING, system STRING, userSelected BOOL, version STRING>>, text STRING>>, telecom ARRAY<STRUCT<period STRUCT<`end` STRING, start STRING>, rank INT64, system STRING, use STRING, value STRING>>>>"
+Patient,contact.address,"STRUCT<city STRING, country STRING, district STRING, line ARRAY<STRING>, period STRUCT<`end` STRING, start STRING>, postalCode STRING, state STRING, text STRING, type STRING, use STRING>"
+Patient,contact.address.city,STRING
+Patient,contact.address.country,STRING
+Patient,contact.address.district,STRING
+Patient,contact.address.line,ARRAY<STRING>
+Patient,contact.address.period,"STRUCT<`end` STRING, start STRING>"
+Patient,contact.address.period.end,STRING
+Patient,contact.address.period.start,STRING
+Patient,contact.address.postalCode,STRING
+Patient,contact.address.state,STRING
+Patient,contact.address.text,STRING
+Patient,contact.address.type,STRING
+Patient,contact.address.use,STRING
+Patient,contact.gender,STRING
+Patient,contact.name,"STRUCT<family STRING, given ARRAY<STRING>, period STRUCT<`end` STRING, start STRING>, prefix ARRAY<STRING>, suffix ARRAY<STRING>, text STRING, use STRING>"
+Patient,contact.name.family,STRING
+Patient,contact.name.given,ARRAY<STRING>
+Patient,contact.name.period,"STRUCT<`end` STRING, start STRING>"
+Patient,contact.name.period.end,STRING
+Patient,contact.name.period.start,STRING
+Patient,contact.name.prefix,ARRAY<STRING>
+Patient,contact.name.suffix,ARRAY<STRING>
+Patient,contact.name.text,STRING
+Patient,contact.name.use,STRING
+Patient,contact.organization,"STRUCT<display STRING, identifier STRUCT<assigner STRUCT<display STRING, identifier STRUCT<assigner STRUCT<display STRING, organizationId STRING, reference STRING, type STRING>, period STRUCT<`end` STRING, start STRING>, system STRING, type STRUCT<coding ARRAY<STRUCT<code STRING, display STRING, system STRING, userSelected BOOL, version STRING>>, text STRING>, use STRING, value STRING>, organizationId STRING, reference STRING, type STRING>, period STRUCT<`end` STRING, start STRING>, system STRING, type STRUCT<coding ARRAY<STRUCT<code STRING, display STRING, system STRING, userSelected BOOL, version STRING>>, text STRING>, use STRING, value STRING>, organizationId STRING, reference STRING, type STRING>"
+Patient,contact.organization.display,STRING
+Patient,contact.organization.identifier,"STRUCT<assigner STRUCT<display STRING, identifier STRUCT<assigner STRUCT<display STRING, organizationId STRING, reference STRING, type STRING>, period STRUCT<`end` STRING, start STRING>, system STRING, type STRUCT<coding ARRAY<STRUCT<code STRING, display STRING, system STRING, userSelected BOOL, version STRING>>, text STRING>, use STRING, value STRING>, organizationId STRING, reference STRING, type STRING>, period STRUCT<`end` STRING, start STRING>, system STRING, type STRUCT<coding ARRAY<STRUCT<code STRING, display STRING, system STRING, userSelected BOOL, version STRING>>, text STRING>, use STRING, value STRING>"
+Patient,contact.organization.identifier.assigner,"STRUCT<display STRING, identifier STRUCT<assigner STRUCT<display STRING, organizationId STRING, reference STRING, type STRING>, period STRUCT<`end` STRING, start STRING>, system STRING, type STRUCT<coding ARRAY<STRUCT<code STRING, display STRING, system STRING, userSelected BOOL, version STRING>>, text STRING>, use STRING, value STRING>, organizationId STRING, reference STRING, type STRING>"
+Patient,contact.organization.identifier.assigner.display,STRING
+Patient,contact.organization.identifier.assigner.identifier,"STRUCT<assigner STRUCT<display STRING, organizationId STRING, reference STRING, type STRING>, period STRUCT<`end` STRING, start STRING>, system STRING, type STRUCT<coding ARRAY<STRUCT<code STRING, display STRING, system STRING, userSelected BOOL, version STRING>>, text STRING>, use STRING, value STRING>"
+Patient,contact.organization.identifier.assigner.identifier.assigner,"STRUCT<display STRING, organizationId STRING, reference STRING, type STRING>"
+Patient,contact.organization.identifier.assigner.identifier.assigner.display,STRING
+Patient,contact.organization.identifier.assigner.identifier.assigner.organizationId,STRING
+Patient,contact.organization.identifier.assigner.identifier.assigner.reference,STRING
+Patient,contact.organization.identifier.assigner.identifier.assigner.type,STRING
+Patient,contact.organization.identifier.assigner.identifier.period,"STRUCT<`end` STRING, start STRING>"
+Patient,contact.organization.identifier.assigner.identifier.period.end,STRING
+Patient,contact.organization.identifier.assigner.identifier.period.start,STRING
+Patient,contact.organization.identifier.assigner.identifier.system,STRING
+Patient,contact.organization.identifier.assigner.identifier.type,"STRUCT<coding ARRAY<STRUCT<code STRING, display STRING, system STRING, userSelected BOOL, version STRING>>, text STRING>"
+Patient,contact.organization.identifier.assigner.identifier.type.coding,"ARRAY<STRUCT<code STRING, display STRING, system STRING, userSelected BOOL, version STRING>>"
+Patient,contact.organization.identifier.assigner.identifier.type.coding.code,STRING
+Patient,contact.organization.identifier.assigner.identifier.type.coding.display,STRING
+Patient,contact.organization.identifier.assigner.identifier.type.coding.system,STRING
+Patient,contact.organization.identifier.assigner.identifier.type.coding.userSelected,BOOL
+Patient,contact.organization.identifier.assigner.identifier.type.coding.version,STRING
+Patient,contact.organization.identifier.assigner.identifier.type.text,STRING
+Patient,contact.organization.identifier.assigner.identifier.use,STRING
+Patient,contact.organization.identifier.assigner.identifier.value,STRING
+Patient,contact.organization.identifier.assigner.organizationId,STRING
+Patient,contact.organization.identifier.assigner.reference,STRING
+Patient,contact.organization.identifier.assigner.type,STRING
+Patient,contact.organization.identifier.period,"STRUCT<`end` STRING, start STRING>"
+Patient,contact.organization.identifier.period.end,STRING
+Patient,contact.organization.identifier.period.start,STRING
+Patient,contact.organization.identifier.system,STRING
+Patient,contact.organization.identifier.type,"STRUCT<coding ARRAY<STRUCT<code STRING, display STRING, system STRING, userSelected BOOL, version STRING>>, text STRING>"
+Patient,contact.organization.identifier.type.coding,"ARRAY<STRUCT<code STRING, display STRING, system STRING, userSelected BOOL, version STRING>>"
+Patient,contact.organization.identifier.type.coding.code,STRING
+Patient,contact.organization.identifier.type.coding.display,STRING
+Patient,contact.organization.identifier.type.coding.system,STRING
+Patient,contact.organization.identifier.type.coding.userSelected,BOOL
+Patient,contact.organization.identifier.type.coding.version,STRING
+Patient,contact.organization.identifier.type.text,STRING
+Patient,contact.organization.identifier.use,STRING
+Patient,contact.organization.identifier.value,STRING
+Patient,contact.organization.organizationId,STRING
+Patient,contact.organization.reference,STRING
+Patient,contact.organization.type,STRING
+Patient,contact.period,"STRUCT<`end` STRING, start STRING>"
+Patient,contact.period.end,STRING
+Patient,contact.period.start,STRING
+Patient,contact.relationship,"ARRAY<STRUCT<coding ARRAY<STRUCT<code STRING, display STRING, system STRING, userSelected BOOL, version STRING>>, text STRING>>"
+Patient,contact.relationship.coding,"ARRAY<STRUCT<code STRING, display STRING, system STRING, userSelected BOOL, version STRING>>"
+Patient,contact.relationship.coding.code,STRING
+Patient,contact.relationship.coding.display,STRING
+Patient,contact.relationship.coding.system,STRING
+Patient,contact.relationship.coding.userSelected,BOOL
+Patient,contact.relationship.coding.version,STRING
+Patient,contact.relationship.text,STRING
+Patient,contact.telecom,"ARRAY<STRUCT<period STRUCT<`end` STRING, start STRING>, rank INT64, system STRING, use STRING, value STRING>>"
+Patient,contact.telecom.period,"STRUCT<`end` STRING, start STRING>"
+Patient,contact.telecom.period.end,STRING
+Patient,contact.telecom.period.start,STRING
+Patient,contact.telecom.rank,INT64
+Patient,contact.telecom.system,STRING
+Patient,contact.telecom.use,STRING
+Patient,contact.telecom.value,STRING
+Patient,deceased,"STRUCT<boolean BOOL, dateTime STRING>"
+Patient,deceased.boolean,BOOL
+Patient,deceased.dateTime,STRING
+Patient,example_org_a_shared_name,ARRAY<STRUCT<value STRUCT<string STRING>>>
+Patient,example_org_a_shared_name.value,STRUCT<string STRING>
+Patient,example_org_a_shared_name.value.string,STRING
+Patient,example_org_b_shared_name,ARRAY<STRUCT<value STRUCT<integer FLOAT64>>>
+Patient,example_org_b_shared_name.value,STRUCT<integer FLOAT64>
+Patient,example_org_b_shared_name.value.integer,FLOAT64
+Patient,gender,STRING
+Patient,generalPractitioner,"ARRAY<STRUCT<display STRING, identifier STRUCT<assigner STRUCT<display STRING, identifier STRUCT<assigner STRUCT<display STRING, organizationId STRING, reference STRING, type STRING>, period STRUCT<`end` STRING, start STRING>, system STRING, type STRUCT<coding ARRAY<STRUCT<code STRING, display STRING, system STRING, userSelected BOOL, version STRING>>, text STRING>, use STRING, value STRING>, organizationId STRING, reference STRING, type STRING>, period STRUCT<`end` STRING, start STRING>, system STRING, type STRUCT<coding ARRAY<STRUCT<code STRING, display STRING, system STRING, userSelected BOOL, version STRING>>, text STRING>, use STRING, value STRING>, organizationId STRING, practitionerId STRING, practitionerRoleId STRING, reference STRING, type STRING>>"
+Patient,generalPractitioner.display,STRING
+Patient,generalPractitioner.identifier,"STRUCT<assigner STRUCT<display STRING, identifier STRUCT<assigner STRUCT<display STRING, organizationId STRING, reference STRING, type STRING>, period STRUCT<`end` STRING, start STRING>, system STRING, type STRUCT<coding ARRAY<STRUCT<code STRING, display STRING, system STRING, userSelected BOOL, version STRING>>, text STRING>, use STRING, value STRING>, organizationId STRING, reference STRING, type STRING>, period STRUCT<`end` STRING, start STRING>, system STRING, type STRUCT<coding ARRAY<STRUCT<code STRING, display STRING, system STRING, userSelected BOOL, version STRING>>, text STRING>, use STRING, value STRING>"
+Patient,generalPractitioner.identifier.assigner,"STRUCT<display STRING, identifier STRUCT<assigner STRUCT<display STRING, organizationId STRING, reference STRING, type STRING>, period STRUCT<`end` STRING, start STRING>, system STRING, type STRUCT<coding ARRAY<STRUCT<code STRING, display STRING, system STRING, userSelected BOOL, version STRING>>, text STRING>, use STRING, value STRING>, organizationId STRING, reference STRING, type STRING>"
+Patient,generalPractitioner.identifier.assigner.display,STRING
+Patient,generalPractitioner.identifier.assigner.identifier,"STRUCT<assigner STRUCT<display STRING, organizationId STRING, reference STRING, type STRING>, period STRUCT<`end` STRING, start STRING>, system STRING, type STRUCT<coding ARRAY<STRUCT<code STRING, display STRING, system STRING, userSelected BOOL, version STRING>>, text STRING>, use STRING, value STRING>"
+Patient,generalPractitioner.identifier.assigner.identifier.assigner,"STRUCT<display STRING, organizationId STRING, reference STRING, type STRING>"
+Patient,generalPractitioner.identifier.assigner.identifier.assigner.display,STRING
+Patient,generalPractitioner.identifier.assigner.identifier.assigner.organizationId,STRING
+Patient,generalPractitioner.identifier.assigner.identifier.assigner.reference,STRING
+Patient,generalPractitioner.identifier.assigner.identifier.assigner.type,STRING
+Patient,generalPractitioner.identifier.assigner.identifier.period,"STRUCT<`end` STRING, start STRING>"
+Patient,generalPractitioner.identifier.assigner.identifier.period.end,STRING
+Patient,generalPractitioner.identifier.assigner.identifier.period.start,STRING
+Patient,generalPractitioner.identifier.assigner.identifier.system,STRING
+Patient,generalPractitioner.identifier.assigner.identifier.type,"STRUCT<coding ARRAY<STRUCT<code STRING, display STRING, system STRING, userSelected BOOL, version STRING>>, text STRING>"
+Patient,generalPractitioner.identifier.assigner.identifier.type.coding,"ARRAY<STRUCT<code STRING, display STRING, system STRING, userSelected BOOL, version STRING>>"
+Patient,generalPractitioner.identifier.assigner.identifier.type.coding.code,STRING
+Patient,generalPractitioner.identifier.assigner.identifier.type.coding.display,STRING
+Patient,generalPractitioner.identifier.assigner.identifier.type.coding.system,STRING
+Patient,generalPractitioner.identifier.assigner.identifier.type.coding.userSelected,BOOL
+Patient,generalPractitioner.identifier.assigner.identifier.type.coding.version,STRING
+Patient,generalPractitioner.identifier.assigner.identifier.type.text,STRING
+Patient,generalPractitioner.identifier.assigner.identifier.use,STRING
+Patient,generalPractitioner.identifier.assigner.identifier.value,STRING
+Patient,generalPractitioner.identifier.assigner.organizationId,STRING
+Patient,generalPractitioner.identifier.assigner.reference,STRING
+Patient,generalPractitioner.identifier.assigner.type,STRING
+Patient,generalPractitioner.identifier.period,"STRUCT<`end` STRING, start STRING>"
+Patient,generalPractitioner.identifier.period.end,STRING
+Patient,generalPractitioner.identifier.period.start,STRING
+Patient,generalPractitioner.identifier.system,STRING
+Patient,generalPractitioner.identifier.type,"STRUCT<coding ARRAY<STRUCT<code STRING, display STRING, system STRING, userSelected BOOL, version STRING>>, text STRING>"
+Patient,generalPractitioner.identifier.type.coding,"ARRAY<STRUCT<code STRING, display STRING, system STRING, userSelected BOOL, version STRING>>"
+Patient,generalPractitioner.identifier.type.coding.code,STRING
+Patient,generalPractitioner.identifier.type.coding.display,STRING
+Patient,generalPractitioner.identifier.type.coding.system,STRING
+Patient,generalPractitioner.identifier.type.coding.userSelected,BOOL
+Patient,generalPractitioner.identifier.type.coding.version,STRING
+Patient,generalPractitioner.identifier.type.text,STRING
+Patient,generalPractitioner.identifier.use,STRING
+Patient,generalPractitioner.identifier.value,STRING
+Patient,generalPractitioner.organizationId,STRING
+Patient,generalPractitioner.practitionerId,STRING
+Patient,generalPractitioner.practitionerRoleId,STRING
+Patient,generalPractitioner.reference,STRING
+Patient,generalPractitioner.type,STRING
+Patient,id,STRING
+Patient,identifier,"ARRAY<STRUCT<assigner STRUCT<display STRING, identifier STRUCT<assigner STRUCT<display STRING, organizationId STRING, reference STRING, type STRING>, period STRUCT<`end` STRING, start STRING>, system STRING, type STRUCT<coding ARRAY<STRUCT<code STRING, display STRING, system STRING, userSelected BOOL, version STRING>>, text STRING>, use STRING, value STRING>, organizationId STRING, reference STRING, type STRING>, period STRUCT<`end` STRING, start STRING>, system STRING, type STRUCT<coding ARRAY<STRUCT<code STRING, display STRING, system STRING, userSelected BOOL, version STRING>>, text STRING>, use STRING, value STRING>>"
+Patient,identifier.assigner,"STRUCT<display STRING, identifier STRUCT<assigner STRUCT<display STRING, organizationId STRING, reference STRING, type STRING>, period STRUCT<`end` STRING, start STRING>, system STRING, type STRUCT<coding ARRAY<STRUCT<code STRING, display STRING, system STRING, userSelected BOOL, version STRING>>, text STRING>, use STRING, value STRING>, organizationId STRING, reference STRING, type STRING>"
+Patient,identifier.assigner.display,STRING
+Patient,identifier.assigner.identifier,"STRUCT<assigner STRUCT<display STRING, organizationId STRING, reference STRING, type STRING>, period STRUCT<`end` STRING, start STRING>, system STRING, type STRUCT<coding ARRAY<STRUCT<code STRING, display STRING, system STRING, userSelected BOOL, version STRING>>, text STRING>, use STRING, value STRING>"
+Patient,identifier.assigner.identifier.assigner,"STRUCT<display STRING, organizationId STRING, reference STRING, type STRING>"
+Patient,identifier.assigner.identifier.assigner.display,STRING
+Patient,identifier.assigner.identifier.assigner.organizationId,STRING
+Patient,identifier.assigner.identifier.assigner.reference,STRING
+Patient,identifier.assigner.identifier.assigner.type,STRING
+Patient,identifier.assigner.identifier.period,"STRUCT<`end` STRING, start STRING>"
+Patient,identifier.assigner.identifier.period.end,STRING
+Patient,identifier.assigner.identifier.period.start,STRING
+Patient,identifier.assigner.identifier.system,STRING
+Patient,identifier.assigner.identifier.type,"STRUCT<coding ARRAY<STRUCT<code STRING, display STRING, system STRING, userSelected BOOL, version STRING>>, text STRING>"
+Patient,identifier.assigner.identifier.type.coding,"ARRAY<STRUCT<code STRING, display STRING, system STRING, userSelected BOOL, version STRING>>"
+Patient,identifier.assigner.identifier.type.coding.code,STRING
+Patient,identifier.assigner.identifier.type.coding.display,STRING
+Patient,identifier.assigner.identifier.type.coding.system,STRING
+Patient,identifier.assigner.identifier.type.coding.userSelected,BOOL
+Patient,identifier.assigner.identifier.type.coding.version,STRING
+Patient,identifier.assigner.identifier.type.text,STRING
+Patient,identifier.assigner.identifier.use,STRING
+Patient,identifier.assigner.identifier.value,STRING
+Patient,identifier.assigner.organizationId,STRING
+Patient,identifier.assigner.reference,STRING
+Patient,identifier.assigner.type,STRING
+Patient,identifier.period,"STRUCT<`end` STRING, start STRING>"
+Patient,identifier.period.end,STRING
+Patient,identifier.period.start,STRING
+Patient,identifier.system,STRING
+Patient,identifier.type,"STRUCT<coding ARRAY<STRUCT<code STRING, display STRING, system STRING, userSelected BOOL, version STRING>>, text STRING>"
+Patient,identifier.type.coding,"ARRAY<STRUCT<code STRING, display STRING, system STRING, userSelected BOOL, version STRING>>"
+Patient,identifier.type.coding.code,STRING
+Patient,identifier.type.coding.display,STRING
+Patient,identifier.type.coding.system,STRING
+Patient,identifier.type.coding.userSelected,BOOL
+Patient,identifier.type.coding.version,STRING
+Patient,identifier.type.text,STRING
+Patient,identifier.use,STRING
+Patient,identifier.value,STRING
+Patient,implicitRules,STRING
+Patient,language,STRING
+Patient,link,"ARRAY<STRUCT<other STRUCT<display STRING, identifier STRUCT<assigner STRUCT<display STRING, identifier STRUCT<assigner STRUCT<display STRING, organizationId STRING, reference STRING, type STRING>, period STRUCT<`end` STRING, start STRING>, system STRING, type STRUCT<coding ARRAY<STRUCT<code STRING, display STRING, system STRING, userSelected BOOL, version STRING>>, text STRING>, use STRING, value STRING>, organizationId STRING, reference STRING, type STRING>, period STRUCT<`end` STRING, start STRING>, system STRING, type STRUCT<coding ARRAY<STRUCT<code STRING, display STRING, system STRING, userSelected BOOL, version STRING>>, text STRING>, use STRING, value STRING>, patientId STRING, reference STRING, relatedPersonId STRING, type STRING>, type STRING>>"
+Patient,link.other,"STRUCT<display STRING, identifier STRUCT<assigner STRUCT<display STRING, identifier STRUCT<assigner STRUCT<display STRING, organizationId STRING, reference STRING, type STRING>, period STRUCT<`end` STRING, start STRING>, system STRING, type STRUCT<coding ARRAY<STRUCT<code STRING, display STRING, system STRING, userSelected BOOL, version STRING>>, text STRING>, use STRING, value STRING>, organizationId STRING, reference STRING, type STRING>, period STRUCT<`end` STRING, start STRING>, system STRING, type STRUCT<coding ARRAY<STRUCT<code STRING, display STRING, system STRING, userSelected BOOL, version STRING>>, text STRING>, use STRING, value STRING>, patientId STRING, reference STRING, relatedPersonId STRING, type STRING>"
+Patient,link.other.display,STRING
+Patient,link.other.identifier,"STRUCT<assigner STRUCT<display STRING, identifier STRUCT<assigner STRUCT<display STRING, organizationId STRING, reference STRING, type STRING>, period STRUCT<`end` STRING, start STRING>, system STRING, type STRUCT<coding ARRAY<STRUCT<code STRING, display STRING, system STRING, userSelected BOOL, version STRING>>, text STRING>, use STRING, value STRING>, organizationId STRING, reference STRING, type STRING>, period STRUCT<`end` STRING, start STRING>, system STRING, type STRUCT<coding ARRAY<STRUCT<code STRING, display STRING, system STRING, userSelected BOOL, version STRING>>, text STRING>, use STRING, value STRING>"
+Patient,link.other.identifier.assigner,"STRUCT<display STRING, identifier STRUCT<assigner STRUCT<display STRING, organizationId STRING, reference STRING, type STRING>, period STRUCT<`end` STRING, start STRING>, system STRING, type STRUCT<coding ARRAY<STRUCT<code STRING, display STRING, system STRING, userSelected BOOL, version STRING>>, text STRING>, use STRING, value STRING>, organizationId STRING, reference STRING, type STRING>"
+Patient,link.other.identifier.assigner.display,STRING
+Patient,link.other.identifier.assigner.identifier,"STRUCT<assigner STRUCT<display STRING, organizationId STRING, reference STRING, type STRING>, period STRUCT<`end` STRING, start STRING>, system STRING, type STRUCT<coding ARRAY<STRUCT<code STRING, display STRING, system STRING, userSelected BOOL, version STRING>>, text STRING>, use STRING, value STRING>"
+Patient,link.other.identifier.assigner.identifier.assigner,"STRUCT<display STRING, organizationId STRING, reference STRING, type STRING>"
+Patient,link.other.identifier.assigner.identifier.assigner.display,STRING
+Patient,link.other.identifier.assigner.identifier.assigner.organizationId,STRING
+Patient,link.other.identifier.assigner.identifier.assigner.reference,STRING
+Patient,link.other.identifier.assigner.identifier.assigner.type,STRING
+Patient,link.other.identifier.assigner.identifier.period,"STRUCT<`end` STRING, start STRING>"
+Patient,link.other.identifier.assigner.identifier.period.end,STRING
+Patient,link.other.identifier.assigner.identifier.period.start,STRING
+Patient,link.other.identifier.assigner.identifier.system,STRING
+Patient,link.other.identifier.assigner.identifier.type,"STRUCT<coding ARRAY<STRUCT<code STRING, display STRING, system STRING, userSelected BOOL, version STRING>>, text STRING>"
+Patient,link.other.identifier.assigner.identifier.type.coding,"ARRAY<STRUCT<code STRING, display STRING, system STRING, userSelected BOOL, version STRING>>"
+Patient,link.other.identifier.assigner.identifier.type.coding.code,STRING
+Patient,link.other.identifier.assigner.identifier.type.coding.display,STRING
+Patient,link.other.identifier.assigner.identifier.type.coding.system,STRING
+Patient,link.other.identifier.assigner.identifier.type.coding.userSelected,BOOL
+Patient,link.other.identifier.assigner.identifier.type.coding.version,STRING
+Patient,link.other.identifier.assigner.identifier.type.text,STRING
+Patient,link.other.identifier.assigner.identifier.use,STRING
+Patient,link.other.identifier.assigner.identifier.value,STRING
+Patient,link.other.identifier.assigner.organizationId,STRING
+Patient,link.other.identifier.assigner.reference,STRING
+Patient,link.other.identifier.assigner.type,STRING
+Patient,link.other.identifier.period,"STRUCT<`end` STRING, start STRING>"
+Patient,link.other.identifier.period.end,STRING
+Patient,link.other.identifier.period.start,STRING
+Patient,link.other.identifier.system,STRING
+Patient,link.other.identifier.type,"STRUCT<coding ARRAY<STRUCT<code STRING, display STRING, system STRING, userSelected BOOL, version STRING>>, text STRING>"
+Patient,link.other.identifier.type.coding,"ARRAY<STRUCT<code STRING, display STRING, system STRING, userSelected BOOL, version STRING>>"
+Patient,link.other.identifier.type.coding.code,STRING
+Patient,link.other.identifier.type.coding.display,STRING
+Patient,link.other.identifier.type.coding.system,STRING
+Patient,link.other.identifier.type.coding.userSelected,BOOL
+Patient,link.other.identifier.type.coding.version,STRING
+Patient,link.other.identifier.type.text,STRING
+Patient,link.other.identifier.use,STRING
+Patient,link.other.identifier.value,STRING
+Patient,link.other.patientId,STRING
+Patient,link.other.reference,STRING
+Patient,link.other.relatedPersonId,STRING
+Patient,link.other.type,STRING
+Patient,link.type,STRING
+Patient,managingOrganization,"STRUCT<display STRING, identifier STRUCT<assigner STRUCT<display STRING, identifier STRUCT<assigner STRUCT<display STRING, organizationId STRING, reference STRING, type STRING>, period STRUCT<`end` STRING, start STRING>, system STRING, type STRUCT<coding ARRAY<STRUCT<code STRING, display STRING, system STRING, userSelected BOOL, version STRING>>, text STRING>, use STRING, value STRING>, organizationId STRING, reference STRING, type STRING>, period STRUCT<`end` STRING, start STRING>, system STRING, type STRUCT<coding ARRAY<STRUCT<code STRING, display STRING, system STRING, userSelected BOOL, version STRING>>, text STRING>, use STRING, value STRING>, organizationId STRING, reference STRING, type STRING>"
+Patient,managingOrganization.display,STRING
+Patient,managingOrganization.identifier,"STRUCT<assigner STRUCT<display STRING, identifier STRUCT<assigner STRUCT<display STRING, organizationId STRING, reference STRING, type STRING>, period STRUCT<`end` STRING, start STRING>, system STRING, type STRUCT<coding ARRAY<STRUCT<code STRING, display STRING, system STRING, userSelected BOOL, version STRING>>, text STRING>, use STRING, value STRING>, organizationId STRING, reference STRING, type STRING>, period STRUCT<`end` STRING, start STRING>, system STRING, type STRUCT<coding ARRAY<STRUCT<code STRING, display STRING, system STRING, userSelected BOOL, version STRING>>, text STRING>, use STRING, value STRING>"
+Patient,managingOrganization.identifier.assigner,"STRUCT<display STRING, identifier STRUCT<assigner STRUCT<display STRING, organizationId STRING, reference STRING, type STRING>, period STRUCT<`end` STRING, start STRING>, system STRING, type STRUCT<coding ARRAY<STRUCT<code STRING, display STRING, system STRING, userSelected BOOL, version STRING>>, text STRING>, use STRING, value STRING>, organizationId STRING, reference STRING, type STRING>"
+Patient,managingOrganization.identifier.assigner.display,STRING
+Patient,managingOrganization.identifier.assigner.identifier,"STRUCT<assigner STRUCT<display STRING, organizationId STRING, reference STRING, type STRING>, period STRUCT<`end` STRING, start STRING>, system STRING, type STRUCT<coding ARRAY<STRUCT<code STRING, display STRING, system STRING, userSelected BOOL, version STRING>>, text STRING>, use STRING, value STRING>"
+Patient,managingOrganization.identifier.assigner.identifier.assigner,"STRUCT<display STRING, organizationId STRING, reference STRING, type STRING>"
+Patient,managingOrganization.identifier.assigner.identifier.assigner.display,STRING
+Patient,managingOrganization.identifier.assigner.identifier.assigner.organizationId,STRING
+Patient,managingOrganization.identifier.assigner.identifier.assigner.reference,STRING
+Patient,managingOrganization.identifier.assigner.identifier.assigner.type,STRING
+Patient,managingOrganization.identifier.assigner.identifier.period,"STRUCT<`end` STRING, start STRING>"
+Patient,managingOrganization.identifier.assigner.identifier.period.end,STRING
+Patient,managingOrganization.identifier.assigner.identifier.period.start,STRING
+Patient,managingOrganization.identifier.assigner.identifier.system,STRING
+Patient,managingOrganization.identifier.assigner.identifier.type,"STRUCT<coding ARRAY<STRUCT<code STRING, display STRING, system STRING, userSelected BOOL, version STRING>>, text STRING>"
+Patient,managingOrganization.identifier.assigner.identifier.type.coding,"ARRAY<STRUCT<code STRING, display STRING, system STRING, userSelected BOOL, version STRING>>"
+Patient,managingOrganization.identifier.assigner.identifier.type.coding.code,STRING
+Patient,managingOrganization.identifier.assigner.identifier.type.coding.display,STRING
+Patient,managingOrganization.identifier.assigner.identifier.type.coding.system,STRING
+Patient,managingOrganization.identifier.assigner.identifier.type.coding.userSelected,BOOL
+Patient,managingOrganization.identifier.assigner.identifier.type.coding.version,STRING
+Patient,managingOrganization.identifier.assigner.identifier.type.text,STRING
+Patient,managingOrganization.identifier.assigner.identifier.use,STRING
+Patient,managingOrganization.identifier.assigner.identifier.value,STRING
+Patient,managingOrganization.identifier.assigner.organizationId,STRING
+Patient,managingOrganization.identifier.assigner.reference,STRING
+Patient,managingOrganization.identifier.assigner.type,STRING
+Patient,managingOrganization.identifier.period,"STRUCT<`end` STRING, start STRING>"
+Patient,managingOrganization.identifier.period.end,STRING
+Patient,managingOrganization.identifier.period.start,STRING
+Patient,managingOrganization.identifier.system,STRING
+Patient,managingOrganization.identifier.type,"STRUCT<coding ARRAY<STRUCT<code STRING, display STRING, system STRING, userSelected BOOL, version STRING>>, text STRING>"
+Patient,managingOrganization.identifier.type.coding,"ARRAY<STRUCT<code STRING, display STRING, system STRING, userSelected BOOL, version STRING>>"
+Patient,managingOrganization.identifier.type.coding.code,STRING
+Patient,managingOrganization.identifier.type.coding.display,STRING
+Patient,managingOrganization.identifier.type.coding.system,STRING
+Patient,managingOrganization.identifier.type.coding.userSelected,BOOL
+Patient,managingOrganization.identifier.type.coding.version,STRING
+Patient,managingOrganization.identifier.type.text,STRING
+Patient,managingOrganization.identifier.use,STRING
+Patient,managingOrganization.identifier.value,STRING
+Patient,managingOrganization.organizationId,STRING
+Patient,managingOrganization.reference,STRING
+Patient,managingOrganization.type,STRING
+Patient,maritalStatus,"STRUCT<coding ARRAY<STRUCT<code STRING, display STRING, system STRING, userSelected BOOL, version STRING>>, text STRING>"
+Patient,maritalStatus.coding,"ARRAY<STRUCT<code STRING, display STRING, system STRING, userSelected BOOL, version STRING>>"
+Patient,maritalStatus.coding.code,STRING
+Patient,maritalStatus.coding.display,STRING
+Patient,maritalStatus.coding.system,STRING
+Patient,maritalStatus.coding.userSelected,BOOL
+Patient,maritalStatus.coding.version,STRING
+Patient,maritalStatus.text,STRING
+Patient,meta,"STRUCT<lastUpdated TIMESTAMP, profile ARRAY<STRING>, security ARRAY<STRUCT<code STRING, display STRING, system STRING, userSelected BOOL, version STRING>>, source STRING, tag ARRAY<STRUCT<code STRING, display STRING, system STRING, userSelected BOOL, version STRING>>, versionId STRING>"
+Patient,meta.lastUpdated,TIMESTAMP
+Patient,meta.profile,ARRAY<STRING>
+Patient,meta.security,"ARRAY<STRUCT<code STRING, display STRING, system STRING, userSelected BOOL, version STRING>>"
+Patient,meta.security.code,STRING
+Patient,meta.security.display,STRING
+Patient,meta.security.system,STRING
+Patient,meta.security.userSelected,BOOL
+Patient,meta.security.version,STRING
+Patient,meta.source,STRING
+Patient,meta.tag,"ARRAY<STRUCT<code STRING, display STRING, system STRING, userSelected BOOL, version STRING>>"
+Patient,meta.tag.code,STRING
+Patient,meta.tag.display,STRING
+Patient,meta.tag.system,STRING
+Patient,meta.tag.userSelected,BOOL
+Patient,meta.tag.version,STRING
+Patient,meta.versionId,STRING
+Patient,multipleBirth,"STRUCT<boolean BOOL, integer INT64>"
+Patient,multipleBirth.boolean,BOOL
+Patient,multipleBirth.integer,INT64
+Patient,name,"ARRAY<STRUCT<family STRING, given ARRAY<STRING>, period STRUCT<`end` STRING, start STRING>, prefix ARRAY<STRING>, suffix ARRAY<STRING>, text STRING, use STRING>>"
+Patient,name.family,STRING
+Patient,name.given,ARRAY<STRING>
+Patient,name.period,"STRUCT<`end` STRING, start STRING>"
+Patient,name.period.end,STRING
+Patient,name.period.start,STRING
+Patient,name.prefix,ARRAY<STRING>
+Patient,name.suffix,ARRAY<STRING>
+Patient,name.text,STRING
+Patient,name.use,STRING
+Patient,photo,"ARRAY<STRUCT<contentType STRING, creation STRING, data STRING, `hash` STRING, language STRING, size INT64, title STRING, url STRING>>"
+Patient,photo.contentType,STRING
+Patient,photo.creation,STRING
+Patient,photo.data,STRING
+Patient,photo.hash,STRING
+Patient,photo.language,STRING
+Patient,photo.size,INT64
+Patient,photo.title,STRING
+Patient,photo.url,STRING
+Patient,telecom,"ARRAY<STRUCT<period STRUCT<`end` STRING, start STRING>, rank INT64, system STRING, use STRING, value STRING>>"
+Patient,telecom.period,"STRUCT<`end` STRING, start STRING>"
+Patient,telecom.period.end,STRING
+Patient,telecom.period.start,STRING
+Patient,telecom.rank,INT64
+Patient,telecom.system,STRING
+Patient,telecom.use,STRING
+Patient,telecom.value,STRING
+Patient,text,"STRUCT<div STRING, status STRING>"
+Patient,text.div,STRING
+Patient,text.status,STRING
