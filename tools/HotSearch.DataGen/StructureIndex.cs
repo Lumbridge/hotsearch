@@ -8,7 +8,8 @@ internal sealed record ElementInfo(
     bool Repeats,
     IReadOnlyList<ElementType> Types,
     string? ContentReference,
-    string? RequiredValueSet);
+    string? RequiredValueSet,
+    int Min);
 
 /// <summary>One allowed type of an element, with the target types of a reference.</summary>
 internal sealed record ElementType(string Code, IReadOnlyList<string> Targets);
@@ -116,7 +117,10 @@ internal sealed class StructureIndex
                 contentReference = contentReference[(contentReference.IndexOf('#', StringComparison.Ordinal) + 1)..];
             }
 
-            elements.TryAdd(path, new ElementInfo(path, max != "1", types, contentReference, RequiredValueSet(e)));
+            var min = e.TryGetProperty("min", out var minValue) && minValue.ValueKind == JsonValueKind.Number
+                ? minValue.GetInt32()
+                : 0;
+            elements.TryAdd(path, new ElementInfo(path, max != "1", types, contentReference, RequiredValueSet(e), min));
         }
 
         return elements;

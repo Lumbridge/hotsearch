@@ -4,9 +4,22 @@ using HotSearch.DataGen;
 // Downloads the official definitions of each version into memory and writes one data file for each.
 // Usage: dotnet run --project tools/HotSearch.DataGen -- --out src/HotSearch/Definitions/Data
 
+if (args.Length == 2 && args[0] == "--minimal-bundle")
+{
+    // Writes one resource of each concrete R4 type with only its required elements. Nothing else is written.
+    using var r4Sources = new Sources();
+    Console.WriteLine("R4: downloading");
+    using var r4Data = await r4Sources.LoadAsync("R4");
+    var r4Structures = new StructureIndex(r4Data.ProfilesResources.RootElement, r4Data.ProfilesTypes.RootElement);
+    var written = MinimalBundleWriter.Write(r4Structures, new ValueSetIndex(r4Data.ValueSets.RootElement), args[1]);
+    Console.WriteLine($"R4: {written} resources written to {args[1]}");
+    return 0;
+}
+
 if (args.Length != 2 || args[0] != "--out")
 {
     Console.Error.WriteLine("Usage: HotSearch.DataGen --out <directory>");
+    Console.Error.WriteLine("       HotSearch.DataGen --minimal-bundle <file>");
     return 2;
 }
 

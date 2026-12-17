@@ -1,0 +1,28 @@
+{
+  "resourceType": "Bundle",
+  "type": "transaction",
+  "entry": [
+    {
+      "resource": {
+        "resourceType": "Patient",
+        "id": "clash-1",
+        "extension": [
+          {
+            "url": "http://example.org/a/shared-name",
+            "valueString": "synthetic"
+          },
+          {
+            "url": "http://example.org/b/shared-name",
+            "valueInteger": 7
+          },
+          {
+            "url": "http://example.org/c/gender",
+            "valueCode": "other"
+          }
+        ],
+        "gender": "female"
+      },
+      "request": { "method": "PUT", "url": "Patient/clash-1" }
+    }
+  ]
+}
