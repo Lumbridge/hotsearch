@@ -72,6 +72,15 @@ public class WriterTests
         Assert.Equal([("Patient", "id")], result.UsedColumns);
     }
 
+    [Fact]
+    public void Missing_on_a_reference_lists_the_typed_id_it_tests()
+    {
+        var request = new SearchRequest(FhirVersion.R4, new TypeScope("Condition"),
+            [new ParameterCriterion([], "patient", Modifier.Missing, [new BooleanValue(false)])], [], new ResultOptions());
+        var result = new RequestWriter(R4, new BigQueryOptions(), FixedClock.Default).Write(request);
+        Assert.Equal([("Condition", "subject.patientId")], result.UsedColumns);
+    }
+
     [Theory]
     [InlineData(null, "(a OR b)")]
     [InlineData(Modifier.Not, "(a AND b)")]

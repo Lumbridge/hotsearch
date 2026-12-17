@@ -87,6 +87,20 @@ public class TranslatorTests
     public void Missing_is_written_from_the_shape_of_each_path(string query, string expected) =>
         Assert.EndsWith("\nWHERE " + expected, Sql.Query(query).Sql!.Readable);
 
+    [Theory]
+    // Condition.subject.where(resolve() is Patient). A Condition about a Group has a subject but no patient.
+    [InlineData("Condition?patient:missing=false", "t.subject.patientId IS NOT NULL")]
+    [InlineData("Condition?patient:missing=true", "t.subject.patientId IS NULL")]
+    // Encounter.participant.individual.where(resolve() is Practitioner). A RelatedPerson is not a practitioner.
+    [InlineData("Encounter?practitioner:missing=true",
+        "NOT EXISTS (SELECT 1 FROM UNNEST(t.participant) AS c1 WHERE c1.individual.practitionerId IS NOT NULL)")]
+    // Account.subject repeats. Its length alone would count a subject that is a Device.
+    [InlineData("Account?patient:missing=true", "NOT EXISTS (SELECT 1 FROM UNNEST(t.subject) AS c1 WHERE c1.patientId IS NOT NULL)")]
+    // Condition.subject allows Patient and Group, every type its column has. The struct is tested.
+    [InlineData("Condition?subject:missing=false", "t.subject IS NOT NULL")]
+    public void Missing_on_a_reference_tests_only_the_types_the_parameter_allows(string query, string expected) =>
+        Assert.EndsWith("\nWHERE " + expected, Sql.Query(query).Sql!.Readable);
+
     [Fact]
     public void An_include_on_a_count_is_left_out_with_a_note()
     {

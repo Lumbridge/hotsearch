@@ -179,8 +179,8 @@ internal sealed class WriterContext
     /// <summary>
     /// Says that SQL cannot search the column path, such as a Timing for a date. A writer calls it before it writes
     /// anything and returns its result, true. The path is then left out of the parameter's OR with a
-    /// <see cref="BigQueryMessageCodes.PartNotSearched"/> warning. When the parameter has no other path that is
-    /// written, it is a <see cref="BigQueryMessageCodes.NotInSql"/> error.
+    /// <see cref="BigQueryMessageCodes.PartNotSearched"/> warning. Under <c>:not</c> a path left out is a
+    /// <see cref="BigQueryMessageCodes.NotInSql"/> error. So is a parameter with no other path that is written.
     /// </summary>
     public bool LeaveOut()
     {

@@ -134,6 +134,28 @@ internal sealed class Layout
         TableOf(resourceType).Shapes.GetValueOrDefault(fieldPath);
 
     /// <summary>
+    /// The typed id fields of a Reference field by name, such as patientId and groupId for subject. A Reference to any
+    /// type has resourceId alone. Empty when the field is not a Reference.
+    /// </summary>
+    public IReadOnlyList<string> TypedIds(string resourceType, string fieldPath)
+    {
+        var table = TableOf(resourceType);
+        if (table.Shapes.GetValueOrDefault(fieldPath)?.FhirType != "Reference")
+        {
+            return [];
+        }
+
+        // Under a Reference only the typed ids have no FHIR type. Google adds them.
+        var prefix = fieldPath + ".";
+        return table.Rows
+            .Where(r => r.Shape.FhirType is null
+                && r.FieldPath.StartsWith(prefix, StringComparison.Ordinal)
+                && r.FieldPath.IndexOf('.', prefix.Length) < 0)
+            .Select(r => r.FieldPath[prefix.Length..])
+            .ToList();
+    }
+
+    /// <summary>
     /// The core columns of a table as INFORMATION_SCHEMA.COLUMN_FIELD_PATHS lists them: one row for each column and
     /// each struct field, with the type as BigQuery writes it. Columns for extensions and contained resources depend on
     /// the data and are not included.
