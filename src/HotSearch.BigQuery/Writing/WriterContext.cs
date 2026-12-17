@@ -98,6 +98,13 @@ internal sealed class WriterContext
         return alias;
     }
 
+    /// <summary>
+    /// Starts the aliases of <see cref="NextUnnestAlias"/> at c1 again. Call it only where no later text can see the
+    /// aliases given so far, such as the WHERE after the joins of a breakdown. Each of those aliases is inside a
+    /// subquery that has ended.
+    /// </summary>
+    public void RestartUnnestAliases() => _unnests = 0;
+
     /// <summary>The resource type of the table that a row is in.</summary>
     /// <exception cref="KeyNotFoundException">This context did not give the alias.</exception>
     public string TableOf(string row) => _rows[row].Table;

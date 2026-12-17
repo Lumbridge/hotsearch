@@ -62,4 +62,18 @@ public static class BigQueryMessageCodes
     /// compartment resource itself. In R4 that resource is not in its own compartment.
     /// </summary>
     public const string NotInOwnCompartment = "not-in-own-compartment";
+
+    /// <summary>
+    /// Note: a group whose parameter can have several values in one record, such as the codings of a code. A record
+    /// counts once in each of its groups. The counts can add up to more than the records. A record with no value is in
+    /// the row where the group is empty.
+    /// </summary>
+    public const string CountsInEachGroup = "counts-in-each-group";
+
+    /// <summary>
+    /// Note: a group by a reference uses the ids of the records that it refers to, such as <c>subject.patientId</c>. A
+    /// reference that is not to a record in the dataset, such as an absolute URL, is in the row where the group is
+    /// empty.
+    /// </summary>
+    public const string ReferenceNotGrouped = "reference-not-grouped";
 }

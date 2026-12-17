@@ -20,6 +20,15 @@ internal static class Sql
     public static BigQueryTranslation English(string text, BigQueryOptions? options = null) =>
         Translator(options).Translate(text);
 
+    /// <summary>The readable SQL of English from its WHERE to the end, such as the WHERE of a breakdown's sentence without it.</summary>
+    public static string Where(string english, BigQueryOptions? options = null)
+    {
+        var readable = English(english, options).Sql!.Readable;
+        var start = readable.IndexOf("\nWHERE ", StringComparison.Ordinal);
+        Assert.True(start >= 0, readable);
+        return readable[start..];
+    }
+
     private static BigQueryOptions WithClock(BigQueryOptions options) =>
         options.Translator.Clock == TimeProvider.System
             ? options with { Translator = options.Translator with { Clock = FixedClock.Default } }

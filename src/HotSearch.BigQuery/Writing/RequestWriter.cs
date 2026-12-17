@@ -27,11 +27,12 @@ internal delegate bool PathWriter(WriterContext context, string row, ColumnPath 
 /// The text has one clause on each line: SELECT, FROM, WHERE (each later condition starts <c>  AND </c>), ORDER BY and
 /// LIMIT. A count of the types in <c>_type</c> is one SELECT for each type, joined with <c>UNION ALL</c>. Each type
 /// has a row with its name and its count. Records of several types have no SQL. Nor has a search of all types: which
-/// tables there are depends on the data.
+/// tables there are depends on the data. A request with a breakdown goes to <see cref="BreakdownSql"/>.
 /// </para>
 /// <para>
 /// Messages have position 0 and length 0. They name parameters, modifiers and options, never a value. They come in
-/// the order of the parts of the request: the scope, each condition, the includes and the result options.
+/// the order of the parts of the request: the scope, each condition, the includes and the result options. The groups
+/// of a breakdown come before the conditions. Their values are written first.
 /// </para>
 /// </remarks>
 internal sealed class RequestWriter
@@ -73,9 +74,10 @@ internal sealed class RequestWriter
 
         var context = new WriterContext(_layout, _definitions, _options, _clock, _mapped);
         var sql = new SqlText();
+        var breakdown = request.Options.Breakdown;
         var count = request.Options.Summary == "count";
 
-        // The table whose records the SQL returns. Null for a count and when there is no table.
+        // The table whose records the SQL returns. Null for a count, a breakdown and when there is no table.
         string? records = null;
         if (request.Scope is AllTypesScope { Types: var named })
         {
@@ -84,7 +86,11 @@ internal sealed class RequestWriter
             {
                 context.Error(BigQueryMessageCodes.NotInSql, $"A {(count ? "count" : "search")} of all types has no SQL. Which tables there are depends on the data.");
             }
-            else if (count)
+            else if (breakdown is not null && types.Count > 1)
+            {
+                context.Error(BigQueryMessageCodes.NotInSql, "A breakdown of several types has no SQL. Count each type on its own.");
+            }
+            else if (count && breakdown is null)
             {
                 WriteCounts(context, request, types, sql);
             }
@@ -94,18 +100,17 @@ internal sealed class RequestWriter
             }
             else if (Table(context, types[0]) is { } type)
             {
-                WriteSelect(context, request, type, Select.Records, sql);
-                records = type;
+                records = WriteOne(context, request, type, breakdown, count, sql);
             }
         }
         else if (ScopeTable(context, request.Scope) is { } type)
         {
-            WriteSelect(context, request, type, count ? Select.Count : Select.Records, sql);
-            records = count ? null : type;
+            records = WriteOne(context, request, type, breakdown, count, sql);
         }
 
-        CheckIncludes(context, request.Includes, count);
-        CheckOptions(context, request.Options, count, records, sql);
+        // An include and the options that do not change a count do not change the counts of a breakdown either.
+        CheckIncludes(context, request.Includes, count || breakdown is not null);
+        CheckOptions(context, request.Options, count || breakdown is not null, records, sql);
         CheckColumns(context);
         return new WriteResult(context.HasErrors ? null : sql.ToQuery(), context.Messages, context.UsedColumns);
     }
@@ -125,6 +130,19 @@ internal sealed class RequestWriter
                 context.Error(BigQueryMessageCodes.MissingColumn, $"The column list has no {fieldPath} in the {table} table.");
             }
         }
+    }
+
+    // Writes the SELECT of one table: a breakdown, a count or the records. Returns the table of a record search.
+    private string? WriteOne(WriterContext context, SearchRequest request, string type, Breakdown? breakdown, bool count, SqlText sql)
+    {
+        if (breakdown is not null)
+        {
+            BreakdownSql.TryWrite(context, request, type, breakdown, sql);
+            return null;
+        }
+
+        WriteSelect(context, request, type, count ? Select.Count : Select.Records, sql);
+        return count ? null : type;
     }
 
     // What a SELECT returns: the records, their count or a row with the type's name and its count.
@@ -158,6 +176,15 @@ internal sealed class RequestWriter
         }
 
         sql.Sql("\nFROM ").Table(_options.Dataset, type).Sql($" AS {row}");
+        WriteWhere(context, request, type, row, sql);
+    }
+
+    /// <summary>
+    /// Writes the WHERE of a request on the table of a type: the compartment and then each condition. It writes
+    /// nothing when there are none.
+    /// </summary>
+    internal static void WriteWhere(WriterContext context, SearchRequest request, string type, string row, SqlText sql)
+    {
         var conditions = 0;
         if (request.Scope is CompartmentScope compartment)
         {

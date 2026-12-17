@@ -53,19 +53,22 @@ public sealed class BigQueryTranslator
         _writer = new RequestWriter(layout, options with { Translator = translatorOptions }, options.Translator.Clock, mapped.Columns);
     }
 
-    /// <summary>Translates English into SQL, such as <c>how many patients</c>.</summary>
+    /// <summary>
+    /// Translates English into SQL, such as <c>how many patients</c> or <c>how many patients by gender</c>. A count by
+    /// groups has SQL though it has no FHIR query.
+    /// </summary>
     /// <param name="text">The English.</param>
     /// <returns>The SQL of each reading of the text and the messages.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="text"/> is null.</exception>
     public BigQueryTranslation Translate(string text)
     {
         ArgumentNullException.ThrowIfNull(text);
-        var translation = _translator.Translate(text);
-        return translation.Outcome switch
+        var interpretation = _translator.Interpret(text);
+        return interpretation.Outcome switch
         {
-            Outcome.Success => One(translation.Readings[0].English, translation.Request!, translation.Messages, translation.Readings[0].Messages),
-            Outcome.Ambiguous => Several(translation),
-            _ => Failed(translation.Messages),
+            Outcome.Success => One(interpretation.Readings[0].English, interpretation.Request!, interpretation.Messages, interpretation.Readings[0].Messages),
+            Outcome.Ambiguous => Several(interpretation),
+            _ => Failed(interpretation.Messages),
         };
     }
 
@@ -116,9 +119,9 @@ public sealed class BigQueryTranslator
 
     // Each reading gets its own SQL or its own error. A warning or a note about the SQL that every reading has is
     // said once, with the core's messages that every reading has.
-    private BigQueryTranslation Several(Translation translation)
+    private BigQueryTranslation Several(Interpretation interpretation)
     {
-        var written = translation.Readings.Select(r => (Reading: r, Result: _writer.Write(r.Request))).ToList();
+        var written = interpretation.Readings.Select(r => (Reading: r, Result: _writer.Write(r.Request))).ToList();
         var shared = written
             .Select(w => w.Result.Messages.Where(m => m.Severity != Severity.Error).Select(Key).ToHashSet())
             .Aggregate((a, b) =>
@@ -132,7 +135,7 @@ public sealed class BigQueryTranslator
             w.Result.Sql,
             [.. w.Reading.Messages.Select(AsWritten), .. w.Result.Messages.Where(m => !shared.Contains(Key(m)))]));
         IReadOnlyList<Message> messages =
-            [.. translation.Messages.Select(AsWritten), .. written[0].Result.Messages.Where(m => shared.Contains(Key(m)))];
+            [.. interpretation.Messages.Select(AsWritten), .. written[0].Result.Messages.Where(m => shared.Contains(Key(m)))];
         return new BigQueryTranslation(Outcome.Ambiguous, null, null, [.. readings], messages);
 
         static (Severity, string, string) Key(Message m) => (m.Severity, m.Code, m.Text);
