@@ -1,4 +1,5 @@
 using HotSearch.BigQuery.Sql;
+using HotSearch.Definitions;
 
 namespace HotSearch.BigQuery.Writing;
 
@@ -69,7 +70,7 @@ internal static class TokenSql
     {
         // A token searches only these types. A component of a composite can reach other types of a choice, such as
         // the Quantity of Group.characteristic.value.
-        if (!IsTokenType(path.Type))
+        if (SearchedTypes.Of(ParameterType.Token, path.Type) != TypeSearch.Sql)
         {
             return context.LeaveOut();
         }
@@ -164,7 +165,7 @@ internal static class TokenSql
     private static bool IsComposite(string type) =>
         type is "Coding" or "CodeableConcept" or "Identifier" or "ContactPoint";
 
-    private static bool IsTokenType(string type) =>
+    internal static bool Searches(string type) =>
         IsComposite(type) || type is "code" or "id" or "string" or "uri" or "boolean";
 
     private static string ModifierName(Modifier modifier) => modifier switch

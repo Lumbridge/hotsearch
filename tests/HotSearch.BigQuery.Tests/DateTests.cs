@@ -191,14 +191,15 @@ public class DateTests
     }
 
     [Fact]
-    public void Values_that_are_not_dates_are_left_out_with_a_warning()
+    public void Values_that_are_not_dates_are_left_out_with_no_message()
     {
         var result = Sql.Query("Procedure?date=2024");
         Assert.Contains("t.performed.dateTime", result.Sql!.Readable);
         Assert.Contains("t.performed.period.start", result.Sql.Readable);
         Assert.DoesNotContain("performed.string", result.Sql.Readable);
         Assert.DoesNotContain("performed.age", result.Sql.Readable);
-        Assert.Contains(result.Messages, m => m.Code == BigQueryMessageCodes.PartNotSearched && m.Text.StartsWith("date is searched without its string", StringComparison.Ordinal));
+        // FHIR does not search a string, an Age or a Range for a date.
+        Assert.DoesNotContain(result.Messages, m => m.Code == BigQueryMessageCodes.PartNotSearched);
     }
 
     [Fact]

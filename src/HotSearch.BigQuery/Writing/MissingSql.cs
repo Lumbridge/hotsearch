@@ -1,4 +1,5 @@
 using HotSearch.BigQuery.Sql;
+using HotSearch.Definitions;
 
 namespace HotSearch.BigQuery.Writing;
 
@@ -11,7 +12,9 @@ namespace HotSearch.BigQuery.Writing;
 /// A single field has no value when it is NULL. A field that repeats has none when it has no element. With a step
 /// condition it has none when no element meets the condition: <c>phone:missing=true</c> on Patient means no telecom
 /// with the system phone. <c>:missing=true</c> is the AND over the paths of "no value". <c>:missing=false</c> is the OR
-/// of "has a value". Every path counts, also one that a type writer would leave out, such as a Timing.
+/// of "has a value". A path counts when FHIR searches its type for the parameter's type (see
+/// <see cref="SearchedTypes"/>). That includes a type that SQL cannot search, such as a Timing for a date. A path of
+/// a type that FHIR does not search is left out with no message, such as a string for a date.
 /// </para>
 /// <para>
 /// A Reference path that allows fewer types than its column has a value when the reference is to one of those types.
@@ -27,11 +30,17 @@ internal static class MissingSql
     /// <summary>Writes the condition. Several values are joined with OR.</summary>
     /// <returns>False after adding an error.</returns>
     public static bool TryWrite(
-        WriterContext context, string row, IReadOnlyList<ColumnPath> paths, ParameterCriterion criterion, SqlText sql)
+        WriterContext context, string row, IReadOnlyList<ColumnPath> allPaths, ParameterType type, ParameterCriterion criterion, SqlText sql)
     {
         if (criterion.Values.Count == 0 || criterion.Values.Any(v => v is not BooleanValue))
         {
             return context.Error(BigQueryMessageCodes.NotInSql, $"{criterion.Code}:missing has no SQL. It needs true or false.");
+        }
+
+        var paths = allPaths.Where(p => SearchedTypes.Of(type, p.Type) != TypeSearch.Not).ToList();
+        if (paths.Count == 0)
+        {
+            return context.Error(BigQueryMessageCodes.NotInSql, $"{criterion.Code}:missing has no SQL. FHIR searches none of its {RequestWriter.NaturalList([.. allPaths.Select(p => p.Type).Distinct()])} values.");
         }
 
         // A path with no steps is the resource itself, such as a composite of two of its elements.

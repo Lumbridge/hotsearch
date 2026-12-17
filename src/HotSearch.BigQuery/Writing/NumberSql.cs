@@ -122,14 +122,7 @@ internal static partial class NumberSql
             searches.Add(search);
         }
 
-        var kind = path.Type switch
-        {
-            "integer" or "positiveInt" or "unsignedInt" or "decimal" => Kind.Number,
-            "Quantity" or "Age" or "Count" or "Distance" or "Duration" or "SimpleQuantity" => Kind.Quantity,
-            "Money" => Kind.Money,
-            "Range" => Kind.Range,
-            _ => (Kind?)null,
-        };
+        var kind = KindOf(path.Type);
         if (kind is null)
         {
             return context.LeaveOut();
@@ -154,6 +147,18 @@ internal static partial class NumberSql
             PathWalk.Alternatives(sql, searches, search => Value(context, sql, leafRow, field, kind.Value, search)));
         return true;
     }
+
+    /// <summary>True for the types of a choice that this writer searches.</summary>
+    internal static bool Searches(string type) => KindOf(type) is not null;
+
+    private static Kind? KindOf(string type) => type switch
+    {
+        "integer" or "positiveInt" or "unsignedInt" or "decimal" => Kind.Number,
+        "Quantity" or "Age" or "Count" or "Distance" or "Duration" or "SimpleQuantity" => Kind.Quantity,
+        "Money" => Kind.Money,
+        "Range" => Kind.Range,
+        _ => null,
+    };
 
     private enum Kind
     {

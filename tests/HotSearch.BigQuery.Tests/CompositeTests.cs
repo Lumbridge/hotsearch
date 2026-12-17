@@ -131,7 +131,7 @@ public class CompositeTests
             NoSql("Observation?code-value-string=http://snomed.info/sct|364075005$\u0301").Text);
 
     [Fact]
-    public void A_part_on_an_element_type_that_its_writer_does_not_search_is_left_out_with_a_warning()
+    public void A_part_on_an_element_type_that_fhir_does_not_search_is_left_out_with_no_message()
     {
         // characteristic-value's value part is a token on Group.characteristic.value: a CodeableConcept, a boolean, a
         // Quantity, a Range or a Reference. A token searches the first two.
@@ -142,8 +142,7 @@ public class CompositeTests
             + "EXISTS (SELECT 1 FROM UNNEST(c1.code.coding) AS c2 WHERE c2.system = 'http://snomed.info/sct' AND c2.code = '263495000') AND "
             + "(EXISTS (SELECT 1 FROM UNNEST(c1.value.codeableConcept.coding) AS c3 WHERE c3.code = 'true') OR c1.value.boolean = TRUE))",
             text[(text.IndexOf("\nWHERE ", StringComparison.Ordinal) + 7)..]);
-        var warning = Assert.Single(result.Messages, m => m.Code == BigQueryMessageCodes.PartNotSearched);
-        Assert.Equal("characteristic-value is searched without its Quantity and Range and Reference values. SQL cannot search them.", warning.Text);
+        Assert.DoesNotContain(result.Messages, m => m.Code == BigQueryMessageCodes.PartNotSearched);
     }
 
     [Theory]

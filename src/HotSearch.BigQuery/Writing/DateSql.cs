@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
 using HotSearch.BigQuery.Sql;
+using HotSearch.Definitions;
 
 namespace HotSearch.BigQuery.Writing;
 
@@ -36,6 +37,9 @@ namespace HotSearch.BigQuery.Writing;
 /// </remarks>
 internal static partial class DateSql
 {
+    /// <summary>True for the types of a choice that this writer searches.</summary>
+    internal static bool Searches(string type) => type is "date" or "dateTime" or "instant" or "Period";
+
     private const long MicrosPerDay = 86_400_000_000;
     private const long MicrosPerSecond = 1_000_000;
 
@@ -118,7 +122,7 @@ internal static partial class DateSql
             ranges.Add(range);
         }
 
-        if (path.Type is not ("date" or "dateTime" or "instant" or "Period"))
+        if (SearchedTypes.Of(ParameterType.Date, path.Type) != TypeSearch.Sql)
         {
             return context.LeaveOut();
         }

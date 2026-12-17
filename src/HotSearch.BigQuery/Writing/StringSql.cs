@@ -112,6 +112,9 @@ internal static class StringSql
     }
 
     // The reason that the SQL cannot write this search. Null when it can. It never repeats a value.
+    /// <summary>True for the types of a choice that this writer searches.</summary>
+    internal static bool Searches(string type) => type is "string" or "markdown" or "HumanName" or "Address";
+
     private static string? Problem(string type, Mode mode, ParameterCriterion criterion)
     {
         if (criterion.Code == "phonetic")
@@ -119,7 +122,7 @@ internal static class StringSql
             return "It needs a sounds-like match.";
         }
 
-        if (type is not ("string" or "markdown" or "HumanName" or "Address"))
+        if (!Searches(type))
         {
             return $"SQL cannot search its {type} values.";
         }

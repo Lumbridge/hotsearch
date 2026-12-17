@@ -22,6 +22,9 @@ namespace HotSearch.BigQuery.Writing;
 /// </remarks>
 internal static class UriSql
 {
+    /// <summary>True for the types of a choice that this writer searches.</summary>
+    internal static bool Searches(string type) => type is "uri" or "url" or "canonical";
+
     /// <summary>Writes the condition for one column path.</summary>
     /// <returns>False after adding an error.</returns>
     internal static bool TryWrite(WriterContext context, string row, ColumnPath path, ParameterCriterion criterion, SqlText sql)
@@ -32,7 +35,7 @@ internal static class UriSql
         }
 
         var name = criterion.Modifier is null ? criterion.Code : $"{criterion.Code}:{ModifierName(criterion.Modifier.Value)}";
-        if (path.Type is not ("uri" or "url" or "canonical"))
+        if (!Searches(path.Type))
         {
             return context.Error(BigQueryMessageCodes.NotInSql, $"{name} has no SQL. SQL cannot search its {path.Type} values.");
         }

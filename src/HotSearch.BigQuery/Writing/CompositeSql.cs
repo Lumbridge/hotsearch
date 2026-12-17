@@ -126,7 +126,7 @@ internal static class CompositeSql
             var (type, paths) = parts[i];
             var below = paths.Select(p => Below(field, p)).ToList();
             var part = new ParameterCriterion([], code, null, [value.Parts[i]]);
-            if (!RequestWriter.TryWritePaths(context, row, below, part, sql, (c, r, p, k, s) => RequestWriter.TryWritePath(c, r, p, type, k, s)))
+            if (!RequestWriter.TryWritePaths(context, row, below, type, part, sql, (c, r, p, k, s) => RequestWriter.TryWritePath(c, r, p, type, k, s)))
             {
                 return false;
             }

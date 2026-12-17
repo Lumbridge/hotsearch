@@ -113,7 +113,7 @@ public class WriterTests
         context.MainTableAlias("Observation");
         var sql = new SqlText();
         ColumnPath path = new([new ColumnStep("subject", false, null)], "Reference", ["Patient", "Group"]);
-        Assert.True(MissingSql.TryWrite(context, "t", [path], new ParameterCriterion([], "x", Modifier.Missing, [new BooleanValue(true)]), sql));
+        Assert.True(MissingSql.TryWrite(context, "t", [path], ParameterType.Reference, new ParameterCriterion([], "x", Modifier.Missing, [new BooleanValue(true)]), sql));
         Assert.Equal(
             "NOT (t.subject.patientId IS NOT NULL OR t.subject.groupId IS NOT NULL"
             + " OR IFNULL(REGEXP_CONTAINS(t.subject.reference, r'/(?:Patient|Group)/[^/?#]+(?:/_history/[^/?#]+)?(?:[?#].*)?$'), FALSE))",
@@ -126,7 +126,7 @@ public class WriterTests
     public void Paths_are_alternatives_but_under_not_none_may_match(Modifier? modifier, string expected)
     {
         var (context, sql) = Start();
-        Assert.True(RequestWriter.TryWritePaths(context, "t", [Path("a"), Path("b")], Criterion(modifier), sql, Fake));
+        Assert.True(RequestWriter.TryWritePaths(context, "t", [Path("a"), Path("b")], ParameterType.Date, Criterion(modifier), sql, Fake));
         Assert.Equal(expected, sql.ToQuery().Readable);
     }
 
@@ -134,12 +134,29 @@ public class WriterTests
     public void A_path_left_out_is_taken_out_of_the_text_with_a_warning()
     {
         var (context, sql) = Start();
-        Assert.True(RequestWriter.TryWritePaths(context, "t", [Path("a"), Path("b", "Timing"), Path("c")], Criterion(null), sql, Fake));
+        Assert.True(RequestWriter.TryWritePaths(context, "t", [Path("a"), Path("b", "Timing"), Path("c")], ParameterType.Date, Criterion(null), sql, Fake));
         Assert.Equal("(a OR c)", sql.ToQuery().Readable);
         var message = Assert.Single(context.Messages);
         Assert.Equal((Severity.Warning, BigQueryMessageCodes.PartNotSearched), (message.Severity, message.Code));
         Assert.Contains("Timing", message.Text, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void A_path_of_a_type_that_fhir_does_not_search_is_dropped_with_no_message()
+    {
+        var (context, sql) = Start();
+        Assert.True(RequestWriter.TryWritePaths(context, "t", [Path("a"), Path("b", "string"), Path("c", "Age")], ParameterType.Date, Criterion(null), sql, Fake));
+        Assert.Equal("(a)", sql.ToQuery().Readable);
+        Assert.Empty(context.Messages);
+    }
+
+    [Theory]
+    [InlineData("", "")]
+    [InlineData("A", "A")]
+    [InlineData("A,B", "A and B")]
+    [InlineData("A,B,C", "A, B and C")]
+    public void Left_out_types_are_listed_in_english(string names, string expected) =>
+        Assert.Equal(expected, RequestWriter.NaturalList(names.Length == 0 ? [] : names.Split(',')));
 
     [Fact]
     public void A_path_left_out_does_not_count_as_a_used_column()
@@ -150,7 +167,7 @@ public class WriterTests
             c.Use("Patient", path.Steps[0].Name);
             return path.Type == "Timing" ? c.LeaveOut() : Fake(c, row, path, null!, s);
         };
-        Assert.True(RequestWriter.TryWritePaths(context, "t", [Path("a"), Path("b", "Timing"), Path("c")], Criterion(null), sql, write));
+        Assert.True(RequestWriter.TryWritePaths(context, "t", [Path("a"), Path("b", "Timing"), Path("c")], ParameterType.Date, Criterion(null), sql, write));
         Assert.Equal([("Patient", "a"), ("Patient", "c")], context.UsedColumns);
     }
 
@@ -158,7 +175,7 @@ public class WriterTests
     public void A_path_left_out_under_not_is_an_error()
     {
         var (context, sql) = Start();
-        Assert.False(RequestWriter.TryWritePaths(context, "t", [Path("a"), Path("b", "Timing")], Criterion(Modifier.Not), sql, Fake));
+        Assert.False(RequestWriter.TryWritePaths(context, "t", [Path("a"), Path("b", "Timing")], ParameterType.Date, Criterion(Modifier.Not), sql, Fake));
         Assert.Equal(BigQueryMessageCodes.NotInSql, Assert.Single(context.Messages).Code);
     }
 
@@ -166,7 +183,7 @@ public class WriterTests
     public void When_every_path_is_left_out_there_is_no_sql()
     {
         var (context, sql) = Start();
-        Assert.False(RequestWriter.TryWritePaths(context, "t", [Path("b", "Timing")], Criterion(null), sql, Fake));
+        Assert.False(RequestWriter.TryWritePaths(context, "t", [Path("b", "Timing")], ParameterType.Date, Criterion(null), sql, Fake));
         Assert.Equal(BigQueryMessageCodes.NotInSql, Assert.Single(context.Messages).Code);
     }
 
@@ -174,7 +191,7 @@ public class WriterTests
     public void A_writer_that_fails_without_an_error_still_leaves_the_request_without_sql()
     {
         var (context, sql) = Start();
-        Assert.False(RequestWriter.TryWritePaths(context, "t", [Path("a")], Criterion(null), sql, (_, _, _, _, _) => false));
+        Assert.False(RequestWriter.TryWritePaths(context, "t", [Path("a")], ParameterType.Date, Criterion(null), sql, (_, _, _, _, _) => false));
         Assert.True(context.HasErrors);
         Assert.Equal("x has no SQL.", Assert.Single(context.Messages).Text);
     }
@@ -183,7 +200,7 @@ public class WriterTests
     public void A_writer_that_writes_nothing_leaves_the_request_without_sql()
     {
         var (context, sql) = Start();
-        Assert.False(RequestWriter.TryWritePaths(context, "t", [Path("a")], Criterion(null), sql, (_, _, _, _, _) => true));
+        Assert.False(RequestWriter.TryWritePaths(context, "t", [Path("a")], ParameterType.Date, Criterion(null), sql, (_, _, _, _, _) => true));
         Assert.True(context.HasErrors);
         Assert.Equal(BigQueryMessageCodes.NotInSql, Assert.Single(context.Messages).Code);
     }
@@ -198,7 +215,7 @@ public class WriterTests
         return (context, new SqlText());
     }
 
-    private static ColumnPath Path(string name, string type = "string") => new([new ColumnStep(name, false, null)], type, []);
+    private static ColumnPath Path(string name, string type = "dateTime") => new([new ColumnStep(name, false, null)], type, []);
 
     private static ParameterCriterion Criterion(Modifier? modifier) => new([], "x", modifier, [new TokenValue(null, "1")]);
 

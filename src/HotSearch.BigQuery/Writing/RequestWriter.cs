@@ -295,12 +295,12 @@ internal sealed class RequestWriter
 
         if (criterion.Modifier == Modifier.Missing)
         {
-            return MissingSql.TryWrite(context, row, paths, criterion, sql);
+            return MissingSql.TryWrite(context, row, paths, definition.Type, criterion, sql);
         }
 
         return IsPlainId(criterion, paths)
             ? WriteId(context, row, criterion, sql)
-            : TryWritePaths(context, row, paths, criterion, sql, (c, r, p, k, s) => TryWritePath(c, r, p, definition.Type, k, s));
+            : TryWritePaths(context, row, paths, definition.Type, criterion, sql, (c, r, p, k, s) => TryWritePath(c, r, p, definition.Type, k, s));
     }
 
     /// <summary>
@@ -330,11 +330,13 @@ internal sealed class RequestWriter
     /// Writes each path with <paramref name="write"/> and joins them. The paths are alternatives: OR. Under
     /// <c>:not</c> each path's condition is a NOT already. They are joined with AND: no path matches. A path that
     /// the writer leaves out is taken out of the text again with a warning. Under <c>:not</c> that is an error,
-    /// because the NOT needs every path.
+    /// because the NOT needs every path. A path of a type that FHIR does not search for the parameter's type is
+    /// dropped with no message (see <see cref="SearchedTypes"/>).
     /// </summary>
     /// <returns>False after adding an error.</returns>
     internal static bool TryWritePaths(
-        WriterContext context, string row, IReadOnlyList<ColumnPath> paths, ParameterCriterion criterion, SqlText sql, PathWriter write)
+        WriterContext context, string row, IReadOnlyList<ColumnPath> paths, ParameterType type, ParameterCriterion criterion,
+        SqlText sql, PathWriter write)
     {
         var not = criterion.Modifier == Modifier.Not;
         if (paths.Count > 1)
@@ -344,8 +346,19 @@ internal sealed class RequestWriter
 
         var written = 0;
         var leftOut = new List<string>();
+        var notSearched = new List<string>();
         foreach (var path in paths)
         {
+            if (SearchedTypes.Of(type, path.Type) == TypeSearch.Not)
+            {
+                if (!notSearched.Contains(path.Type))
+                {
+                    notSearched.Add(path.Type);
+                }
+
+                continue;
+            }
+
             var start = sql.Mark();
             var usedStart = context.UsedMark();
             if (written > 0)
@@ -377,9 +390,13 @@ internal sealed class RequestWriter
 
                 sql.Reset(start);
                 context.ResetUsed(usedStart);
-                if (!leftOut.Contains(path.Type))
+                if (SearchedTypes.Of(type, path.Type) == TypeSearch.FhirOnly && !leftOut.Contains(path.Type))
                 {
                     leftOut.Add(path.Type);
+                }
+                else if (!notSearched.Contains(path.Type) && SearchedTypes.Of(type, path.Type) != TypeSearch.FhirOnly)
+                {
+                    notSearched.Add(path.Type);
                 }
 
                 continue;
@@ -398,19 +415,26 @@ internal sealed class RequestWriter
             sql.Sql(")");
         }
 
-        var types = string.Join(" and ", leftOut);
         if (written == 0)
         {
-            return context.Error(BigQueryMessageCodes.NotInSql, $"{criterion.Code} has no SQL. SQL cannot search its {types} values.");
+            return context.Error(BigQueryMessageCodes.NotInSql, $"{criterion.Code} has no SQL. SQL cannot search its {NaturalList([.. leftOut, .. notSearched])} values.");
         }
 
         if (leftOut.Count > 0)
         {
-            context.Warning(BigQueryMessageCodes.PartNotSearched, $"{criterion.Code} is searched without its {types} values. SQL cannot search them.");
+            context.Warning(BigQueryMessageCodes.PartNotSearched, $"{criterion.Code} is searched without its {NaturalList(leftOut)} values. SQL cannot search them.");
         }
 
         return true;
     }
+
+    /// <summary>Joins names in English: "A", "A and B" or "A, B and C".</summary>
+    internal static string NaturalList(IReadOnlyList<string> names) => names.Count switch
+    {
+        0 => string.Empty,
+        1 => names[0],
+        _ => string.Join(", ", names.Take(names.Count - 1)) + " and " + names[^1],
+    };
 
     /// <summary>The reason a criterion has no SQL whatever its columns. Null when there is none.</summary>
     private static string? NoSqlReason(ParameterCriterion criterion, ParameterDefinition definition) => (criterion.Code, definition.Type, criterion.Modifier) switch

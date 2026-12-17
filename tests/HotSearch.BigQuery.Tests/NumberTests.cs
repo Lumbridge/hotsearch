@@ -35,8 +35,13 @@ public class NumberTests
     }
 
     [Fact]
-    public void Sampled_data_is_left_out_with_a_note() =>
-        Assert.Contains(Sql.Query("Observation?value-quantity=5.4").Messages, m => m.Code == BigQueryMessageCodes.PartNotSearched);
+    public void Sampled_data_is_left_out_with_no_message()
+    {
+        // FHIR does not search a SampledData for a quantity.
+        var result = Sql.Query("Observation?value-quantity=5.4");
+        Assert.DoesNotContain("sampledData", result.Sql!.Readable, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(result.Messages, m => m.Code == BigQueryMessageCodes.PartNotSearched);
+    }
 
     private const string Dec = "c1.probability.decimal";
     private const string Low = "c2.probability.`range`.low.value";

@@ -69,6 +69,9 @@ internal static class ReferenceSql
         }
     }
 
+    /// <summary>True for the types of a choice that this writer searches.</summary>
+    internal static bool Searches(string type) => type is "Reference" or "canonical" or "uri";
+
     /// <summary>The typed id field of a resource type in a Reference, such as patientId for Patient.</summary>
     internal static string TypedId(string resourceType) => char.ToLowerInvariant(resourceType[0]) + resourceType[1..] + "Id";
 

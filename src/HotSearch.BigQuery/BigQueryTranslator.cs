@@ -63,7 +63,7 @@ public sealed class BigQueryTranslator
         var translation = _translator.Translate(text);
         return translation.Outcome switch
         {
-            Outcome.Success => One(translation.Readings[0].English, translation.Request!, translation.Messages),
+            Outcome.Success => One(translation.Readings[0].English, translation.Request!, translation.Messages, translation.Readings[0].Messages),
             Outcome.Ambiguous => Several(translation),
             _ => Failed(translation.Messages),
         };
@@ -80,18 +80,19 @@ public sealed class BigQueryTranslator
         ArgumentNullException.ThrowIfNull(query);
         var explanation = _translator.Explain(query);
         return explanation.Request is { } request
-            ? One(explanation.English ?? string.Empty, request, explanation.Messages)
+            ? One(explanation.English ?? string.Empty, request, explanation.Messages, [])
             : Failed(explanation.Messages);
     }
 
     private static BigQueryTranslation Failed(IReadOnlyList<Message> messages) => new(Outcome.Failed, null, null, [], messages);
 
-    private BigQueryTranslation One(string english, SearchRequest request, IReadOnlyList<Message> messages)
+    // The reading's own messages, such as no-english, stay with the reading as the core keeps them.
+    private BigQueryTranslation One(string english, SearchRequest request, IReadOnlyList<Message> messages, IReadOnlyList<Message> readingMessages)
     {
         var written = _writer.Write(request);
         IReadOnlyList<Message> all = [.. messages.Select(AsWritten), .. written.Messages];
         return written.Sql is { } sql
-            ? new BigQueryTranslation(Outcome.Success, request, sql, [new SqlReading(english, request, sql, [])], all)
+            ? new BigQueryTranslation(Outcome.Success, request, sql, [new SqlReading(english, request, sql, [.. readingMessages.Select(AsWritten)])], all)
             : Failed(all);
     }
 

@@ -6,6 +6,16 @@ namespace HotSearch.BigQuery.Tests;
 public class TranslatorTests
 {
     [Fact]
+    public void A_reading_with_no_english_keeps_its_no_english_message()
+    {
+        var options = new BigQueryOptions { Dataset = Sql.Dataset, Translator = new TranslatorOptions { MaxTextLength = 19 } };
+        var result = Sql.English("patient, name Smith", options);
+        Assert.Equal(Outcome.Success, result.Outcome);
+        var reading = Assert.Single(result.Readings);
+        Assert.Equal((string.Empty, MessageCodes.NoEnglish), (reading.English, Assert.Single(reading.Messages).Code));
+    }
+
+    [Fact]
     public void A_search_by_id_gives_both_forms()
     {
         var result = Sql.Query("Patient?_id=23");

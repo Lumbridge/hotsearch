@@ -68,6 +68,7 @@ WHERE EXISTS (SELECT 1 FROM UNNEST(t.code.coding) AS c1 WHERE c1.system = 'http:
 
 - A value with no system matches the code in any system.
 - `:not` matches records with no value as well. FHIR does the same.
+- A `Quantity`, a `Range` or a `Reference` is not searched. FHIR does not search them for a token. No message says so.
 - `:text` matches `text` and each `coding.display`. It folds case and ignores accents as a string search does.
 - `:of-type` on an Identifier compares `identifier.type` and `identifier.value`.
 - `:in`, `:not-in`, `:above` and `:below` need a terminology server. They give an error.
@@ -103,6 +104,7 @@ stored range by the prefix rules of the specification.
 - All nine prefixes work: `eq`, `ne`, `gt`, `lt`, `ge`, `le`, `sa`, `eb` and `ap`. `ap` widens the range by a tenth
   of the distance to now.
 - A Timing value is not searched. A warning says so.
+- A `string`, an `Age` or a `Range` is not searched. FHIR does not search them for a date either. No message says so.
 
 ```sql
 -- Patient?birthdate=gt1980
@@ -132,7 +134,7 @@ A quantity is a number with an optional system and unit. A value with a unit and
 
 - A stored quantity has a comparator (`<`, `<=`, `>=`, `>`). The stored quantity is a one-sided range. The SQL
   compares each comparator by the rule of that range. A stored value with no comparator is one point.
-- A stored `SampledData` is not searched. A warning says so.
+- A stored `SampledData` is not searched. FHIR does not search it either. No message says so.
 
 ```sql
 -- Observation?value-quantity=5||mg
@@ -154,6 +156,7 @@ WHERE t.subject.patientId = '1'
 - An absolute URL compares `reference` as it is written. A URL to the store's own base may be stored as a typed
   id. Such a record is not found. The SQL finds fewer records than FHIR here and never more.
 - A reference with a version has no SQL.
+- An `Attachment` is not searched. FHIR does not search it for a reference. No message says so.
 - `:identifier` compares the reference's identifier. It works on every Reference. It finds a reference only when the
   reference says its type or has a typed id.
 - A reference to any type (`Observation.focus`) has `resourceId` and no typed ids. A search by id or URL has no
@@ -194,14 +197,17 @@ WHERE EXISTS (SELECT 1 FROM UNNEST(t.code.coding) AS c1 WHERE c1.system = 'http:
 
 | Modifier | SQL |
 |---|---|
-| `:missing=true` | `IS NULL`. For a repeating element: `NOT EXISTS (SELECT 1 FROM UNNEST(...) WHERE <field> IS NOT NULL)`. |
-| `:missing=false` | `IS NOT NULL`. For a repeating element the same `EXISTS` without the `NOT`. |
+| `:missing=true` | `IS NULL`. For a repeating element on the row: `ARRAY_LENGTH(...) = 0`. For a repeating element below another: `NOT EXISTS (SELECT 1 FROM UNNEST(...) ...)`. |
+| `:missing=false` | `IS NOT NULL`. For a repeating element on the row: `ARRAY_LENGTH(...) > 0`. For one below another: the same `EXISTS` without the `NOT`. |
 | `:exact`, `:contains` | A string search as above. |
 | `:text`, `:not`, `:of-type` | A token search as above. |
 | `:above`, `:below` | A uri search as above. On a token they have no SQL. |
 | `:in`, `:not-in` | No SQL. They need a terminology server. |
 | `:identifier` | A reference search as above. |
 | `:[type]` | The typed id of that type. |
+
+`:missing` counts the types that FHIR searches for the parameter. A Timing column counts for a date. A `string`
+for a date does not. That is the same rule as the search itself.
 
 `:missing` on a reference that allows only some types, such as `patient` on an Observation, counts an absolute
 URL to an allowed type as a value. It is not missing.
