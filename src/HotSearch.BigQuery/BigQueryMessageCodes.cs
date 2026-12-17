@@ -1,0 +1,42 @@
+namespace HotSearch.BigQuery;
+
+/// <summary>
+/// The codes of the messages about the SQL. They are added to the core's <see cref="MessageCodes"/>. Each message has
+/// position 0 and length 0, which means the whole request. Its text names parameters, modifiers and options, never a
+/// value of the request.
+/// </summary>
+public static class BigQueryMessageCodes
+{
+    /// <summary>
+    /// Error: a part of the request with no SQL. SQL on Google's tables cannot give it or it needs terminology.
+    /// Examples are <c>_include</c>, <c>_content</c> and <c>:below</c> on a token.
+    /// </summary>
+    public const string NotInSql = "not-in-sql";
+
+    /// <summary>Error: a column that the column list does not have.</summary>
+    public const string MissingColumn = "missing-column";
+
+    /// <summary>
+    /// Error: an extension parameter whose value field is not known. Its expression names no value type and there is
+    /// no column list.
+    /// </summary>
+    public const string UnknownValueField = "unknown-value-field";
+
+    /// <summary>Note: <c>LIMIT</c> keeps only the first rows. FHIR's <c>_count</c> is a page size.</summary>
+    public const string LimitNotPage = "limit-not-page";
+
+    /// <summary>Note: a TIMESTAMP column, such as <c>meta.lastUpdated</c>, is compared in UTC.</summary>
+    public const string UtcDates = "utc-dates";
+
+    /// <summary>
+    /// Note: a part that does not change the match, such as <c>_total</c>, is left out of the SQL. So is an include on
+    /// a count.
+    /// </summary>
+    public const string LeftOut = "left-out";
+
+    /// <summary>
+    /// Warning: a parameter is searched without some of its columns, such as a Timing for a date. SQL cannot search
+    /// them. Its other columns are searched.
+    /// </summary>
+    public const string PartNotSearched = "part-not-searched";
+}

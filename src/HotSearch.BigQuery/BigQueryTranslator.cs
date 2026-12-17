@@ -1,0 +1,108 @@
+using HotSearch.BigQuery.Sql;
+using HotSearch.BigQuery.Writing;
+
+namespace HotSearch.BigQuery;
+
+/// <summary>
+/// Translates English or a FHIR search query into one BigQuery SELECT for the ANALYTICS_V2 tables of the Google Cloud
+/// Healthcare API. The SQL finds the resources that the search finds on a server that follows the specification.
+/// Where it cannot, a message says so. An instance can be used from several threads at once.
+/// </summary>
+public sealed class BigQueryTranslator
+{
+    private readonly SearchTranslator _translator;
+    private readonly RequestWriter _writer;
+
+    /// <summary>Makes a translator.</summary>
+    /// <param name="version">The FHIR version of the searches and of the exported tables.</param>
+    /// <param name="options">The options. Null for the defaults.</param>
+    /// <exception cref="ArgumentOutOfRangeException">The version is not a known value.</exception>
+    /// <exception cref="NotSupportedException">There is no layout of Google's tables for the version yet.</exception>
+    /// <exception cref="ArgumentException">
+    /// One of these: the dataset is not a BigQuery dataset name; the translator options are null; the core's
+    /// <see cref="SearchTranslator"/> rejects them.
+    /// </exception>
+    public BigQueryTranslator(FhirVersion version, BigQueryOptions? options = null)
+    {
+        options ??= new BigQueryOptions();
+        if (options.Translator is null)
+        {
+            throw new ArgumentException("The translator options cannot be null.", nameof(options));
+        }
+
+        if (options.Dataset is not null && !Names.IsDataset(options.Dataset))
+        {
+            throw new ArgumentException(
+                "The dataset is not a BigQuery dataset name. Write it as project.dataset or as dataset.", nameof(options));
+        }
+
+        _translator = new SearchTranslator(version, options.Translator);
+        _writer = new RequestWriter(Layout.For(version), options, options.Translator.Clock);
+    }
+
+    /// <summary>Translates English into SQL, such as <c>how many patients</c>.</summary>
+    /// <param name="text">The English.</param>
+    /// <returns>The SQL of each reading of the text and the messages.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="text"/> is null.</exception>
+    public BigQueryTranslation Translate(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        var translation = _translator.Translate(text);
+        return translation.Outcome switch
+        {
+            Outcome.Success => One(translation.Readings[0].English, translation.Request!, translation.Messages),
+            Outcome.Ambiguous => Several(translation),
+            _ => Failed(translation.Messages),
+        };
+    }
+
+    /// <summary>
+    /// Translates a FHIR search query into SQL, such as <c>Patient?birthdate=gt1980&amp;_summary=count</c>.
+    /// </summary>
+    /// <param name="query">The query or an absolute URL.</param>
+    /// <returns>The SQL and the messages. Its one reading has the query's English.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="query"/> is null.</exception>
+    public BigQueryTranslation TranslateQuery(string query)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        var explanation = _translator.Explain(query);
+        return explanation.Request is { } request
+            ? One(explanation.English ?? string.Empty, request, explanation.Messages)
+            : Failed(explanation.Messages);
+    }
+
+    private static BigQueryTranslation Failed(IReadOnlyList<Message> messages) => new(Outcome.Failed, null, null, [], messages);
+
+    private BigQueryTranslation One(string english, SearchRequest request, IReadOnlyList<Message> messages)
+    {
+        var written = _writer.Write(request);
+        IReadOnlyList<Message> all = [.. messages, .. written.Messages];
+        return written.Sql is { } sql
+            ? new BigQueryTranslation(Outcome.Success, request, sql, [new SqlReading(english, request, sql, [])], all)
+            : Failed(all);
+    }
+
+    // Each reading gets its own SQL or its own error. A warning or a note about the SQL that every reading has is
+    // said once, with the core's messages that every reading has.
+    private BigQueryTranslation Several(Translation translation)
+    {
+        var written = translation.Readings.Select(r => (Reading: r, Result: _writer.Write(r.Request))).ToList();
+        var shared = written
+            .Select(w => w.Result.Messages.Where(m => m.Severity != Severity.Error).Select(Key).ToHashSet())
+            .Aggregate((a, b) =>
+            {
+                a.IntersectWith(b);
+                return a;
+            });
+        var readings = written.Select(w => new SqlReading(
+            w.Reading.English,
+            w.Reading.Request,
+            w.Result.Sql,
+            [.. w.Reading.Messages, .. w.Result.Messages.Where(m => !shared.Contains(Key(m)))]));
+        IReadOnlyList<Message> messages =
+            [.. translation.Messages, .. written[0].Result.Messages.Where(m => shared.Contains(Key(m)))];
+        return new BigQueryTranslation(Outcome.Ambiguous, null, null, [.. readings], messages);
+
+        static (Severity, string, string) Key(Message m) => (m.Severity, m.Code, m.Text);
+    }
+}

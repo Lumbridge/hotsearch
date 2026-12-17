@@ -64,6 +64,7 @@ internal sealed class Layout
             throw new InvalidOperationException($"The {versionName} layout is for another version.");
         }
 
+        Version = version;
         _definitions = FhirDefinitions.For(version);
         _depth = root.GetProperty("depth").GetInt32();
         _types = root.GetProperty("types").EnumerateObject()
@@ -96,6 +97,9 @@ internal sealed class Layout
             throw new InvalidOperationException($"The {versionName} layout has a field {empty.Name} with no type.");
         }
     }
+
+    /// <summary>The FHIR version of the tables.</summary>
+    public FhirVersion Version { get; }
 
     /// <summary>The resource types that have a table, in ordinal order.</summary>
     public IReadOnlyList<string> ResourceTypes { get; }

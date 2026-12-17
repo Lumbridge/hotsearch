@@ -14,6 +14,9 @@ internal enum SqlType
     Timestamp,
 }
 
+/// <summary>A point in a <see cref="SqlText"/>: the length of each text and the number of values.</summary>
+internal readonly record struct SqlMark(int Readable, int Parameterized, int Parameters);
+
 /// <summary>
 /// Builds the readable SQL and the parameterized SQL together. A value goes in only through <see cref="Value"/>.
 /// It is a literal in one text and a parameter in the other.
@@ -73,6 +76,19 @@ internal sealed class SqlText
 
     /// <summary>Returns both texts and the parameters.</summary>
     public SqlQuery ToQuery() => new(_readable.ToString(), _parameterized.ToString(), [.. _parameters]);
+
+    /// <summary>The point reached so far, for <see cref="Reset"/>.</summary>
+    public SqlMark Mark() => new(_readable.Length, _parameterized.Length, _parameters.Count);
+
+    /// <summary>
+    /// Removes the text and the values added after the mark. The next value takes the next free name.
+    /// </summary>
+    public void Reset(SqlMark mark)
+    {
+        _readable.Length = mark.Readable;
+        _parameterized.Length = mark.Parameterized;
+        _parameters.RemoveRange(mark.Parameters, _parameters.Count - mark.Parameters);
+    }
 
     /// <summary>
     /// Writes a single-quoted string literal. A backslash and a quote get a backslash. A character that is not

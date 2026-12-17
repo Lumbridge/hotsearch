@@ -159,6 +159,19 @@ public class SqlTextTests
     }
 
     [Fact]
+    public void A_reset_takes_out_the_text_and_the_values_after_the_mark()
+    {
+        var sql = new SqlText().Sql("a = ").Value("1", SqlType.String);
+        var mark = sql.Mark();
+        sql.Sql(" OR b = ").Value("2", SqlType.String);
+        sql.Reset(mark);
+        var query = sql.Sql(" OR c = ").Value("3", SqlType.String).ToQuery();
+        Assert.Equal("a = '1' OR c = '3'", query.Readable);
+        Assert.Equal("a = @p1 OR c = @p2", query.Parameterized);
+        Assert.Equal([new SqlParameter("p1", "STRING", "1"), new SqlParameter("p2", "STRING", "3")], query.Parameters);
+    }
+
+    [Fact]
     public void A_reserved_field_name_gets_backticks_and_others_do_not() =>
         Assert.Equal("`from`.family", new SqlText().Field("from").Sql(".").Field("family").ToQuery().Readable);
 
