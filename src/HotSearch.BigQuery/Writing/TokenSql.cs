@@ -50,14 +50,17 @@ internal static class TokenSql
 
         if (Problem(path.Type, mode.Value, criterion) is { } problem)
         {
-            return context.Error(BigQueryMessageCodes.NotInSql, $"{criterion.Code}{(criterion.Modifier is null ? "" : ":" + ModifierName(criterion.Modifier.Value))} has no SQL. {problem}");
+            return context.Error(BigQueryMessageCodes.NotInSql, $"{criterion.Code}{(criterion.Modifier is null ? "" : ":" + ModifierName(criterion.Modifier.Value))} has no SQL.{(problem.Length > 0 ? " " + problem : string.Empty)}");
         }
 
         var steps = path.Steps;
-        var writer = new Writer(context, path.Type, mode.Value, criterion.Values, sql);
+        // The id of the resource is always case sensitive. The other strings are not (R4, token search).
+        var exactId = steps is [{ Name: "id", Repeats: false }];
+        var writer = new Writer(context, path.Type, mode.Value, criterion.Values, sql, ignoreCase: path.Type == "string" && !exactId);
 
-        // An EXISTS is TRUE or FALSE. Any other form can be NULL for a record with no value.
-        var never = steps.Any(s => s.Repeats) || (path.Type == "CodeableConcept" && mode != Mode.Text);
+        // An EXISTS on its own is TRUE or FALSE. Any other form can be NULL for a record with no value. A step
+        // condition outside an UNNEST is written before the EXISTS, so the text is no longer one term.
+        var never = steps.Any(s => s.Repeats) || (path.Type == "CodeableConcept" && mode != Mode.Text && steps.All(s => s.Where is null));
         if (mode == Mode.Not)
         {
             sql.Sql(never ? "NOT " : "NOT IFNULL(");
@@ -86,7 +89,7 @@ internal static class TokenSql
             case Mode.Text:
                 if (type is not ("Coding" or "CodeableConcept"))
                 {
-                    return $"Its {type} value has no text to search.";
+                    return string.Empty;
                 }
 
                 return values.All(v => v is TextValue) ? null : "It takes text.";
@@ -145,7 +148,7 @@ internal static class TokenSql
 
     private static string Join(string field, string name) => field.Length == 0 ? name : field + "." + name;
 
-    private sealed class Writer(WriterContext context, string type, Mode mode, IReadOnlyList<SearchValue> values, SqlText sql)
+    private sealed class Writer(WriterContext context, string type, Mode mode, IReadOnlyList<SearchValue> values, SqlText sql, bool ignoreCase)
     {
         // Writes the steps from index i. A repeating step opens an UNNEST. The rest goes inside it.
         public void From(string row, string field, IReadOnlyList<ColumnStep> steps, int i)
@@ -220,6 +223,12 @@ internal static class TokenSql
                 case (_, "boolean"):
                     Alternatives(v => context.Column(sql, row, field).Sql(((TokenValue)v).Code == "true" ? " = TRUE" : " = FALSE"));
                     break;
+                case (_, "string") when ignoreCase:
+                    Alternatives(v =>
+                    {
+                        context.Column(sql.Sql("LOWER("), row, field).Sql(") = LOWER(").Value(((TokenValue)v).Code!, SqlType.String).Sql(")");
+                    });
+                    break;
                 default:
                     Alternatives(v => context.Column(sql, row, field).Sql(" = ").Value(((TokenValue)v).Code!, SqlType.String));
                     break;
@@ -275,14 +284,20 @@ internal static class TokenSql
             var wrote = false;
             if (value.System is { } system)
             {
-                var column = context.Column(sql, row, Join(field, systemName));
+                var column = Join(field, systemName);
                 if (system.Length == 0)
                 {
-                    column.Sql(" IS NULL");
+                    // On its own an empty system must not match a record with no value at all.
+                    if (value.Code is null && field.Length > 0)
+                    {
+                        context.Column(sql, row, field).Sql(" IS NOT NULL AND ");
+                    }
+
+                    context.Column(sql, row, column).Sql(" IS NULL");
                 }
                 else
                 {
-                    column.Sql(" = ").Value(system, SqlType.String);
+                    context.Column(sql, row, column).Sql(" = ").Value(system, SqlType.String);
                 }
 
                 wrote = true;

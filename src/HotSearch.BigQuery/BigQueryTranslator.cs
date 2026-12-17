@@ -76,10 +76,28 @@ public sealed class BigQueryTranslator
     private BigQueryTranslation One(string english, SearchRequest request, IReadOnlyList<Message> messages)
     {
         var written = _writer.Write(request);
-        IReadOnlyList<Message> all = [.. messages, .. written.Messages];
+        IReadOnlyList<Message> all = [.. messages.Select(AsWritten), .. written.Messages];
         return written.Sql is { } sql
             ? new BigQueryTranslation(Outcome.Success, request, sql, [new SqlReading(english, request, sql, [])], all)
             : Failed(all);
+    }
+
+    // The core warns that :not with a list matches almost everything. The SQL is the NOT of the OR of the values. It
+    // matches records that have none of them. The note says so and names only the parameter.
+    private static Message AsWritten(Message message)
+    {
+        if (message.Code != MessageCodes.NotWithList)
+        {
+            return message;
+        }
+
+        var end = message.Text.IndexOf(":not", StringComparison.Ordinal);
+        var name = end > 0 ? message.Text[..end] : "The parameter";
+        return message with
+        {
+            Severity = Severity.Note,
+            Text = $"{name}:not with several values matches records that have none of them.",
+        };
     }
 
     // Each reading gets its own SQL or its own error. A warning or a note about the SQL that every reading has is
@@ -98,9 +116,9 @@ public sealed class BigQueryTranslator
             w.Reading.English,
             w.Reading.Request,
             w.Result.Sql,
-            [.. w.Reading.Messages, .. w.Result.Messages.Where(m => !shared.Contains(Key(m)))]));
+            [.. w.Reading.Messages.Select(AsWritten), .. w.Result.Messages.Where(m => !shared.Contains(Key(m)))]));
         IReadOnlyList<Message> messages =
-            [.. translation.Messages, .. written[0].Result.Messages.Where(m => shared.Contains(Key(m)))];
+            [.. translation.Messages.Select(AsWritten), .. written[0].Result.Messages.Where(m => shared.Contains(Key(m)))];
         return new BigQueryTranslation(Outcome.Ambiguous, null, null, [.. readings], messages);
 
         static (Severity, string, string) Key(Message m) => (m.Severity, m.Code, m.Text);

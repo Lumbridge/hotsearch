@@ -193,4 +193,47 @@ public class TokenTests
         var result = Sql.Query("Patient?gender=SECRETVALUE|male");
         Assert.All(result.Messages, m => Assert.DoesNotContain("SECRETVALUE", m.Text, StringComparison.Ordinal));
     }
+
+    [Fact]
+    public void An_empty_system_alone_still_needs_the_element()
+    {
+        Assert.EndsWith("WHERE t.identifier IS NOT NULL AND t.identifier.system IS NULL",
+            Sql.Query("Composition?identifier=|").Sql!.Readable);
+        Assert.EndsWith("WHERE NOT IFNULL(t.identifier IS NOT NULL AND t.identifier.system IS NULL, FALSE)",
+            Sql.Query("Composition?identifier:not=|").Sql!.Readable);
+    }
+
+    [Fact]
+    public void An_empty_system_alone_on_a_coding_needs_the_coding() =>
+        Assert.EndsWith("WHERE t.type IS NOT NULL AND t.type.system IS NULL", Sql.Query("AuditEvent?type=|").Sql!.Readable);
+
+    [Fact]
+    public void An_empty_system_alone_under_an_unnest_needs_the_struct_and_not_the_element()
+    {
+        var text = Sql.Query("AuditEvent?entity-role=|").Sql!.Readable;
+        Assert.Contains("AS c1 WHERE c1.role IS NOT NULL AND c1.role.system IS NULL", text);
+    }
+
+    [Fact]
+    public void An_empty_system_alone_on_a_concept_needs_only_the_coding() =>
+        Assert.EndsWith("AS c1 WHERE c1.system IS NULL)", Sql.Query("Observation?code=|").Sql!.Readable);
+
+    [Fact]
+    public void A_token_on_a_string_ignores_case() =>
+        Assert.EndsWith("WHERE LOWER(t.batch.lotNumber) = LOWER('Ab1')", Sql.Query("Medication?lot-number=Ab1").Sql!.Readable);
+
+    [Fact]
+    public void An_id_stays_case_sensitive_under_not() =>
+        Assert.EndsWith("WHERE NOT IFNULL(t.id = 'Ab', FALSE)", Sql.Query("Patient?_id:not=Ab").Sql!.Readable);
+
+    [Fact]
+    public void A_code_stays_case_sensitive() =>
+        Assert.EndsWith("WHERE t.gender = 'Male'", WriteTokens("Patient", "gender", null, new TokenValue(null, "Male")).Sql!.Readable);
+
+    [Fact]
+    public void Text_on_an_identifier_names_only_the_parameter()
+    {
+        var message = Assert.Single(Sql.Query("Patient?identifier:text=x").Messages);
+        Assert.Equal("identifier:text has no SQL.", message.Text);
+    }
 }

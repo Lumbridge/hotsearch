@@ -217,4 +217,15 @@ public class TranslatorTests
         }
         Assert.True(clock.Elapsed < TimeSpan.FromSeconds(30));
     }
+
+    [Fact]
+    public void Not_with_several_values_is_the_not_of_the_or_and_the_message_says_so()
+    {
+        var result = Sql.Query("Patient?gender:not=male,female");
+        Assert.EndsWith("WHERE NOT IFNULL((t.gender = 'male' OR t.gender = 'female'), FALSE)", result.Sql!.Readable);
+        var message = Assert.Single(result.Messages);
+        Assert.Equal(MessageCodes.NotWithList, message.Code);
+        Assert.Equal(Severity.Note, message.Severity);
+        Assert.Equal("gender:not with several values matches records that have none of them.", message.Text);
+    }
 }
