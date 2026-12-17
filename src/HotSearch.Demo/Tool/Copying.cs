@@ -21,8 +21,8 @@ public static class Copying
 {
     /// <summary>
     /// What Ctrl+Enter copies: the URL when there is a server's address, else the query; the English of a query. Null
-    /// when the result has nothing to copy. It is worked out from the result of the text as it is now, so a key pressed
-    /// before the page has caught up copies the right thing.
+    /// when the result has nothing to copy. Because it is worked out from the result of the text as it is now, a key
+    /// pressed before the page has caught up copies the right thing.
     /// </summary>
     public static CopyKind? First(Direction direction, Result result, bool hasAddress)
     {

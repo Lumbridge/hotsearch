@@ -21,7 +21,7 @@ public enum QueryForm
     /// <summary>Percent-encoded, ready to send.</summary>
     Encoded,
 
-    /// <summary>A POST: the path, then the form body.</summary>
+    /// <summary>A POST: the path followed by the form body.</summary>
     Post,
 }
 
@@ -46,7 +46,7 @@ public enum ResultKind
 /// <param name="Text">The whole text with those words in it.</param>
 public sealed record Fix(string Label, string Text);
 
-/// <summary>A message with the words it is about, and the suggestions that work.</summary>
+/// <summary>A message with the words it is about and with the suggestions that work.</summary>
 public sealed record ShownMessage(Message Message, string Quote, IReadOnlyList<Fix> Fixes);
 
 /// <summary>One meaning of a text.</summary>
@@ -56,13 +56,13 @@ public sealed record ShownReading(string English, string Query, IReadOnlyList<Sh
 /// <param name="Kind">What the text gave.</param>
 /// <param name="Query">The query in the form that was chosen, when English gave one.</param>
 /// <param name="English">
-/// The English of a query. When the text is English, the same search in other words, or null when the words are the same.
+/// The English of a query. When the text is English, the same search in other words. Null when the words are the same.
 /// </param>
 /// <param name="Messages">The messages about the text.</param>
 /// <param name="Readings">Each meaning, when there are several.</param>
 /// <param name="Marks">The text in parts, each with the most serious message about it.</param>
 /// <param name="ServerChecked">
-/// True when the query was checked against the user's server, the Google Cloud Healthcare API, or both.
+/// True when the query was checked against the user's server, the Google Cloud Healthcare API or both.
 /// </param>
 /// <param name="ServerMessages">What that check found.</param>
 public sealed record Result(
@@ -75,23 +75,25 @@ public sealed record Result(
     bool ServerChecked,
     IReadOnlyList<Message> ServerMessages)
 {
-    /// <summary>What <see cref="Workbench.Turn"/> puts in the other side, or null when there is nothing to turn.</summary>
+    /// <summary>What <see cref="Workbench.Turn"/> puts in the other side. Null when there is nothing to turn.</summary>
     internal string? Other { get; init; }
 
     /// <summary>The query in all its forms, when English gave one.</summary>
     public SearchQuery? Search { get; init; }
 
-    /// <summary>The resource type that the search is for, or of its first meaning, or null when there is none.</summary>
+    /// <summary>The resource type of the search or of its first meaning. Null when there is none.</summary>
     public string? ResourceType { get; init; }
 }
 
 /// <summary>
-/// The state of the translator on the page: what a person chose and wrote, and the result. It does not know about the
-/// browser, so tests can use it.
+/// The state of the translator on the page: the result and what a person chose and wrote. Because it does not know
+/// about the browser, tests can use it.
 /// </summary>
 public sealed class Workbench(TimeProvider? clock = null)
 {
-    /// <summary>The longest text. The translation runs in the page, so a very long text would make the page stop.</summary>
+    /// <summary>
+    /// The longest text. Because the translation runs in the page, a very long text would make the page stop.
+    /// </summary>
     public const int MaxTextLength = 500;
 
     private readonly Dictionary<FhirVersion, SearchTranslator> _translators = [];
@@ -112,7 +114,7 @@ public sealed class Workbench(TimeProvider? clock = null)
     /// <summary>True to check the query against the Google Cloud Healthcare API.</summary>
     public bool CheckGoogle { get; set => Set(ref field, value); }
 
-    /// <summary>A server to check the query against, from its capability statement, or null.</summary>
+    /// <summary>A server to check the query against, from its capability statement. Null when there is none.</summary>
     public ServerProfile? Server { get; set => Set(ref field, value); }
 
     /// <summary>The result of the text. It is worked out when it is first read after a change.</summary>
@@ -134,7 +136,9 @@ public sealed class Workbench(TimeProvider? clock = null)
         Text = example.Text;
     }
 
-    /// <summary>Moves the result to the other side, so that it becomes the text. Does nothing without a result.</summary>
+    /// <summary>
+    /// Moves the result to the other side so that it becomes the text. Does nothing without a result.
+    /// </summary>
     public void Turn()
     {
         if (Result.Other is { } other)
@@ -144,7 +148,9 @@ public sealed class Workbench(TimeProvider? clock = null)
         }
     }
 
-    /// <summary>Changes the direction. Takes the result along when there is one, and starts empty when there is none.</summary>
+    /// <summary>
+    /// Changes the direction. Takes the result along when there is one and starts empty when there is none.
+    /// </summary>
     public void Face(Direction direction)
     {
         if (direction == Direction)
@@ -160,7 +166,7 @@ public sealed class Workbench(TimeProvider? clock = null)
         }
     }
 
-    /// <summary>The words that a message is about, or an empty string when it is about no part of the text.</summary>
+    /// <summary>The words that a message is about. An empty string when it is about no part of the text.</summary>
     internal string QuoteOf(Message message) => HasPlace(message) ? Text.Substring(message.Start, message.Length) : "";
 
     /// <summary>The suggestions of a message that give a result when they are applied.</summary>
@@ -248,7 +254,7 @@ public sealed class Workbench(TimeProvider? clock = null)
         };
     }
 
-    // The query is explained without the spaces around it, so the positions are moved back to the text as written.
+    // Because the query is explained without the spaces around it, the positions are moved back to the text as written.
     private IEnumerable<Message> Moved(IReadOnlyList<Message> messages)
     {
         var spaces = Text.Length - Text.TrimStart().Length;

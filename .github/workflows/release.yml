@@ -1,6 +1,6 @@
 name: Release
 
-# Pushing a tag such as v0.1.0 releases that version: the NuGet packages, a GitHub release with hotsearch.exe, and an
+# Pushing a tag such as v0.1.0 releases that version: the NuGet packages, a GitHub release with hotsearch.exe and an
 # update to winget. Run by hand, it is a rehearsal: it builds and tests everything and publishes nothing.
 # See docs/releasing.md.
 on:
@@ -53,8 +53,8 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
           if [[ "$version" == *-* ]]; then echo "prerelease=true"; else echo "prerelease=false"; fi >> "$GITHUB_OUTPUT"
           echo "Version $version"
-      # The newest SDK, so that the packages are built with the newest runtime. Warnings are errors, so a runtime with
-      # a known advisory stops the release.
+      # The newest SDK so that the packages are built with the newest runtime. Because warnings are errors, a runtime
+      # with a known advisory stops the release.
       - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: 10.0.x
@@ -162,7 +162,7 @@ jobs:
           NUGET_USER: ${{ vars.NUGET_USER }}
           WINGET_PACKAGE: ${{ vars.WINGET_PACKAGE }}
         run: |
-          # The notes are the message of the annotated tag. The checkout can leave the tag without it, so fetch it.
+          # The notes are the message of the annotated tag. Because the checkout can leave the tag without it, fetch it.
           git fetch --force origin "refs/tags/$GITHUB_REF_NAME:refs/tags/$GITHUB_REF_NAME"
           {
             if [ "$(git cat-file -t "$GITHUB_REF_NAME")" = tag ]; then
@@ -231,8 +231,8 @@ jobs:
 
   winget:
     name: winget
-    # Needs the repository variable WINGET_PACKAGE, set once the first version is in winget, and the secret
-    # WINGET_TOKEN. A prerelease is not sent. See docs/releasing.md.
+    # Needs the secret WINGET_TOKEN and the repository variable WINGET_PACKAGE, set once the first version is in winget.
+    # A prerelease is not sent. See docs/releasing.md.
     if: github.event_name == 'push' && needs.check.outputs.prerelease == 'false' && vars.WINGET_PACKAGE != ''
     needs: [check, github]
     runs-on: windows-latest
@@ -245,7 +245,7 @@ jobs:
           WINGET_TOKEN: ${{ secrets.WINGET_TOKEN }}
           BASE: ${{ github.server_url }}/${{ github.repository }}/releases/download/${{ github.ref_name }}
         run: |
-          if (-not $env:WINGET_TOKEN) { throw 'WINGET_PACKAGE is set, but the secret WINGET_TOKEN is not. See docs/releasing.md.' }
+          if (-not $env:WINGET_TOKEN) { throw 'WINGET_PACKAGE is set without the secret WINGET_TOKEN. See docs/releasing.md.' }
           Invoke-WebRequest https://github.com/microsoft/winget-create/releases/download/v1.28.1.0/wingetcreate.exe -OutFile wingetcreate.exe
           .\wingetcreate.exe update $env:PACKAGE --version $env:VERSION --submit --token $env:WINGET_TOKEN `
             --urls "$env:BASE/hotsearch-$env:VERSION-win-x64.zip|x64" "$env:BASE/hotsearch-$env:VERSION-win-arm64.zip|arm64"

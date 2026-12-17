@@ -19,7 +19,7 @@ on:
 permissions:
   contents: read
 
-# A newer push waits for the one that is being published, so that a site is never left half published.
+# So that a site is never left half published, a newer push waits for the one that is being published.
 concurrency:
   group: pages
   cancel-in-progress: false

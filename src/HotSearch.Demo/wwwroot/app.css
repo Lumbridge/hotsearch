@@ -1,5 +1,5 @@
 /* English is written on white. The query comes through on the pink copy underneath, in carbon blue.
-   Every colour of the site is named here, and only here: once for light, and once more for dark below. */
+   Every colour of the site is named here and only here: once for light and once more for dark below. */
 :root {
     color-scheme: light;
     --paper: #fdfdfe;
@@ -31,8 +31,8 @@
     --edge: clamp(1.25rem, 3vw, 3rem);
 }
 
-/* At night the English is written on a dark slate, and the query comes through on a deep rose, in pale blue.
-   Only on a screen: a printer leaves the dark out, and prints the light colours on white paper. */
+/* At night the English is written on a dark slate. The query comes through on a deep rose, in pale blue.
+   Only on a screen: a printer leaves the dark out and prints the light colours on white paper. */
 @media screen {
     :root[data-theme="dark"] {
         color-scheme: dark;
@@ -83,7 +83,7 @@ h1, h2, p, ul, fieldset {
     padding: 0;
 }
 
-/* The two sheets. Every row has the same two halves, and the line between them runs down the whole page. */
+/* The two sheets. Every row has the same two halves. The line between them runs down the whole page. */
 .sheet {
     position: relative;
     background: linear-gradient(90deg, var(--paper) 50%, var(--copy) 50%);
@@ -211,7 +211,7 @@ h1, h2, p, ul, fieldset {
     cursor: pointer;
 }
 
-/* Only with a mouse: on a touch screen a tap leaves the hover on, and the switch would look half on. */
+/* Only with a mouse: on a touch screen a tap leaves the hover on. The switch would then look half on. */
 @media (hover: hover) {
     .bar .theme:hover {
         border-bottom-color: var(--ink-soft);
@@ -223,12 +223,12 @@ h1, h2, p, ul, fieldset {
     font-weight: 600;
 }
 
-/* theme.js always sets data-theme. Without it no script ran, and the switch could do nothing. */
+/* theme.js always sets data-theme. Without it no script ran. The switch could do nothing. */
 :root:not([data-theme]) .bar .theme {
     display: none;
 }
 
-/* On a narrow screen the links take the lines under the name, and the switch stays on the name's line, at its end. */
+/* On a narrow screen the links take the lines under the name. The switch stays on the name's line, at its end. */
 @media (max-width: 40rem) {
     .bar ul {
         order: 1;
@@ -236,7 +236,7 @@ h1, h2, p, ul, fieldset {
     }
 }
 
-/* The marks before a word in the bar: GitHub's logo before Source, and the moon before Dark. */
+/* The marks before a word in the bar: GitHub's logo before Source and the moon before Dark. */
 .bar .mark {
     width: 1.1em;
     height: 1.1em;
@@ -305,7 +305,7 @@ h2 {
     padding-top: 1rem;
 }
 
-/* The heads name the halves. They meet at the line, so that they read as one phrase: English, arrow, FHIR query. The
+/* The heads name the halves. They meet at the line so that they read as one phrase: English, arrow, FHIR query. The
    filled one is the half that a person writes in. */
 .heads {
     position: relative;
@@ -393,9 +393,9 @@ h2 {
     text-underline-offset: .2em;
 }
 
-/* The round arrow on the line. It points from what a person writes to what they get. In a row of two halves it sits
-   in the half that it points to, on the line, level with the first line of text. In the heads it is a button, and its
-   arrow turns when the direction turns. */
+/* The round arrow on the line. It points from what a person writes to what they get. In a row of two halves it sits in
+   the half that it points to, on the line, level with the first line of text. In the heads it is a button. Its arrow
+   turns when the direction turns. */
 .seam {
     position: absolute;
     z-index: 2;
@@ -451,7 +451,7 @@ h2 {
     color: var(--paper);
 }
 
-/* A phone keeps the hover on what was tapped, so only a pointer that can hover fills the disc. */
+/* Because a phone keeps the hover on what was tapped, only a pointer that can hover fills the disc. */
 @media (hover: hover) {
     .heads > .seam:not(:disabled):hover {
         background: var(--ink);
@@ -459,7 +459,7 @@ h2 {
     }
 }
 
-/* Turned off, it stays solid, so the line does not show through it. */
+/* Turned off, it stays solid so that the line does not show through it. */
 .heads > .seam:disabled {
     border-color: var(--disabled-edge);
     color: var(--disabled);
@@ -559,7 +559,7 @@ h2 {
     border-color: var(--carbon);
 }
 
-/* The copy makes the box as tall as the text, and the text box lies on top of it. */
+/* The copy makes the box as tall as the text. The text box lies on top of it. */
 .echo, .editor textarea {
     grid-area: 1 / 1;
     min-width: 0;
@@ -646,7 +646,7 @@ h2 {
     color: var(--ink-soft);
 }
 
-/* One ink, so the parts of a query differ in weight and not in colour. */
+/* One ink: the parts of a query differ in weight and not in colour. */
 .query-text {
     font-family: var(--type);
     font-size: 1rem;
@@ -915,7 +915,7 @@ footer {
     outline-offset: 2px;
 }
 
-/* The error bar is the error colour, so its link's focus ring is the paper's. */
+/* Because the error bar is the error colour, its link's focus ring is the paper's. */
 #blazor-error-ui a:focus-visible {
     outline-color: var(--paper);
 }
@@ -1019,7 +1019,7 @@ footer {
         padding-bottom: .75rem;
     }
 
-    /* The halves of a row lie one under the other, and the arrow sits where they meet, pointing down. */
+    /* The halves of a row lie one under the other. The arrow sits where they meet, pointing down. */
     .example > :has(> .seam), .reading > :has(> .seam) {
         padding-top: 1.15rem;
     }
@@ -1040,7 +1040,7 @@ footer {
         padding-bottom: .5rem;
     }
 
-    /* Room for "FHIR query" on a narrow phone, and with larger text. */
+    /* Room for "FHIR query" on a narrow phone and with larger text. */
     .heads > .english, .heads.flipped > .query {
         padding-right: 1.6rem;
         padding-left: 1rem;

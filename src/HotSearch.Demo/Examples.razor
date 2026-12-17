@@ -89,7 +89,7 @@
             return;
         }
 
-        // The real library works out every example. One section at a time, so that the translator can be used meanwhile.
+        // The real library works out every example. One section at a time so that the translator can be used meanwhile.
         var bench = new Workbench();
         foreach (var section in Guide.Sections)
         {
@@ -104,8 +104,8 @@
             StateHasChanged();
         }
 
-        // An address with a section in it, from a link elsewhere. Every example is shown by now, so nothing above the
-        // section grows after it is in view. It jumps there, as a page that opens at a section does.
+        // An address with a section in it, from a link elsewhere. Because every example is shown by now, nothing above
+        // the section grows after it is in view. It jumps there, as a page that opens at a section does.
         await Task.Delay(1);
         var fragment = Uri.UnescapeDataString(new Uri(Nav.Uri).Fragment.TrimStart('#'));
         if (Guide.Sections.Any(s => s.Id == fragment))
@@ -115,7 +115,7 @@
     }
 
     // A link of the contents. It scrolls here rather than following the address, which is not this page's when the page
-    // was opened as index.html, and puts the section in the address, to share.
+    // was opened as index.html. It also puts the section in the address, to share.
     private async Task JumpAsync(string id) => await Js.InvokeVoidAsync("hotsearch.goTo", id);
 
     // The most serious message without its suggestions: those work in the translator.

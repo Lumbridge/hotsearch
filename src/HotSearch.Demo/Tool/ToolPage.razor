@@ -4,10 +4,11 @@
 @{
     var result = _bench.Result;
     var toQuery = _bench.Direction == Direction.ToQuery;
-    // Until the text is translated the old positions are wrong, so nothing is underlined.
+    // Until the text is translated nothing is underlined: the old positions are wrong.
     IReadOnlyList<Mark> marks = _text == _bench.Text ? result.Marks : [new Mark(_text, null)];
-    // The colours follow the language: the half with the query is pink. The box stays on the left, so while it holds a
-    // query the two halves swap colours. Only class names change, so the box keeps the focus and the caret.
+    // The colours follow the language: the half with the query is pink. Because the box stays on the left, the two
+    // halves swap colours while it holds a query. Only class names change. That way the box keeps the focus and the
+    // caret.
     var boxSide = toQuery ? "english" : "query";
     var answerSide = toQuery ? "query" : "english";
     var flipped = toQuery ? null : "flipped";
@@ -41,7 +42,8 @@
 @* The two sheets hold the translation. What is around it is on white. *@
 <div class="sheet">
 
-@* The heads name what the box holds and what the answer is. The arrow points from the box to the answer, and swaps them. *@
+@* The heads name what the box holds and what the answer is. The arrow points from the box to the answer and swaps
+   them. *@
 <div class="row heads @flipped">
     <div class="@boxSide head"><p class="head-name writes">@(toQuery ? "English" : "FHIR query")</p></div>
     <div class="@answerSide head"><p class="head-name">@(toQuery ? "FHIR query" : "English")</p></div>
@@ -50,10 +52,10 @@
 
 <section class="row work @flipped" aria-label="Translator">
     <div class="@boxSide write">
-        <label class="caption" for="text">Write what you want to find, or paste a query</label>
+        <label class="caption" for="text">Write what you want to find or paste a query</label>
         <div class="box">
             <Editor Id="text" Text="@_text" Marks="marks" OnText="Typed" DescribedBy="messages"
-                    Placeholder="patients named Smith, or Patient?name=Smith" />
+                    Placeholder="patients named Smith (or Patient?name=Smith)" />
         </div>
         <div class="box-foot">
             <fieldset class="choice small">
@@ -99,13 +101,13 @@
                     }
                     break;
                 case ResultKind.Ambiguous:
-                    <p class="answer none">This can mean @result.Readings.Count things. Pick the one you mean below@(result.Readings.Count <= 9 ? $", or press Alt+1 to Alt+{result.Readings.Count}" : "").</p>
+                    <p class="answer none">This can mean @result.Readings.Count things. Pick the one you mean below@(result.Readings.Count <= 9 ? $" or press Alt+1 to Alt+{result.Readings.Count}" : "").</p>
                     break;
                 case ResultKind.Failed:
                     <p class="answer none">No query. The error says why.</p>
                     break;
                 default:
-                    <p class="answer none">Write on the left, and the search shows here.</p>
+                    <p class="answer none">Write on the left. The search shows here.</p>
                     break;
             }
 
@@ -129,7 +131,7 @@
         {
             <p class="answer none">@(result.Kind switch
             {
-                ResultKind.Empty => "Paste a query on the left, and its English shows here.",
+                ResultKind.Empty => "Paste a query on the left. Its English shows here.",
                 ResultKind.Failed => "No English. The error says why.",
                 _ => "No English says exactly this.",
             })</p>
@@ -162,7 +164,7 @@
         <section class="keys" aria-labelledby="keys-title">
             <h2 id="keys-title" class="caption">Keys</h2>
             <ul>
-                <li><kbd>/</kbd> goes to the box, and <kbd>Esc</kbd> clears it.</li>
+                <li><kbd>/</kbd> goes to the box. <kbd>Esc</kbd> clears it.</li>
                 <li><kbd>Ctrl+Enter</kbd> copies the first result.</li>
                 <li><kbd>Alt+1</kbd> to <kbd>Alt+9</kbd> picks a meaning.</li>
             </ul>
@@ -221,8 +223,8 @@
     }
 
     /// <summary>
-    /// Copies what the result shows first. Ctrl+Enter calls it, also before the page has caught up with the text, so it
-    /// works out what to copy from the text as it is now.
+    /// Copies what the result shows first. Ctrl+Enter calls it, also before the page has caught up with the text. That
+    /// is why it works out what to copy from the text as it is now.
     /// </summary>
     [JSInvokable]
     public async Task CopyFirstAsync()
@@ -286,7 +288,7 @@
         }
     }
 
-    // Auto reads the text as the guess says, and names what it read it as.
+    // Auto reads the text as the guess says and names what it read it as.
     private static string AutoName(bool toQuery) => toQuery ? "Auto: English" : "Auto: query";
 
     private RenderFragment CopyButton(CopyKind kind, string label, bool first) =>
@@ -328,7 +330,7 @@
         _ => "",
     };
 
-    // A translation can take a moment, so it waits until a person stops typing.
+    // Because a translation can take a moment, it waits until a person stops typing.
     private async Task Typed(string text)
     {
         _text = text;
@@ -348,7 +350,7 @@
     }
 
     // What is in the box counts, also when a person presses something before the pause is over. The direction follows
-    // the choice, or the guess.
+    // the choice or the guess.
     private void Change(Action change)
     {
         _typing?.Cancel();
@@ -361,7 +363,7 @@
 
     private void Use(string text) => Change(() => _bench.Text = text);
 
-    // The answer goes in the box, and is read the other way.
+    // The answer goes in the box and is read the other way.
     private void Swap()
     {
         Change(() => { });
@@ -451,7 +453,7 @@
         }
         catch (ArgumentException e)
         {
-            // The message says why, and never quotes the text.
+            // The message says why and never quotes the text.
             _statementProblem = e.Message;
             return;
         }
@@ -533,7 +535,7 @@
         }
         catch (OperationCanceledException)
         {
-            // Another copy started, and it changes the label.
+            // Another copy started. It changes the label.
         }
     }
 }

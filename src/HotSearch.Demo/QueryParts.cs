@@ -19,11 +19,13 @@ public enum QueryPartKind
 /// <summary>A part of a query.</summary>
 public sealed record QueryPart(QueryPartKind Kind, string Text);
 
-/// <summary>Splits a query so that the page can show names and values apart, and break a long one between parameters.</summary>
+/// <summary>
+/// Splits a query so that the page can show names and values apart and break a long one between parameters.
+/// </summary>
 public static class QueryParts
 {
     /// <summary>The parts in order. Joined again they are always the query.</summary>
-    /// <param name="query">A query, or a POST: the path, a new line and the form body.</param>
+    /// <param name="query">A query or a POST: the path, a new line and the form body.</param>
     public static IReadOnlyList<QueryPart> Split(string query)
     {
         ArgumentNullException.ThrowIfNull(query);

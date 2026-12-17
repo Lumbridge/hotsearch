@@ -1,11 +1,11 @@
 namespace HotSearch.Demo.Tool;
 
-/// <summary>A text that was used, and which side it was.</summary>
+/// <summary>A text that was used and which side it was.</summary>
 public sealed record RecentText(string Text, Direction Direction);
 
 /// <summary>
-/// The texts that were used in this page, newest first. It lives in memory only: a text can contain patient details, so
-/// it is never kept.
+/// The texts that were used in this page, newest first. It lives in memory only: because a text can contain patient
+/// details, it is never kept.
 /// </summary>
 public sealed class Recent
 {

@@ -1,10 +1,10 @@
 namespace HotSearch.Demo.Tool;
 
-/// <summary>A query as a URL, or as a curl command, for a server's address.</summary>
+/// <summary>A query as a URL or as a curl command, for a server's address.</summary>
 public static class Commands
 {
     /// <summary>
-    /// The address and the encoded query, or for a POST the address and the POST path. A search of all types is
+    /// The address and the encoded query. For a POST, the address and the POST path. A search of all types is
     /// <c>[base]?...</c>, without a <c>/</c>.
     /// </summary>
     public static string Url(string address, SearchQuery query, bool post)
@@ -16,8 +16,8 @@ public static class Commands
     }
 
     /// <summary>
-    /// A curl command that asks for JSON. A <c>'</c> is written <c>%27</c>, so that the single quotes work in bash, zsh and
-    /// PowerShell 7 alike.
+    /// A curl command that asks for JSON. A <c>'</c> is written <c>%27</c> so that the single quotes work in bash, zsh
+    /// and PowerShell 7 alike.
     /// </summary>
     public static string Curl(string address, SearchQuery query, bool post)
     {

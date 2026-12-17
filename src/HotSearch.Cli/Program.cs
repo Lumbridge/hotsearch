@@ -22,13 +22,13 @@ public static class Program
         Options:
           --fhir stu3|r4|r5   The FHIR version. The default is r4.
           --encoded           Prints the query with every value percent-encoded.
-          --post              Prints a POST _search: the path, then the form body.
+          --post              Prints a POST _search: the path, a new line and the form body.
           --server <file>     Checks the query against a capability statement (the metadata of a server).
           --server google     Checks the query against the Google Cloud Healthcare API. Can be given twice.
           --help              Shows this text.
           --version           Shows the version of hotsearch.
 
-        Exit codes: 0 a query, or the English of a query; 1 not understood, a query with no English, or a wrong
+        Exit codes: 0 a query or the English of a query; 1 not understood, a query with no English or a wrong
         argument; 2 more than one reading.
         The query or the English is on standard output. Messages are on standard error.
         """;

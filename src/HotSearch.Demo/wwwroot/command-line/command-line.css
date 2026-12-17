@@ -1,5 +1,5 @@
-/* The command line page. It has the demo's two sheets: a command is in the half of the language that it is given, and
-   the arrow on the line points to what hotsearch prints, in the half of its language. */
+/* The command line page. It has the demo's two sheets: a command is in the half of the language that it is given. The
+   arrow on the line points to what hotsearch prints, in the half of its language. */
 .command-line main {
     padding-bottom: 3.5rem;
 }
@@ -31,7 +31,7 @@
     font-size: inherit;
 }
 
-/* Space between the paragraphs of a section, but not in a run, where what is printed is level with the arrow. */
+/* Space between the paragraphs of a section but not in a run, where what is printed is level with the arrow. */
 .command-line .guide > .row > .english > * + * {
     margin-top: .75rem;
 }
@@ -40,7 +40,7 @@
     max-width: 36em;
 }
 
-/* Something to type that is not a run of hotsearch, and a terminal with runs whose output is in both languages. */
+/* Something to type that is not a run of hotsearch. A terminal with runs whose output is in both languages. */
 .command-line .shell, .command-line .terminal {
     padding: .75rem 1rem;
     border-left: 3px solid var(--ink);
@@ -89,12 +89,12 @@
         padding-bottom: .75rem;
     }
 
-    /* The halves of a run lie one under the other, and the arrow sits where they meet, pointing down. */
+    /* The halves of a run lie one under the other. The arrow sits where they meet, pointing down. */
     .command-line .run > :has(> .seam) {
         padding-top: 1.15rem;
     }
 
-    /* A terminal keeps its columns, so that the ^^^ under a text still points at it. It scrolls inside itself. */
+    /* A terminal keeps its columns so that the ^^^ under a text still points at it. It scrolls inside itself. */
     .command-line .terminal {
         font-size: .875rem;
         white-space: pre;
@@ -102,7 +102,7 @@
         overflow-x: auto;
     }
 
-    /* White between two runs, so that what one prints does not run into the next. */
+    /* White between two runs so that what one prints does not run into the next. */
     .command-line .run + .run {
         margin-top: 1rem;
     }

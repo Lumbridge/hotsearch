@@ -1,12 +1,12 @@
 # Hotsearch
 
-Hotsearch turns plain English into FHIR search queries. You write `patients named Smith born after 1980`, and it
-gives `Patient?name=Smith&birthdate=gt1980`. It also explains a query in English. It is for people who know what they want from a FHIR server, but not
-the search syntax. It is a .NET library and a CLI tool.
+Hotsearch turns plain English into FHIR search queries. From `patients named Smith born after 1980` it gives
+`Patient?name=Smith&birthdate=gt1980`. It also explains a query in English. It is for people who know what they want
+from a FHIR server but not the search syntax. It is a .NET library and a CLI tool.
 
 Try it on the [demo site](https://lumbridge.github.io/hotsearch/): the library runs in your browser. For everyday use,
-the [tool](https://lumbridge.github.io/hotsearch/tool/) has one box for both directions, your server's address and
-capability statement, and a URL or curl command to copy.
+the [tool](https://lumbridge.github.io/hotsearch/tool/) has one box for both directions. It keeps your server's address
+and capability statement. It also gives a URL or curl command to copy.
 
 ## Install
 
@@ -17,11 +17,11 @@ dotnet tool install --global HotSearch.Cli
 ```
 
 The tool goes in `~/.dotnet/tools` (on Windows, `%USERPROFILE%\.dotnet\tools`). That folder must be on the PATH. To
-update it, use `dotnet tool update --global HotSearch.Cli`, and to remove it, `dotnet tool uninstall --global
+update it, use `dotnet tool update --global HotSearch.Cli`. To remove it, use `dotnet tool uninstall --global
 HotSearch.Cli`.
 
-On Windows without .NET, download `hotsearch-<version>-win-x64.zip`, or `-win-arm64.zip`, from the
-[releases](https://github.com/Lumbridge/hotsearch/releases), unzip it and run `hotsearch.exe`.
+On Windows without .NET, download `hotsearch-<version>-win-x64.zip` (or `-win-arm64.zip`) from the
+[releases](https://github.com/Lumbridge/hotsearch/releases). Unzip it and run `hotsearch.exe`.
 
 The library is the package [HotSearch](https://www.nuget.org/packages/HotSearch): `dotnet add package HotSearch`.
 
@@ -56,8 +56,8 @@ $ hotsearch explain "Patient?_has:Observation:patient:code=http://loinc.org|8867
 patients with an observation with code LOINC 8867-4
 ```
 
-Put the whole text in quotes. In bash, zsh and PowerShell, double quotes change a `$`, so a text with `$`, or with
-double quotes in it, goes in single quotes, which keep it as it is:
+Put the whole text in quotes. In bash, zsh and PowerShell, double quotes change a `$`. A text with `$` or with double
+quotes in it goes in single quotes, which keep it as it is:
 
 ```
 $ hotsearch 'patients named "Smith, John"'
@@ -71,18 +71,20 @@ Options:
 
 - `--fhir stu3`, `--fhir r4` or `--fhir r5` chooses the FHIR version. The default is R4.
 - `--encoded` prints the query percent-encoded, ready to send.
-- `--post` prints a POST `_search`: the path, then the form body.
+- `--post` prints a POST `_search`: the path, a new line and the form body.
 - `--server metadata.json` checks the query against the capability statement of a server: the answer to
   `GET [base]/metadata`, saved as a file.
   `--server google` checks it against the Google Cloud Healthcare API.
 
-The query, or the English of `explain`, goes to standard output. Messages go to standard error. The exit code is 0
-for a query or its English, 1 when the text is not understood, when a query has an error or no English, or when an
-argument is wrong, and 2 when the text has more than one meaning.
+The query (or the English of `explain`) goes to standard output. Messages go to standard error. The exit codes:
+
+- 0: a query or its English.
+- 1: the text is not understood; a query has an error or no English; an argument is wrong.
+- 2: the text has more than one meaning.
 
 ## Use from C#
 
-Add the package `HotSearch` (`dotnet add package HotSearch`), or a project reference to
+Add the package `HotSearch` (`dotnet add package HotSearch`) or a project reference to
 `src/HotSearch/HotSearch.csproj`. Then:
 
 ```csharp
@@ -112,7 +114,7 @@ var explanation = translator.Explain("Observation?patient=23&_sort=-date");
 Console.WriteLine(explanation.English);  // observations for patient 23, newest first
 ```
 
-`English` is null when the query has an error, or when no English gives exactly that query. `Messages` says why.
+`English` is null when the query has an error or when no English gives exactly that query. `Messages` says why.
 
 ## Examples
 
@@ -133,7 +135,7 @@ Some of these also give a note or a warning. The next section shows what they lo
 
 ## Messages
 
-A message says what is wrong or worth knowing, and shows the words it is about. There are three kinds.
+A message says what is wrong or worth knowing. It shows the words it is about. There are three kinds.
 
 An **error** means there is no query. It often suggests other words.
 
@@ -145,7 +147,7 @@ error: "pateints" is not a resource type. Start with what to find, such as patie
   Suggestion: patients
 ```
 
-A **warning** means the query can find something other than what you meant, or a server can reject it.
+A **warning** means the query can find something other than what you meant or that a server can reject it.
 
 ```
 $ hotsearch "patients with gender male or born after 1980"
@@ -166,8 +168,8 @@ note: "not" also finds patients with no gender. To leave them out, add "with any
 Patient?gender:not=male
 ```
 
-**Ambiguous** means the text has more than one meaning. Hotsearch does not choose. It lists each query with English
-that gives only that query, and the messages of that reading. Say which one you mean, or use its English.
+**Ambiguous** means the text has more than one meaning. Hotsearch does not choose. It lists each query with the English
+that gives only that query and the messages of that reading. Say which one you mean or use its English.
 
 ```
 $ hotsearch "patients born after 01/02/1980"
@@ -186,16 +188,16 @@ ambiguous: The text has 2 readings. Say which is meant:
 
 ## The rules
 
-Hotsearch follows nine rules, so that a query never asks a different question than the text without saying so.
+Hotsearch follows nine rules. With them, a query never asks a different question than the text without saying so.
 
 1. Nothing is added: no code system or unit that the text does not name.
 2. When two types are linked in more than one way and none is the clear choice, each link is a reading.
 3. When a condition can belong to two records, each is a reading. A comma or brackets say which one.
 4. `an observation with code X and value over 100` means one observation. Where FHIR cannot say that, a warning does.
 5. `or` between two parameters needs `_filter`, with a warning.
-6. Dates such as `in the last 7 days` use your clock, and the query holds the real date.
-7. `not male` also finds records with no gender, and a note says so.
-8. `newest first` uses the type's only date, or the one named `date`. Otherwise each date is a reading.
+6. Dates such as `in the last 7 days` use your clock. The query holds the real date.
+7. `not male` also finds records with no gender. A note says so.
+8. `newest first` uses the type's only date or the one named `date`. Otherwise each date is a reading.
 9. What FHIR cannot search for is an error, not a near match.
 
 The [design](docs/superpowers/specs/2026-12-15-hotsearch-design.md) has each rule in full.
@@ -211,9 +213,10 @@ The [design](docs/superpowers/specs/2026-12-15-hotsearch-design.md) has each rul
     ^^^^^^^^
   ```
 
-- Many servers do not support `_filter`. Hotsearch uses it only when nothing else can say the text, and warns.
+- Many servers do not support `_filter`. Hotsearch uses it only when nothing else can say the text. It warns when
+  it does.
 - R4 is the version that is tested against every example of the FHIR search page. STU3 and R5 are read the same
-  way, but they are not tested as far.
+  way. They are not tested as far.
 - A text can be at most 5,000 characters long.
 - There is no network access. Nothing is saved: no history, no log.
 
@@ -221,9 +224,9 @@ The [design](docs/superpowers/specs/2026-12-15-hotsearch-design.md) has each rul
 
 - [Design](docs/superpowers/specs/2026-12-15-hotsearch-design.md)
 - [Build plan](docs/superpowers/plans/2026-12-15-hotsearch.md)
-- [Decisions](docs/decisions.md): each ruling that the code names, such as R143, and why
+- [Decisions](docs/decisions.md): each ruling that the code names (such as R143) and why
 - [R4 coverage](docs/r4-coverage.md): which test covers each part of the FHIR search page
-- [Releasing](docs/releasing.md): versions, and how a version is published
+- [Releasing](docs/releasing.md): versions and how a version is published
 
 Hotsearch is under the MIT licence: see [LICENSE](LICENSE). The FHIR definitions it uses are CC0: see [NOTICE](NOTICE).
 

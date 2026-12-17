@@ -4,7 +4,7 @@ using HotSearch.Servers;
 namespace HotSearch.Demo.Tool;
 
 /// <summary>
-/// A server's capability statement: the profile that the library checks a search against, and what the page shows of it.
+/// A server's capability statement: what the page shows of it and the profile that the library checks a search against.
 /// </summary>
 public sealed class ServerStatement
 {
@@ -25,19 +25,19 @@ public sealed class ServerStatement
     /// <summary>The profile, for <see cref="Workbench.Server"/>.</summary>
     public ServerProfile Profile { get; }
 
-    /// <summary>The name of the server's software, or of the statement, or "your server".</summary>
+    /// <summary>The name of the server's software or of the statement. Otherwise "your server".</summary>
     public string Name { get; }
 
-    /// <summary>The statement's <c>fhirVersion</c>, as it is written, or null.</summary>
+    /// <summary>The statement's <c>fhirVersion</c>, as it is written. Null when it has none.</summary>
     public string? FhirVersion { get; }
 
     /// <summary>Reads a statement, the JSON of a server's <c>metadata</c>.</summary>
     /// <exception cref="ArgumentException">
-    /// The text is not a statement. The message is only why, for the page to show, and does not contain the text.
+    /// The text is not a statement. The message is only why, for the page to show. It does not contain the text.
     /// </exception>
     public static ServerStatement Read(string json)
     {
-        // The library checks the text first, so that what follows can read it without checks.
+        // The library checks the text first so that what follows can read it without checks.
         ServerProfile profile;
         try
         {
@@ -72,8 +72,8 @@ public sealed class ServerStatement
     }
 
     /// <summary>
-    /// True when the statement lists the parameter for the type, or for every type. False when it lists the type's
-    /// parameters without it, or lists resource types without this one. Null when it does not say.
+    /// True when the statement lists the parameter for the type or for every type. False when it lists the type's
+    /// parameters without it or lists resource types without this one. Null when it does not say.
     /// </summary>
     public bool? Supports(string resourceType, string code)
     {
@@ -92,8 +92,8 @@ public sealed class ServerStatement
         return _resources?.GetValueOrDefault(resourceType) is { } names ? names.Contains(code) : null;
     }
 
-    // The message of an exception with a parameter name ends with that name: "(Parameter 'json')", or in a trimmed
-    // browser build "Arg_ParamName_Name, json". The reason is the sentence before it.
+    // The message of an exception with a parameter name ends with that name: "(Parameter 'json')". In a trimmed browser
+    // build it ends with "Arg_ParamName_Name, json". The reason is the sentence before it.
     private static string Reason(ArgumentException e)
     {
         var text = e.Message;
@@ -102,11 +102,11 @@ public sealed class ServerStatement
         return end > 0 ? text[..(end + 1)] : text;
     }
 
-    // As it is written, as the library reads the statement, so that both read the same entries.
+    // As it is written, as the library reads the statement. That way both read the same entries.
     private static string? String(JsonElement e, string name) =>
         e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
 
-    // For the page: without the spaces around it, and null when that leaves nothing.
+    // For the page: without the spaces around it. Null when that leaves nothing.
     private static string? Shown(JsonElement e, string name) =>
         String(e, name)?.Trim() is { Length: > 0 } text ? text : null;
 

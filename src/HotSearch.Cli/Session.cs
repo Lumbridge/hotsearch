@@ -21,7 +21,7 @@ internal sealed class Session(SearchTranslator translator, ServerProfile? server
         if (encoded || post)
         {
             // There is no query to print, so these options mean nothing here, and saying so is better than ignoring them.
-            error.WriteLine($"error: explain prints English, not a query, so {(encoded ? "--encoded" : "--post")} cannot be used with it.");
+            error.WriteLine($"error: explain prints English, not a query. {(encoded ? "--encoded" : "--post")} cannot be used with it.");
             return 1;
         }
 

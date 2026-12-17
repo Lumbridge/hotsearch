@@ -4,7 +4,7 @@
 @{
     var result = _bench.Result;
     var toQuery = _bench.Direction == Direction.ToQuery;
-    // Until the text is translated the old positions are wrong, so nothing is underlined.
+    // Until the text is translated nothing is underlined: the old positions are wrong.
     IReadOnlyList<Mark> marks = _text == _bench.Text ? result.Marks : [new Mark(_text, null)];
 }
 
@@ -18,8 +18,8 @@
         </div>
     }
 
-    @* The heads name the two halves, and choose the one that a person writes in. The arrow on the line between them
-       points from that half to the answer, and turns the translation around. *@
+    @* The heads name the two halves and choose the one that a person writes in. The arrow on the line between them
+       points from that half to the answer and turns the translation around. *@
     <fieldset class="row heads">
         <legend>Write in</legend>
         <div class="english head">
@@ -31,7 +31,7 @@
         <Seam PointsLeft="@(!toQuery)" OnTurn="TurnAround" Label="@(toQuery ? "Turn around: query to English" : "Turn around: English to query")" />
     </fieldset>
 
-    @* The side that a person writes comes first, then the answer, then the rest: that is the order on a phone. *@
+    @* The side that a person writes comes first, the answer second and the rest last: that is the order on a phone. *@
     @if (toQuery)
     {
         <div class="row">
@@ -57,7 +57,7 @@
                         <p class="answer none">No query. The error says why.</p>
                         break;
                     default:
-                        <p class="answer none">Write something, or pick an example below.</p>
+                        <p class="answer none">Write something or pick an example below.</p>
                         break;
                 }
             </div>
@@ -106,7 +106,7 @@
                 {
                     <p class="answer none">@(result.Kind switch
                     {
-                        ResultKind.Empty => "Paste a query, or pick an example below.",
+                        ResultKind.Empty => "Paste a query or pick an example below.",
                         ResultKind.Failed => "No English. The error says why.",
                         _ => "No English says exactly this.",
                     })</p>
@@ -215,7 +215,7 @@
         _ => "",
     };
 
-    // A translation can take a moment, so it waits until a person stops typing.
+    // Because a translation can take a moment, it waits until a person stops typing.
     private async Task Typed(string text)
     {
         _text = text;
@@ -272,7 +272,7 @@
         }
         catch (OperationCanceledException)
         {
-            // Another copy started, and it changes the label.
+            // Another copy started. It changes the label.
         }
     }
 }

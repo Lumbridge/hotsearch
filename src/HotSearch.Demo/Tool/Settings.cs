@@ -23,9 +23,11 @@ public sealed class Settings(IJSRuntime js)
     /// <summary>The server's capability statement.</summary>
     public const string Statement = "hotsearch.statement";
 
-    /// <summary>A kept value, or null.</summary>
+    /// <summary>A kept value or null.</summary>
     public ValueTask<string?> GetAsync(string key) => js.InvokeAsync<string?>("hotsearch.kept", key);
 
-    /// <summary>Keeps a value, or forgets it when it is null. False when the browser refuses, as when it is full.</summary>
+    /// <summary>
+    /// Keeps a value or forgets it when it is null. False when the browser refuses, as when it is full.
+    /// </summary>
     public ValueTask<bool> SetAsync(string key, string? value) => js.InvokeAsync<bool>("hotsearch.keep", key, value);
 }

@@ -30,11 +30,11 @@
         <div class="row">
             <div class="english">
                 <h1>Hotsearch on the command line</h1>
-                <p class="lead">The translator of these pages, in a terminal. Give it what you want to find in plain English, and it prints the FHIR search. Give it <code>explain</code> and a search, and it prints the English.</p>
+                <p class="lead">The translator of these pages, in a terminal. It turns plain English into the FHIR search. Given <code>explain</code> and a search, it prints the English.</p>
             </div>
             <div class="about">
                 <p>It writes the search and works without a server.</p>
-                <p>It runs on Windows, macOS and Linux, with .NET 10, and on Windows also without it.</p>
+                <p>It runs on Windows, macOS and Linux with .NET 10. On Windows it also runs without it.</p>
             </div>
         </div>
     </header>
@@ -61,8 +61,8 @@
                     <h2 id="install-title">Install</h2>
                     <p>Hotsearch is the .NET tool <a href="https://www.nuget.org/packages/HotSearch.Cli">HotSearch.Cli</a>. It needs .NET 10. Install it with:</p>
                     <pre class="shell"><code>dotnet tool install --global HotSearch.Cli</code></pre>
-                    <p>The tool goes in <code>~/.dotnet/tools</code>, or on Windows in <code>%USERPROFILE%\.dotnet\tools</code>. That folder must be on the PATH. To update it, run <code>dotnet tool update --global HotSearch.Cli</code>, and to remove it, <code>dotnet tool uninstall --global HotSearch.Cli</code>.</p>
-                    <p>On Windows without .NET, download <code>hotsearch-&lt;version&gt;-win-x64.zip</code>, or <code>-win-arm64.zip</code> for an Arm computer, from the <a href="https://github.com/Lumbridge/hotsearch/releases">releases on GitHub</a>. Unzip it, and run <code>hotsearch.exe</code>.</p>
+                    <p>The tool goes in <code>~/.dotnet/tools</code> (on Windows, <code>%USERPROFILE%\.dotnet\tools</code>). That folder must be on the PATH. To update it, run <code>dotnet tool update --global HotSearch.Cli</code>. To remove it, run <code>dotnet tool uninstall --global HotSearch.Cli</code>.</p>
+                    <p>On Windows without .NET, download <code>hotsearch-&lt;version&gt;-win-x64.zip</code> from the <a href="https://github.com/Lumbridge/hotsearch/releases">releases on GitHub</a> (<code>-win-arm64.zip</code> for an Arm computer). Unzip it and run <code>hotsearch.exe</code>.</p>
                 </div>
             </div>
         </section>
@@ -70,7 +70,7 @@
             <div class="row">
                 <div class="english">
                     <h2 id="both-ways-title">Both ways</h2>
-                    <p>Write what you want to find in quotes, and hotsearch prints the FHIR search. Write <code>explain</code> and a search, and it prints the search in English.</p>
+                    <p>Write what you want to find in quotes: hotsearch prints the FHIR search. Write <code>explain</code> and a search to get the search in English.</p>
                 </div>
             </div>
             <div class="sheet">
@@ -92,7 +92,7 @@
             <div class="row">
                 <div class="english">
                     <h2 id="more-than-one-meaning-title">When a sentence has more than one meaning</h2>
-                    <p>Hotsearch prints each search that the sentence can mean, with English that means only that one, and does not choose: it exits with 2. Run it again with the English you meant.</p>
+                    <p>Hotsearch prints each search that the sentence can mean, each with English that means only that one. It does not choose: it exits with 2. Run it again with the English you meant.</p>
                     <pre class="terminal"><code>$ hotsearch "patients born after 01/02/1980"
 ambiguous: The text has 2 readings. Say which is meant:
   1. Patient?birthdate=gt1980-02-01
@@ -112,7 +112,7 @@ ambiguous: The text has 2 readings. Say which is meant:
             <div class="row">
                 <div class="english">
                     <h2 id="many-at-once-title">Many at once</h2>
-                    <p>Run <code>hotsearch</code> with no text, and it asks for one text on each line, and answers each, until you write <code>exit</code>. A line that starts with <code>explain</code> gives a search in English.</p>
+                    <p>With no text, <code>hotsearch</code> asks for one text on each line and answers each one until you write <code>exit</code>. A line that starts with <code>explain</code> gives a search in English.</p>
                 </div>
             </div>
         </section>
@@ -120,7 +120,7 @@ ambiguous: The text has 2 readings. Say which is meant:
             <div class="row">
                 <div class="english">
                     <h2 id="search-parameters-title">Search parameters</h2>
-                    <p><code>hotsearch params Patient</code> lists the search parameters of a type of resource: each one's name, its kind, and what it searches.</p>
+                    <p><code>hotsearch params Patient</code> lists the search parameters of a type of resource: each one's name, its kind and what it searches.</p>
                 </div>
             </div>
         </section>
@@ -135,13 +135,13 @@ ambiguous: The text has 2 readings. Say which is meant:
                         <dt><code>--encoded</code></dt>
                         <dd>Prints the search with every value percent-encoded, ready to send.</dd>
                         <dt><code>--post</code></dt>
-                        <dd>Prints a POST <code>_search</code>: the path, then the form body.</dd>
+                        <dd>Prints a POST <code>_search</code>: the path, a new line and the form body.</dd>
                         <dt><code>--server metadata.json</code></dt>
                         <dd>Checks the search against the capability statement of a server: the answer to <code>GET [base]/metadata</code>, saved as a file.</dd>
                         <dt><code>--server google</code></dt>
                         <dd>Checks the search against the Google Cloud Healthcare API. <code>--server</code> can be given twice, to check against both.</dd>
                         <dt><code>--help</code>, <code>--version</code></dt>
-                        <dd>Show all the options, and the version of hotsearch.</dd>
+                        <dd>Show all the options and the version of hotsearch.</dd>
                     </dl>
                 </div>
             </div>
@@ -161,7 +161,7 @@ name=Smith&amp;birthdate=gt1980</code></pre></div>
             <div class="row">
                 <div class="english">
                     <h2 id="quoting-title">Quoting</h2>
-                    <p>Put the whole text in quotes. In bash, zsh and PowerShell, double quotes change a <code>$</code>, so a text with a <code>$</code>, or with double quotes in it, goes in single quotes, which keep it as it is.</p>
+                    <p>Put the whole text in quotes. In bash, zsh and PowerShell, double quotes change a <code>$</code>. A text with a <code>$</code> or with double quotes in it goes in single quotes, which keep it as it is.</p>
                 </div>
             </div>
             <div class="sheet">
@@ -172,7 +172,7 @@ name=Smith&amp;birthdate=gt1980</code></pre></div>
             </div>
             <div class="row">
                 <div class="english">
-                    <p>In Windows PowerShell 5.1, also put a backslash before each double quote inside: <code>'patients named \"Smith, John\"'</code>. In <code>cmd</code>, use double quotes, and write each double quote inside twice: <code>"patients named ""Smith, John"""</code>. Put <code>--</code> before a text that starts with a dash.</p>
+                    <p>In Windows PowerShell 5.1, also put a backslash before each double quote inside: <code>'patients named \"Smith, John\"'</code>. In <code>cmd</code>, use double quotes and write each double quote inside twice: <code>"patients named ""Smith, John"""</code>. Put <code>--</code> before a text that starts with a dash.</p>
                 </div>
             </div>
         </section>
@@ -180,12 +180,12 @@ name=Smith&amp;birthdate=gt1980</code></pre></div>
             <div class="row">
                 <div class="english">
                     <h2 id="output-and-exit-codes-title">Output and exit codes</h2>
-                    <p>The search, or the English of <code>explain</code>, goes to standard output, so it can go to a file or to another program. Messages go to standard error.</p>
+                    <p>The search (or the English of <code>explain</code>) goes to standard output, where a file or another program can take it. Messages go to standard error.</p>
                     <dl>
                         <dt><code>0</code></dt>
-                        <dd>A search, or the English of a search.</dd>
+                        <dd>A search or the English of a search.</dd>
                         <dt><code>1</code></dt>
-                        <dd>The text is not understood, a search has an error or no English, or an argument is wrong, such as words that are not in quotes.</dd>
+                        <dd>One of these: the text is not understood; a search has an error or no English; an argument is wrong, such as words that are not in quotes.</dd>
                         <dt><code>2</code></dt>
                         <dd>The text has more than one meaning.</dd>
                     </dl>

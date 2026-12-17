@@ -1,9 +1,9 @@
 namespace HotSearch.Demo;
 
-/// <summary>A part of a text, and the most serious message about it, or null when there is none.</summary>
+/// <summary>A part of a text and the most serious message about it. The message is null when there is none.</summary>
 public sealed record Mark(string Text, Severity? Severity);
 
-/// <summary>Splits a text at the words that messages are about, so that the page can underline them.</summary>
+/// <summary>Splits a text at the words that messages are about so that the page can underline them.</summary>
 public static class Marks
 {
     /// <summary>The parts in order. Joined again they are always the text.</summary>

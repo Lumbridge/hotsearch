@@ -24,7 +24,7 @@
     [Parameter]
     public EventCallback<string> OnFix { get; set; }
 
-    // Many messages already name the words, and then a quote would say them twice.
+    // Many messages already name the words. A quote would then say them twice.
     private static string About(ShownMessage item) =>
         item.Quote.Length == 0 || item.Message.Text.Contains(item.Quote, StringComparison.OrdinalIgnoreCase)
             ? ": "

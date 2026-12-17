@@ -4,8 +4,8 @@ namespace HotSearch.Demo.Tool;
 public static class ServerAddress
 {
     /// <summary>
-    /// The address without the spaces around it and the <c>/</c> at its end, or null when it is not an http or https
-    /// address, or has a space, a user name, a query or a fragment.
+    /// The address without the spaces around it and the <c>/</c> at its end. Null when it is not an http or https
+    /// address. Also null when it has a space, a user name, a query or a fragment.
     /// </summary>
     public static string? Normalize(string text)
     {
@@ -14,7 +14,7 @@ public static class ServerAddress
         return Read(trimmed) is { } uri && uri.UserInfo.Length == 0 ? trimmed : null;
     }
 
-    /// <summary>What is wrong with an address, or null when it can be used or is blank.</summary>
+    /// <summary>What is wrong with an address. Null when it can be used or is blank.</summary>
     public static string? Problem(string text)
     {
         ArgumentNullException.ThrowIfNull(text);
@@ -26,7 +26,7 @@ public static class ServerAddress
     }
 
     /// <summary>
-    /// A short name for an address that <see cref="Normalize"/> gave: its host, and its port when it is not the usual one.
+    /// A short name for an address that <see cref="Normalize"/> gave: its host and its port unless it is the usual one.
     /// </summary>
     public static string Label(string address) => new Uri(address).Authority;
 

@@ -1,6 +1,6 @@
-/* The everyday tool. The box is always on the left and the answer on the right, and the colours follow the language,
-   as on the demo. Denser than the demo: it is used every day, not read once. Each row's spacing below names .tool, so
-   that it wins over the dense default here. */
+/* The everyday tool. The box is always on the left and the answer on the right. The colours follow the language, as on
+   the demo. Denser than the demo: it is used every day, not read once. Each row's spacing below names .tool so that it
+   wins over the dense default here. */
 .tool {
     font-size: 1rem;
 }
@@ -300,7 +300,7 @@ kbd {
     border-top: 1px solid var(--rule);
 }
 
-/* A parameter is part of a query, so it is in the query's blue. */
+/* Because a parameter is part of a query, it is in the query's blue. */
 .parameters code {
     color: var(--carbon);
     font: 700 1rem/1.5 var(--type);

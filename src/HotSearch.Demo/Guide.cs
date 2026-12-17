@@ -6,7 +6,7 @@ namespace HotSearch.Demo;
 /// <summary>A sentence or a query to try.</summary>
 /// <param name="Text">The text that goes in the translator.</param>
 /// <param name="Expected">
-/// What the library gives: the query or the English, the number of readings (<c>3 readings</c>), or the code of the
+/// What the library gives: the query or the English, the number of readings (<c>3 readings</c>) or the code of the
 /// error. Only the tests read it. The page shows what the library gives.
 /// </param>
 /// <param name="Direction">Which side the text is.</param>
@@ -18,7 +18,7 @@ public sealed record GuideExample(
 /// <summary>Examples of one thing that Hotsearch does.</summary>
 /// <param name="Title">The heading.</param>
 /// <param name="Text">What the examples show.</param>
-/// <param name="ShowsMessages">True when the messages are the point, so that the page shows the first one.</param>
+/// <param name="ShowsMessages">True when the messages are the point. The page then shows the first one.</param>
 /// <param name="Examples">The examples.</param>
 public sealed partial record GuideSection(string Title, string Text, bool ShowsMessages, IReadOnlyList<GuideExample> Examples)
 {
@@ -39,7 +39,7 @@ public static class Guide
     /// <summary>The sections in the order of the page.</summary>
     public static IReadOnlyList<GuideSection> Sections { get; } =
     [
-        new("Find records", "Name what you want, then say what must be true of it.", false,
+        new("Find records", "Name what you want. Then say what must be true of it.", false,
         [
             new("patients named Smith born after 1980", "Patient?name=Smith&birthdate=gt1980"),
             new("medication requests with status active or completed", "MedicationRequest?status=active,completed"),
@@ -55,7 +55,7 @@ public static class Guide
             new("observations with component code LOINC 8480-6 and component value over 140", "Observation?component-code-value-quantity=http://loinc.org|8480-6$gt140"),
             new("procedures in the record of patient 23", "Patient/23/Procedure"),
         ]),
-        new("Choose what comes back", "Bring linked records along, sort, count, or ask for less of each record.", false,
+        new("Choose what comes back", "Bring linked records along, sort, count or ask for less of each record.", false,
         [
             new("patients named Smith including their encounters", "Patient?name=Smith&_revinclude=Encounter:patient"),
             new("diagnostic reports for patient 23 including the performer", "DiagnosticReport?patient=23&_include=DiagnosticReport:performer"),
@@ -70,14 +70,14 @@ public static class Guide
             new("observations for patients named Smith with identifier X", "2 readings"),
             new("conditions newest first", "3 readings"),
         ]),
-        new("When a search could surprise you", "Some searches find more than the sentence says, or need something that many servers lack. The query comes with a warning or a note.", true,
+        new("When a search could surprise you", "Some searches find more than the sentence says. Others need something that many servers lack. The query comes with a warning or a note.", true,
         [
             new("patients with gender male or born after 1980", "Patient?_filter=gender eq male or birthdate gt 1980"),
             new("patients with an observation with code LOINC 8867-4 and status final", "Patient?_has:Observation:patient:code=http://loinc.org|8867-4&_has:Observation:patient:status=final"),
             new("patients whose GP is named Jones", "Patient?general-practitioner.name=Jones"),
             new("observations in the last 7 days", "Observation?date=ge2026-12-08"),
         ]),
-        new("When there is no right query", "A near match would answer a different question, so these are errors that say why. When a word looks like a slip, the translator offers the likely one.", true,
+        new("When there is no right query", "A near match would answer a different question. These are errors that say why. When a word looks like a slip, the translator offers the likely one.", true,
         [
             new("patients without an observation", "cannot-search-for-absence"),
             new("diabetic patients", "unknown-word"),
@@ -91,10 +91,10 @@ public static class Guide
         ]),
         new("Other versions of FHIR", "The same sentence can need another query in STU3 or R5. Both are less tested than R4.", false,
         [
-            new("medication requests including the medication, then including their manufacturer", "MedicationRequest?_include=MedicationRequest:medication&_include:recurse=Medication:manufacturer", Version: FhirVersion.Stu3),
+            new("medication requests including the medication then including their manufacturer", "MedicationRequest?_include=MedicationRequest:medication&_include:recurse=Medication:manufacturer", Version: FhirVersion.Stu3),
             new("patients named Smith at most 500 in total", "Patient?name=Smith&_maxresults=500", Version: FhirVersion.R5),
         ]),
-        new("Read a query", "Paste a query to see what it asks. Here the query is yours, and the English is the answer.", false,
+        new("Read a query", "Paste a query to see what it asks. Here the query is yours. The English is the answer.", false,
         [
             new("Patient?_has:Observation:patient:code=http://loinc.org|8867-4&birthdate=gt1980", "patients with an observation with code LOINC 8867-4, and born after 1980", ToEnglish),
             new("Patient?gender=female&birthdate=ge1980&birthdate=le1990", "female patients born between 1980 and 1990", ToEnglish),

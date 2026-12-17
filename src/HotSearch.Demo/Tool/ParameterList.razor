@@ -57,11 +57,11 @@
     [Parameter, EditorRequired]
     public FhirVersion Version { get; set; }
 
-    /// <summary>The type of the search, or null when there is none.</summary>
+    /// <summary>The type of the search. Null when there is none.</summary>
     [Parameter]
     public string? SearchType { get; set; }
 
-    /// <summary>The user's server, or null.</summary>
+    /// <summary>The user's server or null.</summary>
     [Parameter]
     public ServerStatement? Statement { get; set; }
 

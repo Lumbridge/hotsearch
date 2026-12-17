@@ -1,11 +1,11 @@
-// Light or dark. A page follows the device until the person presses the switch in the bar, and from then on keeps their
-// choice on every page of the site. It runs in the head, so that the page is drawn in its colours from the start.
+// Light or dark. A page follows the device until the person presses the switch in the bar. From then on it keeps their
+// choice on every page of the site. It runs in the head so that the page is drawn in its colours from the start.
 (() => {
     const key = "hotsearch-theme";
     const root = document.documentElement;
     const device = matchMedia("(prefers-color-scheme: dark)");
 
-    /** The choice that the browser keeps, or null when there is none or the browser keeps nothing. */
+    /** The choice that the browser keeps. Null when there is none or the browser keeps nothing. */
     const kept = () => {
         try {
             const theme = localStorage.getItem(key);
@@ -22,7 +22,7 @@
         document.querySelector(".bar .theme")?.setAttribute("aria-pressed", String(theme === "dark"));
     };
 
-    /** Shows the choice that is kept now, or the device's setting when there is none. */
+    /** Shows the choice that is kept now or the device's setting when there is none. */
     const follow = () => {
         chosen = kept() ?? chosen;
         show(chosen ?? (device.matches ? "dark" : "light"));
@@ -30,8 +30,8 @@
 
     follow();
 
-    // A page that the browser brings back from the history, or that stays open while another page keeps a new choice,
-    // shows the choice that is kept now.
+    // A page that the browser brings back from the history shows the choice that is kept now. So does a page that stays
+    // open while another page keeps a new choice.
     addEventListener("pageshow", event => {
         if (event.persisted) {
             follow();

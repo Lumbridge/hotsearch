@@ -10,7 +10,10 @@ window.hotsearch = {
         }
     },
 
-    /** Brings an element to the top of the window and moves the focus there. It jumps when asked to, or for reduced motion. */
+    /**
+     * Brings an element to the top of the window and moves the focus there. It jumps when asked to or for reduced
+     * motion.
+     */
     show(element, jump = false) {
         const still = jump || matchMedia("(prefers-reduced-motion: reduce)").matches;
         element.focus({ preventScroll: true });
@@ -25,7 +28,7 @@ window.hotsearch = {
         }
     },
 
-    /** Shows the element with this id, and puts the id in the address without loading the page again. */
+    /** Shows the element with this id and puts the id in the address without loading the page again. */
     goTo(id) {
         history.replaceState(history.state, "", `${location.pathname}${location.search}#${encodeURIComponent(id)}`);
         this.showId(id);
@@ -36,7 +39,7 @@ window.hotsearch = {
         document.getElementById(id)?.focus();
     },
 
-    /** A setting that the tool kept in this browser, or null. */
+    /** A setting that the tool kept in this browser. Otherwise null. */
     kept(key) {
         try {
             return localStorage.getItem(key);
@@ -45,7 +48,7 @@ window.hotsearch = {
         }
     },
 
-    /** Keeps a setting, or forgets it when the value is null. Gives false when the browser refuses. */
+    /** Keeps a setting or forgets it when the value is null. Gives false when the browser refuses. */
     keep(key, value) {
         try {
             if (value === null) {
