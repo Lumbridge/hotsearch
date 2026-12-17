@@ -1,0 +1,138 @@
+using System.Text.RegularExpressions;
+using HotSearch.BigQuery.Sql;
+using HotSearch.BigQuery.Writing;
+using HotSearch.Definitions;
+
+namespace HotSearch.BigQuery.Tests;
+
+public class CoverageTests
+{
+    private static readonly Layout R4 = Layout.For(FhirVersion.R4);
+
+    [Fact]
+    public void Every_parameter_gives_sql_that_uses_real_columns_or_a_listed_reason()
+    {
+        var listed = Coverage.ParametersWithoutSql(Coverage.PagePath);
+        var found = new SortedSet<string>(StringComparer.Ordinal);
+        foreach (var type in R4.ResourceTypes)
+        {
+            foreach (var parameter in FhirDefinitions.For(FhirVersion.R4).ParametersFor(type))
+            {
+                var result = Coverage.Write(type, parameter, Coverage.SampleValue(parameter));
+                if (result.Sql is null)
+                {
+                    found.Add($"{type}.{parameter.Code}");
+                    continue;
+                }
+
+                var rows = R4.Rows(type).Select(r => r.FieldPath).ToHashSet(StringComparer.Ordinal);
+                Assert.All(result.UsedColumns, c => Assert.True(
+                    rows.Contains(c.FieldPath) || R4.Rows(c.Table).Any(r => r.FieldPath == c.FieldPath),
+                    $"{type}.{parameter.Code} uses {c.Table}.{c.FieldPath}, which is not a column."));
+            }
+        }
+
+        Assert.Equal(listed, found);
+    }
+
+    [Fact]
+    public void The_page_lists_each_parameter_once()
+    {
+        var names = Coverage.ParametersWithoutSql(Coverage.PagePath);
+        Assert.Equal(names.Distinct(StringComparer.Ordinal).Count(), names.Count);
+    }
+}
+
+internal static class Coverage
+{
+    public static string PagePath => Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../docs/bigquery-coverage.md"));
+
+    /// <summary>
+    /// The names in the table of the page: rows that start with <c>| `Type.code` |</c>. A row <c>| `*.code` |</c>
+    /// stands for the parameter of every resource type that has it. Sorted.
+    /// </summary>
+    public static IReadOnlyList<string> ParametersWithoutSql(string path)
+    {
+        var names = new List<string>();
+        var definitions = FhirDefinitions.For(FhirVersion.R4);
+        foreach (var line in File.ReadLines(path))
+        {
+            var match = Regex.Match(line, @"^\| `([A-Za-z]+|\*)\.([^`\s|]+)` \|");
+            if (!match.Success)
+            {
+                continue;
+            }
+
+            var code = match.Groups[2].Value;
+            if (match.Groups[1].Value == "*")
+            {
+                names.AddRange(Layout.For(FhirVersion.R4).ResourceTypes
+                    .Where(type => definitions.Find(type, code) is not null)
+                    .Select(type => $"{type}.{code}"));
+            }
+            else
+            {
+                names.Add(match.Groups[1].Value + "." + code);
+            }
+        }
+
+        names.Sort(StringComparer.Ordinal);
+        return names;
+    }
+
+    /// <summary>One value that the writer accepts for the type of the parameter.</summary>
+    public static SearchValue SampleValue(ParameterDefinition parameter) => parameter.Type switch
+    {
+        ParameterType.Token => TokenSample(parameter),
+        ParameterType.Date => new OrderedValue(null, "2024-01-01"),
+        ParameterType.Number => new OrderedValue(null, "5"),
+        ParameterType.Quantity => new QuantityValue(null, "5", null, "mg"),
+        ParameterType.Reference => ReferenceSample(parameter),
+        ParameterType.String => new TextValue("smith"),
+        ParameterType.Uri => new TextValue("http://example.org"),
+        ParameterType.Composite => new CompositeValue([.. parameter.Components.Select(c => PartValue(parameter, c))]),
+        _ => new TextValue("x"),
+    };
+
+    // A coded element takes system|code. A code, an id or a string has no system. A boolean takes true.
+    private static TokenValue TokenSample(ParameterDefinition parameter)
+    {
+        string[] coded = ["CodeableConcept", "Coding", "Identifier", "ContactPoint"];
+        var types = parameter.ElementTypes;
+        if (types.Count == 0 || types.All(coded.Contains))
+        {
+            return new TokenValue("http://snomed.info/sct", "271649006");
+        }
+
+        return new TokenValue(null, types.Contains("boolean") ? "true" : "x");
+    }
+
+    // A reference to the first type that the parameter can refer to. A canonical or a uri is given as a URL.
+    private static SearchValue ReferenceSample(ParameterDefinition parameter)
+    {
+        if (parameter.Targets.Count > 0)
+        {
+            return parameter.ElementTypes.Contains("Reference") || parameter.ElementTypes.Contains("Resource")
+                ? new ReferenceValue(parameter.Targets.Contains("Patient") ? "Patient" : parameter.Targets[0], "1", null)
+                : new UrlReferenceValue("http://example.org/" + parameter.Targets[0], null);
+        }
+
+        return parameter.ElementTypes.Contains("Reference") || parameter.ElementTypes.Contains("Resource")
+            ? new ReferenceValue("Patient", "1", null)
+            : new UrlReferenceValue("http://example.org/x", null);
+    }
+
+    // The sample of the parameter that a part names. A part with no parameter of its own gets a token.
+    private static SearchValue PartValue(ParameterDefinition composite, CompositeComponent part) =>
+        FhirDefinitions.For(FhirVersion.R4).Find(composite.Resource, part.Code) is { } definition
+            ? SampleValue(definition)
+            : new TokenValue("http://snomed.info/sct", "271649006");
+
+    /// <summary>One criterion through the request writer.</summary>
+    public static WriteResult Write(string type, ParameterDefinition parameter, SearchValue value)
+    {
+        var request = new SearchRequest(FhirVersion.R4, new TypeScope(type),
+            [new ParameterCriterion([], parameter.Code, null, [value])], [], new ResultOptions());
+        return new RequestWriter(Layout.For(FhirVersion.R4), new BigQueryOptions(), FixedClock.Default).Write(request);
+    }
+}

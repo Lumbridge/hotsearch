@@ -1,0 +1,357 @@
+# BigQuery SQL coverage
+
+Hotsearch turns a FHIR search into one BigQuery `SELECT` for the `ANALYTICS_V2` tables that Google's FHIR export
+writes. This page lists each part of the R4 search page with the SQL it gives or the error it gives instead. The
+last section lists every search parameter that has no SQL and says why.
+
+- The search page: https://hl7.org/fhir/R4/search.html
+- Examples use the dataset `my-project.fhir_export`. Each example is the readable SQL. The parameterized form has
+  the same text with `@p1`, `@p2` and so on in place of the values.
+- A search that has no SQL gives an error with the code `not-in-sql`. The error names the parameter. It never
+  repeats a value.
+
+## What the SQL finds
+
+The SQL finds the resources that the FHIR query finds on a server that follows the specification. Where it cannot
+do that it gives an error. Where it finds fewer resources than a server would it says so in a note or a warning.
+It never finds more.
+
+Google stores each resource type in its own table. A type has a table once it has records. Each core element is a
+column. A repeating element is an `ARRAY`. A choice element has a field for each type, such as `value.quantity`.
+A reference has a typed id field for each type it can refer to, such as `subject.patientId`.
+
+## Records, counts and options
+
+| Request | SQL |
+|---|---|
+| Records of one type | ``SELECT t.* FROM `my-project.fhir_export.Patient` AS t`` with a `WHERE` for the conditions. |
+| `_summary=count` | `SELECT COUNT(*) AS count FROM ...`. A count leaves out `_sort`, `_count` and `_elements`. A note says so. |
+| Count of several types | One row for each type: `SELECT 'Patient' AS type, COUNT(*) AS count ... UNION ALL SELECT 'Observation' AS type, COUNT(*) AS count ...`. |
+| Records of several types | Error. Only a count can be of several types. |
+| All types | Error. Which tables exist depends on the data. |
+| `_count=10` | `LIMIT 10`. A note says that `_count` is a page size in FHIR and that `LIMIT` keeps only the first rows. It is not a page. |
+| `_elements=name` | `SELECT t.id, t.name`. |
+| `_total`, `_format`, `_pretty` | Left out of the SQL. A note says so. |
+| `_include`, `_revinclude`, `_contained`, `_summary` other than `count` | Error. Search for the other resources on their own. |
+| `_graph` | Error. It is not in R4. |
+
+### Sort
+
+`_sort` gives an `ORDER BY`. Records with no value come last in both directions.
+
+- Going up, a record sorts by its lowest value. Going down, it sorts by its highest value. A repeating element
+  such as `Patient.name` uses `MIN` and `MAX` over its values.
+- A partial date sorts by its bounds. `2024` is the start of 2024 going up and the end of 2024 going down.
+- The open end of a Period sorts as the extreme. A Period with a start and no end counts as the latest possible
+  going down. A Period with an end and no start counts as the earliest possible going up.
+- Several keys give several `ORDER BY` terms in the order written.
+
+```sql
+SELECT t.*
+FROM `my-project.fhir_export.Patient` AS t
+ORDER BY (SELECT MIN(c1.family) FROM UNNEST(t.name) AS c1) ASC NULLS LAST
+```
+
+## Search parameter types
+
+### Token
+
+A token searches a `code`, a `Coding`, a `CodeableConcept`, an `Identifier` or a `ContactPoint`. Where the element
+repeats the SQL goes through `UNNEST`.
+
+```sql
+-- Observation?code=http://snomed.info/sct|271649006
+WHERE EXISTS (SELECT 1 FROM UNNEST(t.code.coding) AS c1 WHERE c1.system = 'http://snomed.info/sct' AND c1.code = '271649006')
+```
+
+- A value with no system matches the code in any system.
+- `:not` matches records with no value as well. FHIR does the same.
+- `:text` matches `text` and each `coding.display`. It folds case and ignores accents as a string search does.
+- `:of-type` on an Identifier compares `identifier.type` and `identifier.value`.
+- `:in`, `:not-in`, `:above` and `:below` need a terminology server. They give an error.
+- A token value with a system on an element that has none, such as a `boolean`, gives an error. A value with no
+  system works there.
+
+### String
+
+A string search starts with the value. It folds case with `LOWER` and ignores accents. The accents go by
+`NORMALIZE(... , NFD)` with the combining marks removed.
+
+```sql
+-- Patient?family=smith
+WHERE EXISTS (SELECT 1 FROM UNNEST(t.name) AS c1 WHERE STARTS_WITH(LOWER(REGEXP_REPLACE(NORMALIZE(c1.family, NFD), r'\pM', '')), LOWER(REGEXP_REPLACE(NORMALIZE('smith', NFD), r'\pM', ''))))
+```
+
+- `:exact` is equality on the stored text. Case and accents matter.
+- `:contains` uses `STRPOS` on the folded text.
+- `name`, `address` and similar parameters search every part of the element: `text`, `family`, `given` and so on.
+- The `phonetic` parameter has no SQL. It needs a sounds-like match.
+
+### Date
+
+A stored date is a range from its precision. `1975` is the whole year. `2024-01-10` is the day. A value with a
+time is an instant. A Period uses `start` and `end`. A Period with no end is open. A search is compared with the
+stored range by the prefix rules of the specification.
+
+- A search with no time is compared with the stored date as written. The time zone of the stored value is
+  ignored.
+- A search with a time is compared as an instant. R4 requires a time zone on a stored value with a time.
+- `instant` columns and `meta.lastUpdated` are `TIMESTAMP`. A date-only search compares them by their UTC date. A
+  note says so.
+- All nine prefixes work: `eq`, `ne`, `gt`, `lt`, `ge`, `le`, `sa`, `eb` and `ap`. `ap` widens the range by a tenth
+  of the distance to now.
+- A Timing value is not searched. A warning says so.
+
+```sql
+-- Patient?birthdate=gt1980
+WHERE CASE LENGTH(t.birthDate) WHEN 4 THEN LAST_DAY(SAFE.PARSE_DATE('%Y', t.birthDate), YEAR) WHEN 7 THEN LAST_DAY(SAFE.PARSE_DATE('%Y-%m', t.birthDate), MONTH) ELSE SAFE.PARSE_DATE('%Y-%m-%d', SUBSTR(t.birthDate, 1, 10)) END >= DATE '1981-01-01'
+```
+
+### Number
+
+A stored number is one point. Google stores a `decimal` as `FLOAT64`. A search number is a range. Its precision
+comes from its digits.
+
+- `100` covers [99.5, 100.5).
+- `5.4` covers [5.35, 5.45).
+- `1e2` covers [95, 105). That is what FHIR R4 gives for it. Hotsearch follows the core library here.
+- `gt`, `lt`, `ge` and `le` compare with the value as written. `ap` is plus or minus 10 percent.
+- A stored `Range` matches when its low and high values both lie in the search range.
+
+```sql
+-- RiskAssessment?probability=100
+WHERE (EXISTS (SELECT 1 FROM UNNEST(t.prediction) AS c1 WHERE (c1.probability.decimal >= 99.5 AND c1.probability.decimal < 100.5)) OR EXISTS (SELECT 1 FROM UNNEST(t.prediction) AS c2 WHERE (c2.probability.`range`.low.value >= 99.5 AND c2.probability.`range`.high.value < 100.5)))
+```
+
+### Quantity
+
+A quantity is a number with an optional system and unit. A value with a unit and no system matches `code` or
+`unit`. A value with a system and a code matches both.
+
+- A stored quantity has a comparator (`<`, `<=`, `>=`, `>`). The stored quantity is a one-sided range. The SQL
+  compares each comparator by the rule of that range. A stored value with no comparator is one point.
+- A stored `SampledData` is not searched. A warning says so.
+
+```sql
+-- Observation?value-quantity=5||mg
+WHERE ((CASE WHEN t.value.quantity.comparator IS NULL THEN t.value.quantity.value >= 4.5 AND t.value.quantity.value < 5.5 ELSE FALSE END AND (t.value.quantity.code = 'mg' OR t.value.quantity.unit = 'mg')))
+```
+
+### Reference
+
+A relative reference is stored in a typed id field. A reference to a Patient is in `patientId`. An absolute URL
+is stored in `reference`.
+
+```sql
+-- Observation?subject=Patient/1
+WHERE t.subject.patientId = '1'
+```
+
+- A value with no type compares the typed id of each type that the element allows. A value with a type that the
+  element does not allow has no SQL. It would match nothing.
+- An absolute URL compares `reference` as it is written. A URL to the store's own base may be stored as a typed
+  id. Such a record is not found. The SQL finds fewer records than FHIR here and never more.
+- A reference with a version has no SQL.
+- `:identifier` compares the reference's identifier. It works on every Reference. It finds a reference only when the
+  reference says its type or has a typed id.
+- A reference to any type (`Observation.focus`) has `resourceId` and no typed ids. A search by id or URL has no
+  SQL. `:identifier` still works there. The table at the end lists these parameters.
+- A canonical or a `uri` element is searched by URL. A canonical with no version also matches the stored versions
+  (`url|1.0`).
+
+### Uri
+
+A uri search is equality.
+
+- `:below` matches the value and every uri that continues it after a `/`. A value that ends with `/` matches the
+  uris that start with it.
+- `:above` matches a stored uri that the value is or continues after a `/`.
+- Both work on path segments. `http://example.org/fhir` is not above `http://example.org/fhirx`.
+- On a canonical such as `_profile`, `:below` also matches each stored version (a value followed by `|`). A value
+  with a version and `:above` have no SQL.
+
+```sql
+-- ValueSet?url:below=http://example.org/fhir/ValueSet
+WHERE (t.url = 'http://example.org/fhir/ValueSet' OR STARTS_WITH(t.url, CONCAT('http://example.org/fhir/ValueSet', '/')))
+```
+
+### Composite
+
+Both parts must hold on the same element. The SQL puts them in one `EXISTS`.
+
+```sql
+-- Observation?code-value-quantity=http://snomed.info/sct|364075005$gt100
+WHERE EXISTS (SELECT 1 FROM UNNEST(t.code.coding) AS c1 WHERE c1.system = 'http://snomed.info/sct' AND c1.code = '364075005') AND CASE WHEN t.value.quantity.comparator IS NULL THEN t.value.quantity.value > 100 ... END
+```
+
+- `Group?characteristic-value` with a coded value has no SQL. The path of the value includes a boolean path and
+  that path refuses a code with a system. A boolean value such as `...$true` works. This is a known gap.
+- The two composites of `MolecularSequence` that name `%resource` have no SQL. The table at the end lists them.
+
+## Modifiers
+
+| Modifier | SQL |
+|---|---|
+| `:missing=true` | `IS NULL`. For a repeating element: `NOT EXISTS (SELECT 1 FROM UNNEST(...) WHERE <field> IS NOT NULL)`. |
+| `:missing=false` | `IS NOT NULL`. For a repeating element the same `EXISTS` without the `NOT`. |
+| `:exact`, `:contains` | A string search as above. |
+| `:text`, `:not`, `:of-type` | A token search as above. |
+| `:above`, `:below` | A uri search as above. On a token they have no SQL. |
+| `:in`, `:not-in` | No SQL. They need a terminology server. |
+| `:identifier` | A reference search as above. |
+| `:[type]` | The typed id of that type. |
+
+`:missing` on a reference that allows only some types, such as `patient` on an Observation, counts an absolute
+URL to an allowed type as a value. It is not missing.
+
+```sql
+-- Observation?patient:missing=true
+WHERE NOT (t.subject.patientId IS NOT NULL OR IFNULL(REGEXP_CONTAINS(t.subject.reference, r'/(?:Patient)/[^/?#]+(?:/_history/[^/?#]+)?(?:[?#].*)?$'), FALSE))
+```
+
+## Chaining and reverse chaining
+
+A chain and a `_has` are each an uncorrelated semi-join. The column is tested with `IN` against a `SELECT` on the
+other table. BigQuery refuses another table inside a correlated subquery. So the SQL is not an `EXISTS`.
+
+```sql
+-- Observation?subject:Patient.name=smith (the name condition is shortened)
+WHERE t.subject.patientId IN (SELECT t2.id FROM `my-project.fhir_export.Patient` AS t2 WHERE EXISTS (SELECT 1 FROM UNNEST(t2.name) AS c1 WHERE ...))
+```
+
+```sql
+-- Patient?_has:Observation:patient:code=http://snomed.info/sct|364075005
+WHERE t.id IN (SELECT t2.subject.patientId FROM `my-project.fhir_export.Observation` AS t2 WHERE t2.subject.patientId IS NOT NULL AND EXISTS (SELECT 1 FROM UNNEST(t2.code.coding) AS c1 WHERE c1.system = 'http://snomed.info/sct' AND c1.code = '364075005'))
+```
+
+- Two `_has` conditions stay two separate `IN` tests joined with `AND`. Each one may be met by a different
+  referring resource. That is how FHIR reads them.
+- A chain through a reference to any type, such as `focus`, has no SQL. The reference has no typed id.
+- A chain or a `_has` through a parameter with no SQL gives the error of that parameter.
+
+## Compartments
+
+`Patient/1/Observation` gives the compartment's parameters for the type joined with `OR`.
+
+```sql
+-- Patient/1/Observation
+WHERE (t.subject.patientId = '1' OR EXISTS (SELECT 1 FROM UNNEST(t.performer) AS c1 WHERE c1.patientId = '1'))
+```
+
+A search of every type in a compartment (`Patient/1/*`) has no SQL.
+
+## Common parameters
+
+| Parameter | SQL |
+|---|---|
+| `_id` | `t.id = '1'` |
+| `_lastUpdated` | `t.meta.lastUpdated` as a `TIMESTAMP`. A date-only value compares by its UTC date. |
+| `_tag`, `_security` | A token search on `meta.tag` and `meta.security`. |
+| `_profile` | A canonical search on `meta.profile`. |
+| `_source` | `t.meta.source = '...'`. |
+| `_content`, `_text`, `_list`, `_query`, `_filter` | No SQL. See the table below. |
+
+## Parameters with no SQL
+
+Each parameter of each R4 resource type is tested with one sample value. A token is `http://snomed.info/sct|271649006`
+or a plain code where the element has no system. A date is `2024-01-01`. A number is `5`. A quantity is `5||mg`. A
+reference is `Patient/1`. A string is `smith`. A uri is `http://example.org`. A composite joins the samples of its
+parts with `$`. The parameters below have no SQL for their sample. None has SQL for another value.
+
+In the tables a row `*.name` stands for the parameter `name` of every resource type that has it.
+
+### Parameters that are not a condition on a column
+
+| Parameter | Reason |
+|---|---|
+| `*._content` | It needs a search of the text of the whole resource. |
+| `*._filter` | The `_filter` parameter is not written to SQL yet. |
+| `*._has` | A reverse chain is written as a step before a parameter. See the section above. It has no form of its own. |
+| `*._list` | Search the List resource for its entries instead. |
+| `*._query` | Only the server knows what a named query does. |
+| `*._text` | It needs a search of the text of the narrative. |
+| `*._type` | `_type` sets the table. It is not a condition. |
+
+### A reference to any type
+
+Google keeps such a reference in `resourceId`. How it fills that field is not known. A search by id or URL has no
+SQL. `:identifier` works.
+
+| Parameter | Expression |
+|---|---|
+| `Appointment.supporting-info` | `Appointment.supportingInformation` |
+| `AuditEvent.entity` | `AuditEvent.entity.what` |
+| `Basic.subject` | `Basic.subject` |
+| `ClinicalImpression.supporting-info` | `ClinicalImpression.supportingInfo` |
+| `Communication.based-on` | `Communication.basedOn` |
+| `Communication.part-of` | `Communication.partOf` |
+| `CommunicationRequest.based-on` | `CommunicationRequest.basedOn` |
+| `Composition.entry` | `Composition.section.entry` |
+| `Composition.subject` | `Composition.subject` |
+| `Condition.evidence-detail` | `Condition.evidence.detail` |
+| `Consent.data` | `Consent.provision.data.reference` |
+| `Contract.subject` | `Contract.subject` |
+| `DetectedIssue.implicated` | `DetectedIssue.implicated` |
+| `DeviceRequest.based-on` | `DeviceRequest.basedOn` |
+| `DeviceRequest.prior-request` | `DeviceRequest.priorRequest` |
+| `DocumentManifest.item` | `DocumentManifest.content` |
+| `DocumentManifest.related-ref` | `DocumentManifest.related.ref` |
+| `DocumentReference.related` | `DocumentReference.context.related` |
+| `ImmunizationRecommendation.information` | `ImmunizationRecommendation.recommendation.supportingPatientInformation` |
+| `ImplementationGuide.resource` | `ImplementationGuide.definition.resource.reference` |
+| `Linkage.item` | `Linkage.item.resource` |
+| `Linkage.source` | `Linkage.item.resource` |
+| `List.item` | `List.entry.item` |
+| `MeasureReport.evaluated-resource` | `MeasureReport.evaluatedResource` |
+| `MessageHeader.focus` | `MessageHeader.focus` |
+| `Observation.focus` | `Observation.focus` |
+| `PaymentNotice.request` | `PaymentNotice.request` |
+| `PaymentNotice.response` | `PaymentNotice.response` |
+| `Provenance.entity` | `Provenance.entity.what` |
+| `Provenance.target` | `Provenance.target` |
+| `QuestionnaireResponse.subject` | `QuestionnaireResponse.subject` |
+| `Task.based-on` | `Task.basedOn` |
+| `Task.focus` | `Task.focus` |
+| `Task.subject` | `Task.for` |
+| `VerificationResult.target` | `VerificationResult.target` |
+
+### A `patient` parameter whose expression has no column
+
+The expression is a `where(resolve() is Patient)` on a reference to any type. The table has no typed id to test.
+
+| Parameter | Expression |
+|---|---|
+| `AuditEvent.patient` | `AuditEvent.agent.who.where(resolve() is Patient) \| AuditEvent.entity.what.where(resolve() is Patient)` |
+| `Basic.patient` | `Basic.subject.where(resolve() is Patient)` |
+| `Composition.patient` | `Composition.subject.where(resolve() is Patient)` |
+| `Contract.patient` | `Contract.subject.where(resolve() is Patient)` |
+| `Provenance.patient` | `Provenance.target.where(resolve() is Patient)` |
+| `QuestionnaireResponse.patient` | `QuestionnaireResponse.subject.where(resolve() is Patient)` |
+| `Task.patient` | `Task.for.where(resolve() is Patient)` |
+
+### A sounds-like match
+
+The `phonetic` parameter needs a sounds-like match. BigQuery has `SOUNDEX`. It does not give the match that the
+specification asks for. The parameter has no SQL.
+
+| Parameter | Expression |
+|---|---|
+| `InsurancePlan.phonetic` | `InsurancePlan.name` |
+| `Organization.phonetic` | `Organization.name` |
+| `Patient.phonetic` | `Patient.name` |
+| `Person.phonetic` | `Person.name` |
+| `Practitioner.phonetic` | `Practitioner.name` |
+| `RelatedPerson.phonetic` | `RelatedPerson.name` |
+
+### Other parameters
+
+| Parameter | Reason |
+|---|---|
+| `Bundle.composition` | Google's tables have no column for `Bundle.entry[0].resource`. |
+| `Bundle.message` | Google's tables have no column for `Bundle.entry[0].resource`. |
+| `DocumentReference.relationship` | R4 gives the two parts expressions that do not fit their types. The reference part reads a code and the code part reads a reference. |
+| `InsurancePlan.name` | R4 gives the parameter no expression. It has no column to read. |
+| `Location.near` | A distance search needs geography functions. It has no SQL. |
+| `MolecularSequence.chromosome-variant-coordinate` | Google's tables have no column for `%resource.referenceSeq.chromosome`. |
+| `MolecularSequence.referenceseqid-variant-coordinate` | Google's tables have no column for `%resource.referenceSeq.referenceSeqId`. |
+| `Patient.deceased` | The expression `Patient.deceased.exists() and Patient.deceased != false` has no column condition. |
