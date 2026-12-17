@@ -1,6 +1,6 @@
 # Hotsearch for BigQuery design
 
-Date: 2026-12-17. Status: approach approved; this document is for review.
+Date: 2026-12-17. Status: approved.
 
 Items marked **(call)** were decided while writing this document and were not discussed first. Items marked
 **(to check)** depend on a test export listed under [To check before building](#to-check-before-building).
