@@ -1,3 +1,4 @@
+using System.Globalization;
 using HotSearch.BigQuery.Sql;
 using HotSearch.Definitions;
 
@@ -22,9 +23,16 @@ internal delegate bool PathWriter(WriterContext context, string row, ColumnPath 
 /// between threads.
 /// </summary>
 /// <remarks>
-/// The text has one clause on each line: SELECT, FROM, WHERE (each later condition starts <c>  AND </c>). Messages have
-/// position 0 and length 0. They name parameters, modifiers and options, never a value. They come in the order of
-/// the parts of the request: the scope, each condition, the includes and the result options.
+/// <para>
+/// The text has one clause on each line: SELECT, FROM, WHERE (each later condition starts <c>  AND </c>), ORDER BY and
+/// LIMIT. A count of the types in <c>_type</c> is one SELECT for each type, joined with <c>UNION ALL</c>. Each type
+/// has a row with its name and its count. Records of several types have no SQL. Nor has a search of all types: which
+/// tables there are depends on the data.
+/// </para>
+/// <para>
+/// Messages have position 0 and length 0. They name parameters, modifiers and options, never a value. They come in
+/// the order of the parts of the request: the scope, each condition, the includes and the result options.
+/// </para>
 /// </remarks>
 internal sealed class RequestWriter
 {
@@ -61,33 +69,161 @@ internal sealed class RequestWriter
         var context = new WriterContext(_layout, _definitions, _options, _clock);
         var sql = new SqlText();
         var count = request.Options.Summary == "count";
-        if (ScopeTable(context, request.Scope) is { } type)
-        {
-            var row = context.MainTableAlias(type);
-            sql.Sql(count ? "SELECT COUNT(*) AS count" : $"SELECT {row}.*")
-                .Sql("\nFROM ").Table(_options.Dataset, type).Sql($" AS {row}");
-            var conditions = 0;
-            if (request.Scope is CompartmentScope compartment)
-            {
-                sql.Sql("\nWHERE ");
-                conditions++;
-                var before = sql.Mark();
-                if ((!Links.TryWriteCompartment(context, row, compartment, sql) || sql.Mark() == before) && !context.HasErrors)
-                {
-                    context.Error(BigQueryMessageCodes.NotInSql, $"{type} in the {compartment.Compartment} compartment has no SQL.");
-                }
-            }
 
-            foreach (var criterion in request.Criteria)
+        // The table whose records the SQL returns. Null for a count and when there is no table.
+        string? records = null;
+        if (request.Scope is AllTypesScope { Types: var named })
+        {
+            var types = named.Distinct(StringComparer.Ordinal).ToList();
+            if (types.Count == 0)
             {
-                sql.Sql(conditions++ == 0 ? "\nWHERE " : "\n  AND ");
-                WriteCondition(context, row, criterion, sql);
+                context.Error(BigQueryMessageCodes.NotInSql, $"A {(count ? "count" : "search")} of all types has no SQL. Which tables there are depends on the data.");
             }
+            else if (count)
+            {
+                WriteCounts(context, request, types, sql);
+            }
+            else if (types.Count > 1)
+            {
+                context.Error(BigQueryMessageCodes.NotInSql, "Records of several types have no SQL. Only a count can be of several types.");
+            }
+            else if (Table(context, types[0]) is { } type)
+            {
+                WriteSelect(context, request, type, Select.Records, sql);
+                records = type;
+            }
+        }
+        else if (ScopeTable(context, request.Scope) is { } type)
+        {
+            WriteSelect(context, request, type, count ? Select.Count : Select.Records, sql);
+            records = count ? null : type;
         }
 
         CheckIncludes(context, request.Includes, count);
-        CheckOptions(context, request.Options);
+        CheckOptions(context, request.Options, count, records, sql);
         return new WriteResult(context.HasErrors ? null : sql.ToQuery(), context.Messages, context.UsedColumns);
+    }
+
+    // What a SELECT returns: the records, their count or a row with the type's name and its count.
+    private enum Select
+    {
+        Records,
+        Count,
+        TypeCount,
+    }
+
+    /// <summary>
+    /// Writes one SELECT on the table of a type: its columns, the table and the conditions of the request. A record
+    /// search with <c>_elements</c> selects the id and the named columns. A column that is not there is reported with
+    /// the options.
+    /// </summary>
+    private void WriteSelect(WriterContext context, SearchRequest request, string type, Select select, SqlText sql)
+    {
+        var row = context.MainTableAlias(type);
+        switch (select)
+        {
+            case Select.TypeCount:
+                // The name comes from the layout. It is a name like the table's, not a value of the request.
+                sql.Sql($"SELECT '{type}' AS type, COUNT(*) AS count");
+                break;
+            case Select.Count:
+                sql.Sql("SELECT COUNT(*) AS count");
+                break;
+            default:
+                SelectColumns(context, row, request.Options.Elements, sql);
+                break;
+        }
+
+        sql.Sql("\nFROM ").Table(_options.Dataset, type).Sql($" AS {row}");
+        var conditions = 0;
+        if (request.Scope is CompartmentScope compartment)
+        {
+            sql.Sql("\nWHERE ");
+            conditions++;
+            var before = sql.Mark();
+            if ((!Links.TryWriteCompartment(context, row, compartment, sql) || sql.Mark() == before) && !context.HasErrors)
+            {
+                context.Error(BigQueryMessageCodes.NotInSql, $"{type} in the {compartment.Compartment} compartment has no SQL.");
+            }
+        }
+
+        foreach (var criterion in request.Criteria)
+        {
+            sql.Sql(conditions++ == 0 ? "\nWHERE " : "\n  AND ");
+            WriteCondition(context, row, criterion, sql);
+        }
+    }
+
+    /// <summary>
+    /// Writes a count of each type: one SELECT for each, in the order of <c>_type</c>, joined with UNION ALL. Each
+    /// has the conditions of the request for its own type. A condition with no SQL for one type fails the whole
+    /// request.
+    /// </summary>
+    private void WriteCounts(WriterContext context, SearchRequest request, IReadOnlyList<string> types, SqlText sql)
+    {
+        var written = 0;
+        foreach (var name in types)
+        {
+            if (Table(context, name) is not { } type)
+            {
+                continue;
+            }
+
+            if (written++ > 0)
+            {
+                sql.Sql("\nUNION ALL\n");
+            }
+
+            WriteSelect(context, request, type, Select.TypeCount, sql);
+        }
+    }
+
+    /// <summary>The type's name as the layout has it. Null after adding an error when it has no table.</summary>
+    private string? Table(WriterContext context, string type)
+    {
+        if (_layout.ResourceTypes.FirstOrDefault(t => t == type) is { } table)
+        {
+            return table;
+        }
+
+        context.Error(BigQueryMessageCodes.NotInSql, $"Google's export has no table for {type}.");
+        return null;
+    }
+
+    // SELECT t.* or, for _elements, the id and each named column once.
+    private static void SelectColumns(WriterContext context, string row, ValueList<string> elements, SqlText sql)
+    {
+        if (elements.Count == 0)
+        {
+            sql.Sql($"SELECT {row}.*");
+            return;
+        }
+
+        sql.Sql("SELECT ");
+        context.Column(sql, row, "id");
+        var type = context.TableOf(row);
+        var columns = elements.Select(e => ElementColumn(context, type, e)).OfType<string>().Distinct(StringComparer.Ordinal);
+        foreach (var column in columns.Where(c => c != "id"))
+        {
+            sql.Sql(", ");
+            context.Column(sql, row, column);
+        }
+    }
+
+    /// <summary>
+    /// The column of an <c>_elements</c> name: a root element of the type, alone or after the type and a dot. A choice
+    /// element is its struct column. Null when the type has no such element or Google's table has no column for it,
+    /// such as extension.
+    /// </summary>
+    private static string? ElementColumn(WriterContext context, string type, string element)
+    {
+        var dot = element.IndexOf('.', StringComparison.Ordinal);
+        var name = dot < 0 ? element : string.Equals(element[..dot], type, StringComparison.Ordinal) ? element[(dot + 1)..] : null;
+        return name is not null
+            && context.Definitions.RootElements(type).FirstOrDefault(e => e == name) is { } root
+            && context.Layout.Shape(type, root) is not null
+            ? root
+            : null;
     }
 
     /// <summary>
@@ -368,17 +504,40 @@ internal sealed class RequestWriter
         }
     }
 
-    private static void CheckOptions(WriterContext context, ResultOptions options)
+    /// <summary>
+    /// Checks the result options and writes ORDER BY and LIMIT for a record search. A count is the same whatever
+    /// _elements, _sort, _count and _maxresults say. They are left out of it with a note.
+    /// </summary>
+    /// <param name="context">The context.</param>
+    /// <param name="options">The options.</param>
+    /// <param name="count">True for <c>_summary=count</c>.</param>
+    /// <param name="records">The table of a record search. Null for a count and when there is no table.</param>
+    /// <param name="sql">The text to write to.</param>
+    private static void CheckOptions(WriterContext context, ResultOptions options, bool count, string? records, SqlText sql)
     {
         if (options.Summary is not (null or "count"))
         {
             context.Error(BigQueryMessageCodes.NotInSql, "_summary has no SQL other than _summary=count.");
         }
 
-        NoSql(options.Elements.Count > 0, "_elements");
-        NoSql(options.Sort.Count > 0, "_sort");
-        NoSql(options.Count is not null, "_count");
-        NoSql(options.MaxResults is not null, "_maxresults");
+        if (count)
+        {
+            LeftOutOfCount(options.Elements.Count > 0, "_elements");
+            LeftOutOfCount(options.Sort.Count > 0, "_sort");
+            LeftOutOfCount(options.Count is not null, "_count");
+            LeftOutOfCount(options.MaxResults is not null, "_maxresults");
+        }
+        else if (records is not null)
+        {
+            if (options.Elements.Any(e => ElementColumn(context, records, e) is null))
+            {
+                context.Error(BigQueryMessageCodes.NotInSql, $"_elements has no SQL. It names an element with no column in Google's {records} table.");
+            }
+
+            WriteSort(context, options.Sort, sql);
+            WriteLimit(context, options, sql);
+        }
+
         if (options.Contained is not null)
         {
             context.Error(BigQueryMessageCodes.NotInSql, "_contained has no SQL. Google's tables keep contained resources as JSON text.");
@@ -409,6 +568,61 @@ internal sealed class RequestWriter
             {
                 context.Note(BigQueryMessageCodes.LeftOut, $"{option} does not change which records match. It is left out of the SQL.");
             }
+        }
+
+        void LeftOutOfCount(bool given, string option)
+        {
+            if (given)
+            {
+                context.Note(BigQueryMessageCodes.LeftOut, $"{option} does not change a count. It is left out of the SQL.");
+            }
+        }
+    }
+
+    // ORDER BY the sort keys in order. A record with no value sorts last either way.
+    private static void WriteSort(WriterContext context, ValueList<SortKey> keys, SqlText sql)
+    {
+        for (var i = 0; i < keys.Count; i++)
+        {
+            sql.Sql(i == 0 ? "\nORDER BY " : ", ");
+
+            // A writer that fails or writes nothing must say why.
+            var before = sql.Mark();
+            if ((!SortSql.TryWrite(context, WriterContext.MainRow, keys[i], sql) || sql.Mark() == before) && !context.HasErrors)
+            {
+                context.Error(BigQueryMessageCodes.NotInSql, $"_sort by {keys[i].Code} has no SQL.");
+            }
+
+            sql.Sql(keys[i].Descending ? " DESC NULLS LAST" : " ASC NULLS LAST");
+        }
+    }
+
+    // LIMIT the smaller of _count and _maxresults. _count is a page size in FHIR. LIMIT keeps only the first page.
+    private static void WriteLimit(WriterContext context, ResultOptions options, SqlText sql)
+    {
+        var negative = false;
+        foreach (var (value, option) in new[] { (options.Count, "_count"), (options.MaxResults, "_maxresults") })
+        {
+            if (value < 0)
+            {
+                negative = true;
+                context.Error(BigQueryMessageCodes.NotInSql, $"{option} has no SQL. It cannot be negative.");
+            }
+        }
+
+        if (negative)
+        {
+            return;
+        }
+
+        if ((options.Count, options.MaxResults) switch { ({ } page, { } max) => Math.Min(page, max), var (page, max) => page ?? max } is { } limit)
+        {
+            sql.Sql("\nLIMIT ").Value(limit.ToString(CultureInfo.InvariantCulture), SqlType.Int64);
+        }
+
+        if (options.Count is not null)
+        {
+            context.Note(BigQueryMessageCodes.LimitNotPage, "LIMIT keeps only the first rows. FHIR's _count is a page size.");
         }
     }
 }
