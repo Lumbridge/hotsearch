@@ -130,6 +130,7 @@ These examples were agreed while designing. Each one must work.
 | `how many observations by patient, top 10` | patient | count, top 10 |
 | `smallest and largest value of observations with code SNOMED 271649006 by patient` | patient, unit | smallest and largest of value-quantity |
 | `how many patients by ethnic category`, with the mapping under [Mappings](#mappings) | ethnic-category | count |
+| `average component value of observations with component code SNOMED 271649006 by month` | date month, unit | average of component-value-quantity, only on the components with that code |
 
 In SNOMED CT, 364075005 is heart rate, 271649006 is systolic blood pressure and 44054006 is type 2 diabetes.
 Only this document knows that. Hotsearch does not.
@@ -141,8 +142,10 @@ Rules:
 2. `by <parameter>` takes any parameter by its name or an everyday word, as filters do. `by year`, `by month` and
    `by day` with no parameter named use the date that `newest first` would use (core rule 8). Where that date is
    ambiguous, the breakdown is too, with a reading for each date.
-3. `by year of birth` and `by month of <date parameter>` group a date parameter by part. A date parameter with no
-   part groups by the value as written **(call)**.
+3. `by year of birth` and `by month of <date parameter>` group a date parameter by part. A month is a calendar
+   month: January 2024 and January 2025 are separate groups. A day is a calendar date. Grouping every January
+   together is not supported yet **(call)**. A date parameter with no part groups by the value as written
+   **(call)**.
 4. `by SNOMED code` groups only the codings in that system **(call)**. `by code` groups every coding by its
    system and code.
 5. Groups are allowed on token, string, date, reference and uri parameters. A number or quantity group is an
@@ -150,6 +153,15 @@ Rules:
 6. The measures are `how many` (a count of the records the sentence is about), `average`, `smallest`, `largest`,
    and `smallest and largest`. Average, smallest and largest take a number or quantity parameter. `value` means
    `value-quantity` where the type has it.
+   - A parameter that gives at most one value for each record is measured as it is.
+   - A parameter that can give several values for one record, such as `component-value-quantity`, is measured
+     only on the parts that a condition in the sentence picks out. A condition picks out a part when it is on the
+     same repeating element, as `component-code` is for `component-value-quantity`. So `average component value of
+     observations with component code SNOMED 271649006` averages only the components with that code. Blood
+     pressure panels then give their systolic part and never mix in the diastolic one. If the condition picks out
+     more than one part of a record, each one counts **(call)**.
+   - A measure on such a parameter with no condition that picks out a part is an error.
+   - A value that is not a single number, such as a Range or SampledData, is left out of the measure, with a note.
 7. A quantity measure is always also grouped by unit: the system, code and unit text as stored, never merged.
    A sentence that names a unit, such as `average value in UCUM mm[Hg]`, keeps only that unit and has no unit
    group.
@@ -161,6 +173,10 @@ Rules:
 11. Dates are grouped as written. `2024-01-10T23:30:00-05:00` is in January 2024 and on the 10th, whatever the
     time zone. A date too short for the part, such as `1975` grouped by month, goes in the none row, with a note.
     TIMESTAMP columns (`instant` elements and `meta.lastUpdated`) are grouped in UTC, with a note **(call)**.
+12. A Period is grouped by its start, as written. An encounter from 30 January to 2 February counts in January
+    only. Every record counts once. The rows add up to the total. A note says that periods are grouped by when
+    they start. An encounter from December 2023 into January 2024 matches `in 2024` and is in the December 2023
+    group. A Period with no start goes in the none row. A Timing goes in the none row, with a note **(call)**.
 
 The output columns are named after the groups and measures, such as `gender`, `birthdate_year`, `count` and
 `average_value`.
@@ -424,9 +440,13 @@ New messages, with codes and wording left to the builder:
 - Error: a column that the column list does not have.
 - Error: an extension parameter whose value field is not known (no value type in the expression and no column
   list).
+- Error: a measure on a parameter with several values for one record, with no condition that picks out a part.
 - Warning: an extension column that other extensions share, only if the clash test shows that Google merges them.
 - Note: a record with several values counts in each of their groups.
 - Note: dates too short for the grouping went in the none row.
+- Note: periods are grouped by when they start.
+- Note: Timing dates went in the none row.
+- Note: values that are not a single number, such as ranges, are left out of the measure.
 - Note: a TIMESTAMP column is compared or grouped in UTC.
 - Note: `LIMIT` keeps only the first rows. FHIR's `_count` is a page size.
 - Note: `_total`, `_format` or `_pretty` was left out.
