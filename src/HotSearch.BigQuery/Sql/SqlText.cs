@@ -56,14 +56,18 @@ internal sealed class SqlText
         return Sql(Names.IsReserved(name) ? $"`{name}`" : name);
     }
 
-    /// <summary>Adds a value: a literal in the readable text and the next parameter in the other.</summary>
+    /// <summary>
+    /// Adds a value: a literal in the readable text and the next parameter in the other. Both forms hold the same
+    /// text. It throws for text that is not valid for the type. Writers must check values before calling it
+    /// because the package's rule is that bad input never throws.
+    /// </summary>
     public SqlText Value(string value, SqlType type)
     {
-        var literal = Literal(value, type);
+        var (literal, text) = Literal(value, type);
         var name = "p" + (_parameters.Count + 1).ToString(CultureInfo.InvariantCulture);
         _readable.Append(literal);
         _parameterized.Append('@').Append(name);
-        _parameters.Add(new SqlParameter(name, TypeName(type), value));
+        _parameters.Add(new SqlParameter(name, TypeName(type), text));
         return this;
     }
 
@@ -131,23 +135,40 @@ internal sealed class SqlText
         _ => throw new ArgumentOutOfRangeException(nameof(type)),
     };
 
-    private static string Literal(string value, SqlType type) => type switch
+    // Returns the literal and the text of the parameter. For numbers both come from the parsed number.
+    private static (string Literal, string Text) Literal(string value, SqlType type)
     {
-        SqlType.String => Quote(value),
-        SqlType.Float64 => double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var number) && double.IsFinite(number)
-            ? number.ToString("R", CultureInfo.InvariantCulture)
-            : throw new ArgumentException("The value is not a number.", nameof(value)),
-        SqlType.Int64 => long.TryParse(value, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var whole)
-            ? whole.ToString(CultureInfo.InvariantCulture)
-            : throw new ArgumentException("The value is not a whole number.", nameof(value)),
-        SqlType.Bool => value switch
+        switch (type)
         {
-            "true" => "TRUE",
-            "false" => "FALSE",
-            _ => throw new ArgumentException("The value is not true or false.", nameof(value)),
-        },
-        SqlType.Date => "DATE " + Quote(value),
-        SqlType.Timestamp => "TIMESTAMP " + Quote(value),
-        _ => throw new ArgumentOutOfRangeException(nameof(type)),
-    };
+            case SqlType.String:
+                return (Quote(value), value);
+            case SqlType.Float64:
+                if (!double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var number) || !double.IsFinite(number))
+                {
+                    throw new ArgumentException("The value is not a number.", nameof(value));
+                }
+                var decimalText = number.ToString("R", CultureInfo.InvariantCulture);
+                return (decimalText, decimalText);
+            case SqlType.Int64:
+                if (!long.TryParse(value, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var whole))
+                {
+                    throw new ArgumentException("The value is not a whole number.", nameof(value));
+                }
+                var wholeText = whole.ToString(CultureInfo.InvariantCulture);
+                return (wholeText, wholeText);
+            case SqlType.Bool:
+                return value switch
+                {
+                    "true" => ("TRUE", value),
+                    "false" => ("FALSE", value),
+                    _ => throw new ArgumentException("The value is not true or false.", nameof(value)),
+                };
+            case SqlType.Date:
+                return ("DATE " + Quote(value), value);
+            case SqlType.Timestamp:
+                return ("TIMESTAMP " + Quote(value), value);
+            default:
+                throw new ArgumentOutOfRangeException(nameof(type));
+        }
+    }
 }

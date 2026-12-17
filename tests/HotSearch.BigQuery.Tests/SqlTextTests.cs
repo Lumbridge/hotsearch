@@ -126,12 +126,36 @@ public class SqlTextTests
         Assert.Equal(@"DATE '2024\'--'", query.Readable);
     }
 
-    [Fact]
-    public void A_number_that_is_not_a_number_throws()
+    [Theory]
+    [InlineData("1; DROP", SqlType.Int64)]
+    [InlineData("9223372036854775808", SqlType.Int64)]
+    [InlineData("", SqlType.Int64)]
+    [InlineData("1.5", SqlType.Int64)]
+    [InlineData("x", SqlType.Float64)]
+    [InlineData("", SqlType.Float64)]
+    [InlineData("NaN", SqlType.Float64)]
+    [InlineData("Infinity", SqlType.Float64)]
+    [InlineData("-Infinity", SqlType.Float64)]
+    [InlineData("1e400", SqlType.Float64)]
+    [InlineData("maybe", SqlType.Bool)]
+    [InlineData("True", SqlType.Bool)]
+    [InlineData("TRUE", SqlType.Bool)]
+    [InlineData("", SqlType.Bool)]
+    internal void A_value_that_is_not_valid_for_its_type_throws(string value, SqlType type) =>
+        Assert.Throws<ArgumentException>(() => new SqlText().Value(value, type));
+
+    [Theory]
+    [InlineData("1e5", SqlType.Float64, "100000")]
+    [InlineData("1E-5", SqlType.Float64, "1E-05")]
+    [InlineData(" 1.5", SqlType.Float64, "1.5")]
+    [InlineData("+5", SqlType.Int64, "5")]
+    [InlineData("-7", SqlType.Int64, "-7")]
+    internal void A_number_is_written_the_same_in_both_forms(string value, SqlType type, string expected)
     {
-        Assert.Throws<ArgumentException>(() => new SqlText().Value("1; DROP", SqlType.Int64));
-        Assert.Throws<ArgumentException>(() => new SqlText().Value("x", SqlType.Float64));
-        Assert.Throws<ArgumentException>(() => new SqlText().Value("maybe", SqlType.Bool));
+        var query = new SqlText().Value(value, type).ToQuery();
+        Assert.Equal(expected, query.Readable);
+        Assert.Equal(expected, query.Parameters[0].Value);
+        Assert.Equal("@p1", query.Parameterized);
     }
 
     [Fact]
