@@ -184,7 +184,7 @@ h1, h2, p, ul, fieldset {
 
 /* The bar lines its items up on their baselines, which leaves the bigger name sitting high. Moving it down by half
    the difference in capital height puts the middle of its capitals level with the middle of the links' capitals.
-   It is moved where it is drawn only, so nothing around it shifts. */
+   It is moved only where it is drawn. Nothing around it shifts. */
 .wordmark {
     position: relative;
     top: .22rem;
