@@ -22,7 +22,7 @@ internal sealed partial class EnglishParser
     // What the include straight before the clause brings in, or null. Set with _open.
     private Noun? _included;
 
-    // True in the parse that checks whether a text with a comma translates, which makes no such check itself.
+    // True in a parse that checks whether another text reads, which makes no such check itself.
     private bool _checking;
 
     // What an include that ends at the position, or at an "and" straight before it, brings in: a noun inside the open
@@ -123,23 +123,28 @@ internal sealed partial class EnglishParser
     // True when the whole text reads with a comma before a token, so that the clause there is about the subject.
     private bool TranslatesWithComma(int position)
     {
+        var start = _tokens[position].Start;
+        return Reads($"{_text[..start]}, {_text[start..]}");
+    }
+
+    // True when another text reads, such as the text of a suggestion. A parse that checks a text makes no such check.
+    private bool Reads(string text)
+    {
         if (_checking)
         {
             return false;
         }
 
-        var start = _tokens[position].Start;
-        var text = $"{_text[..start]}, {_text[start..]}";
         var (tokens, error) = Tokenizer.Tokenize(text);
-        if (error is not null)
+        if (error is not null || tokens.Count == 0)
         {
             return false;
         }
 
         var parser = new EnglishParser(_vocabulary, text, tokens, _now) { _steps = _steps, _checking = true };
-        var translates = parser.Parse().Any(d => d.ListCondition is null);
+        var reads = parser.Parse().Any(d => d.ListCondition is null);
         _steps = parser._steps;
-        return translates;
+        return reads;
     }
 
     // A clause that was read for an open noun straight after an include, with the warning that says so. "and" keeps the

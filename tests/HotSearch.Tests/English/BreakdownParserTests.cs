@@ -370,15 +370,46 @@ public class BreakdownParserTests
         Assert.Equal("first 10 observations", Replace(text, message));
     }
 
-    [Fact]
-    public void Top_n_with_no_groups_is_an_error()
+    // With no groups after it, "top 10" suggests a page size. "by relevance" and "sorted by" are sorts, not groups.
+    [Theory]
+    [InlineData("how many observations, top 10")]
+    [InlineData("top 10 observations")]
+    [InlineData("top 10 observations by relevance")]
+    [InlineData("observations sorted by code, top 10")]
+    public void Top_n_with_no_groups_is_an_error(string text)
     {
-        const string text = "how many observations, top 10";
         var message = FailedWith(text, MessageCodes.BadOptionValue);
 
         Assert.Equal(["first 10"], message.Suggestions);
         Assert.Equal("top 10", text.Substring(message.Start, message.Length));
         Assert.DoesNotContain("10", message.Text, StringComparison.Ordinal);
+        Assert.NotNull(R4.Interpret(Replace(text, message)).Request);
+    }
+
+    // Before the groups, the suggestion moves "top 10" after them. It starts with "how many" when nothing is measured.
+    [Theory]
+    [InlineData("top 10 observations by code", "how many observations by code, top 10")]
+    [InlineData("show me the top 10 observations by code", "how many observations by code, top 10")]
+    [InlineData("observations top 10 by code", "how many observations by code, top 10")]
+    [InlineData("how many observations top 10 by patient", "how many observations by patient, top 10")]
+    [InlineData("how many observations with status final top 10 by code", "how many observations with status final by code, top 10")]
+    public void Top_n_before_the_groups_moves_after_them(string text, string replaced)
+    {
+        var message = FailedWith(text, MessageCodes.BadOptionValue);
+
+        Assert.Equal(replaced, Replace(text, message));
+        Assert.DoesNotContain("10", message.Text, StringComparison.Ordinal);
+        Assert.Equal(10, BreakdownOf(Success(replaced).Request!).Top);
+    }
+
+    // A suggestion is given only when its text reads.
+    [Fact]
+    public void Top_n_before_the_groups_with_no_text_that_reads()
+    {
+        var message = FailedWith("top 10 observations by code newest first", MessageCodes.BadOptionValue);
+
+        Assert.Empty(message.Suggestions);
+        Assert.Contains("after \"by\" and the groups", message.Text, StringComparison.Ordinal);
     }
 
     [Fact]

@@ -19,7 +19,7 @@ internal sealed partial class EnglishParser
     private List<(Draft Draft, int Next)> BreakdownClause(Draft draft, int position, bool afterConnector)
     {
         var results = new List<(Draft Draft, int Next)>();
-        if (!IsWord(position, "by") || (position > 0 && SortWords.Match(_tokens, position - 1).Any(s => s.Next == position + 1))
+        if (!IsWord(position, "by") || IsSortBy(position)
             || Repeated(draft.Options.Breakdown is not null, "What to group by", position, position + 1))
         {
             return results;
@@ -319,7 +319,7 @@ internal sealed partial class EnglishParser
         var next = position + 2;
         if (draft.Options.Breakdown is not { } breakdown)
         {
-            TopWithNoGroups(top, position, next);
+            TopWithNoGroups(top, position, next, draft.SubjectFrom, draft.Measures.Count > 0);
         }
         else if (!Repeated(breakdown.Top is not null, "The number of groups", position, next))
         {
@@ -334,18 +334,53 @@ internal sealed partial class EnglishParser
     {
         if (IsWord(start, "top") && IsNumberWord(start + 1) && WholeNumber(start + 1, "number of groups") is { } top)
         {
-            TopWithNoGroups(top, start, start + 2);
+            TopWithNoGroups(top, start, start + 2, start + 2, false);
         }
     }
 
-    // "top 10" with no groups. "first 10" is a page size.
-    private void TopWithNoGroups(int top, int from, int to) =>
-        Fail(to, Decisive, Error(
-            MessageCodes.BadOptionValue,
-            "\"top\" with a number keeps the largest groups of a breakdown. It comes after \"by\" and the groups. For a page size, write \"first\" and the number.",
-            from,
-            to,
-            [$"first {top}"]));
+    // "top 10" with no groups before it. With no "by" after it either, "first 10" is a page size. Where "by" follows, the
+    // suggestion moves "top 10" after the groups. It puts "how many" before the subject when nothing is measured yet. It
+    // is given only when that text reads.
+    private void TopWithNoGroups(int top, int from, int to, int subjectFrom, bool measured)
+    {
+        if (!Keeps(to, Decisive))
+        {
+            return;
+        }
+
+        const string Largest = "\"top\" with a number keeps the largest groups of a breakdown. It comes after \"by\" and the groups.";
+        if (!GroupsFollow(to))
+        {
+            Fail(to, Decisive, Error(
+                MessageCodes.BadOptionValue, $"{Largest} For a page size, write \"first\" and the number.", from, to, [$"first {top}"]));
+            return;
+        }
+
+        var moved = $"{Original(IsWord(to, ",") ? to + 1 : to, _tokens.Count)}, top {top}";
+        var (start, suggestion) = measured ? (from, moved)
+            : (0, subjectFrom < from ? $"how many {Original(subjectFrom, from)} {moved}" : $"how many {moved}");
+        var text = measured ? Largest : $"{Largest} Groups need something to compute for each one, such as \"how many\" before the subject.";
+        Fail(to, Decisive, Reads(_text[.._tokens[start].Start] + suggestion)
+            ? Error(MessageCodes.BadOptionValue, text, start, _tokens.Count, [suggestion])
+            : Error(MessageCodes.BadOptionValue, text, from, to));
+    }
+
+    // True when "by" after the position starts groups: it is not in "sorted by" or "by relevance", which sort.
+    private bool GroupsFollow(int position)
+    {
+        for (var at = position; at < _tokens.Count; at++)
+        {
+            if (IsWord(at, "by") && !IsSortBy(at) && !IsWord(at + 1, "relevance"))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // True when the "by" at the position ends a sort phrase, such as "sorted by".
+    private bool IsSortBy(int position) => position > 0 && SortWords.Match(_tokens, position - 1).Any(s => s.Next == position + 1);
 
     // Why the draft cannot have a breakdown: it has several types, an include or another result option. Null when it can.
     // The count of "how many" before the subject is the breakdown's measure.
