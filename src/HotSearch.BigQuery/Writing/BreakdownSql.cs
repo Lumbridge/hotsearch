@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 using HotSearch.BigQuery.Sql;
 
@@ -34,7 +35,9 @@ namespace HotSearch.BigQuery.Writing;
 /// group then counts once in it. Its lines are indented. The outer query groups the rows of <c>r</c>. A quantity
 /// measure is also grouped by its unit after the named groups. The measures are <c>AVG</c>, <c>MIN</c> and
 /// <c>MAX</c> of the value. A count is <c>COUNT(DISTINCT r.id)</c>. A unit named in a measure keeps only the records
-/// with a value in that unit. A count next to that measure counts only those.
+/// with a value in that unit. A count next to that measure counts only those. A top N over unit groups ranks the rows
+/// of every unit together. A note, <c>ranked-across-units</c>, says so. A measure of a kind that is not known has no
+/// SQL.
 /// </para>
 /// </remarks>
 internal static class BreakdownSql
@@ -76,7 +79,13 @@ internal static class BreakdownSql
 
         // After an error in the measures the counts are still written. The messages of the WHERE are then added too.
         var measures = breakdown.Measures.Where(m => m.Kind != MeasureKind.Count).ToList();
-        if (measures.Count > 0 && MeasureSql.Read(context, row, measures) is { } measured)
+        var unknown = measures.Exists(m => !Enum.IsDefined(m.Kind));
+        if (unknown)
+        {
+            context.Error(BigQueryMessageCodes.NotInSql, "A measure of a kind that is not known has no SQL.");
+        }
+
+        if (!unknown && measures.Count > 0 && MeasureSql.Read(context, row, measures) is { } measured)
         {
             WriteMeasures(context, request, type, row, breakdown, measured, groups, joins, names, sql);
         }
@@ -119,6 +128,11 @@ internal static class BreakdownSql
         var measures = breakdown.Measures.Select(m => (m.Kind, Name: names.Add(MeasureName(m.Kind, measured)))).ToList();
         var id = names.Add("id");
         var value = names.Add("value");
+        if (breakdown.Top is not null && units.Count > 0)
+        {
+            context.Note(BigQueryMessageCodes.RankedAcrossUnits,
+                "The top rows are ranked by their numbers whatever their unit. A unit named in the measure ranks one unit only.");
+        }
 
         var keys = groups.Select(g => g.Name).Concat(units.Select(u => u.Name)).ToList();
         var columns = keys.Select(k => new Column(() => sql.Sql(Inner + ".").Field(k), k)).ToList();
@@ -198,13 +212,15 @@ internal static class BreakdownSql
         }
     }
 
-    // The name of a measure, such as average_value for the average of value-quantity.
+    // The name of a measure, such as average_value for the average of value-quantity. TryWrite has refused a kind that
+    // is not known.
     private static string MeasureName(MeasureKind kind, MeasureSql.Measured measured) => kind switch
     {
         MeasureKind.Count => "count",
         MeasureKind.Average => "average_" + measured.Name,
         MeasureKind.Smallest => "smallest_" + measured.Name,
-        _ => "largest_" + measured.Name,
+        MeasureKind.Largest => "largest_" + measured.Name,
+        _ => throw new UnreachableException("A measure of a kind that is not known reached the SQL."),
     };
 
     private static string Aggregate(MeasureKind kind) => kind switch
@@ -212,6 +228,7 @@ internal static class BreakdownSql
         MeasureKind.Count => "COUNT(DISTINCT ",
         MeasureKind.Average => "AVG(",
         MeasureKind.Smallest => "MIN(",
-        _ => "MAX(",
+        MeasureKind.Largest => "MAX(",
+        _ => throw new UnreachableException("A measure of a kind that is not known reached the SQL."),
     };
 }

@@ -417,19 +417,36 @@ internal static partial class NumberSql
     }
 
     // The unit part on a quantity at a field.
-    private static void Unit(WriterContext context, SqlText sql, string row, string field, Kind kind, SearchNumber search, bool brackets)
+    private static void Unit(WriterContext context, SqlText sql, string row, string field, Kind kind, SearchNumber search, bool brackets) =>
+        UnitCondition(sql, kind, search.System, search.Code!, brackets, name => context.Column(sql, row, PathWalk.Join(field, name)));
+
+    /// <summary>
+    /// Writes the condition of a unit on a quantity or money. A system and a code compare <c>system</c> and
+    /// <c>code</c>. A code alone compares <c>code</c> or <c>unit</c>. Money compares <c>currency</c>. A measure in a
+    /// named unit uses it too.
+    /// </summary>
+    /// <param name="sql">The text to write to.</param>
+    /// <param name="kind">A quantity or money.</param>
+    /// <param name="system">The system of the unit. Null for none.</param>
+    /// <param name="code">The code of the unit.</param>
+    /// <param name="brackets">True to put a system and a code in brackets.</param>
+    /// <param name="field">Writes a field of the stored value, such as code.</param>
+    internal static void UnitCondition(SqlText sql, Kind kind, string? system, string code, bool brackets, Action<string> field)
     {
         if (kind == Kind.Money)
         {
-            context.Column(sql, row, PathWalk.Join(field, "currency")).Sql(" = ").Value(search.Code!, SqlType.String);
+            field("currency");
+            sql.Sql(" = ").Value(code, SqlType.String);
             return;
         }
 
-        if (search.System is null)
+        if (system is null)
         {
             sql.Sql("(");
-            context.Column(sql, row, PathWalk.Join(field, "code")).Sql(" = ").Value(search.Code!, SqlType.String).Sql(" OR ");
-            context.Column(sql, row, PathWalk.Join(field, "unit")).Sql(" = ").Value(search.Code!, SqlType.String).Sql(")");
+            field("code");
+            sql.Sql(" = ").Value(code, SqlType.String).Sql(" OR ");
+            field("unit");
+            sql.Sql(" = ").Value(code, SqlType.String).Sql(")");
             return;
         }
 
@@ -438,8 +455,10 @@ internal static partial class NumberSql
             sql.Sql("(");
         }
 
-        context.Column(sql, row, PathWalk.Join(field, "system")).Sql(" = ").Value(search.System, SqlType.String).Sql(" AND ");
-        context.Column(sql, row, PathWalk.Join(field, "code")).Sql(" = ").Value(search.Code!, SqlType.String);
+        field("system");
+        sql.Sql(" = ").Value(system, SqlType.String).Sql(" AND ");
+        field("code");
+        sql.Sql(" = ").Value(code, SqlType.String);
         if (brackets)
         {
             sql.Sql(")");

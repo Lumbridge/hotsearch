@@ -413,8 +413,9 @@ open.
 - **R240** A measure takes single numbers only. A Range, a SampledData and a value with a comparator are left out,
   with a note, `not-a-single-number`. A quantity measure is grouped by unit: the system, the code and the unit text as
   stored, never merged. Money is grouped by currency. A unit named in the sentence keeps only that unit and has no
-  unit group. An average, a smallest and a largest value read an inner query with one row for each record and group.
-  A record then counts once in each group.
+  unit group. It is matched as a quantity search matches a unit. A top N over unit groups ranks the rows of every
+  unit together. A note, `ranked-across-units`, says so. An average, a smallest and a largest value read an inner
+  query with one row for each record and group. A record then counts once in each group.
 
 ## Tests
 

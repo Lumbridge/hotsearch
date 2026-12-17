@@ -75,9 +75,12 @@ public class MeasureTests
         Assert.Matches(@"\n    t\.[a-zA-Z.]+\.system AS unit_system,\n    t\.[a-zA-Z.]+\.code AS unit_code,\n    t\.[a-zA-Z.]+\.unit AS unit\n", readable);
     }
 
+    // A unit with a system compares the system and the code, as a quantity search does. A value with another code and
+    // the unit text mm[Hg] is not in the average.
     [Fact]
     public void A_named_unit()
     {
+        const string unit = "t.value.quantity.system = 'http://unitsofmeasure.org' AND t.value.quantity.code = 'mm[Hg]'";
         var result = Success("average value in UCUM mm[Hg] of observations with code SNOMED 271649006");
 
         var sql = result.Sql!;
@@ -86,27 +89,27 @@ public class MeasureTests
             + "FROM (\n  SELECT DISTINCT\n    t.id AS id,\n    IF(t.value.quantity.comparator IS NULL, t.value.quantity.value, NULL) AS value\n"
             + "  FROM `my-project.fhir_export.Observation` AS t"
             + InnerWhere("observations with code SNOMED 271649006")
-            + "\n    AND t.value.quantity.system = 'http://unitsofmeasure.org' AND (t.value.quantity.code = 'mm[Hg]' OR t.value.quantity.unit = 'mm[Hg]')"
+            + "\n    AND " + unit
             + "\n) AS r",
             sql.Readable);
         Assert.DoesNotContain("unit_system", sql.Readable, StringComparison.Ordinal);
         Assert.DoesNotContain("GROUP BY", sql.Readable, StringComparison.Ordinal);
-        Assert.EndsWith("\n    AND t.value.quantity.system = @p3 AND (t.value.quantity.code = @p4 OR t.value.quantity.unit = @p5)\n) AS r", sql.Parameterized);
+        Assert.EndsWith("\n    AND t.value.quantity.system = @p3 AND t.value.quantity.code = @p4\n) AS r", sql.Parameterized);
         Assert.Equal(
-            [new SqlParameter("p3", "STRING", "http://unitsofmeasure.org"), new SqlParameter("p4", "STRING", "mm[Hg]"), new SqlParameter("p5", "STRING", "mm[Hg]")],
+            [new SqlParameter("p3", "STRING", "http://unitsofmeasure.org"), new SqlParameter("p4", "STRING", "mm[Hg]")],
             sql.Parameters.Skip(2));
+        Assert.Contains(unit, Sql.Query("Observation?value-quantity=120|http://unitsofmeasure.org|mm[Hg]").Sql!.Readable, StringComparison.Ordinal);
     }
 
-    // A unit with no system matches the code or the unit text.
+    // A unit with no system matches the code or the unit text, as a quantity search does.
     [Fact]
     public void A_named_unit_with_no_system()
     {
+        const string unit = "(t.value.quantity.code = 'mmHg' OR t.value.quantity.unit = 'mmHg')";
         var readable = Success("average value in \"mmHg\" of observations").Sql!.Readable;
 
-        Assert.Contains(
-            "\n  WHERE (t.value.quantity.code = 'mmHg' OR t.value.quantity.unit = 'mmHg')\n) AS r",
-            readable,
-            StringComparison.Ordinal);
+        Assert.EndsWith("\n  WHERE " + unit + "\n) AS r", readable);
+        Assert.Contains(unit, Sql.Query("Observation?value-quantity=120||mmHg").Sql!.Readable, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -258,15 +261,58 @@ public class MeasureTests
             result.Sql!.Readable);
     }
 
-    // One inner value column holds the values of one parameter in one unit.
-    [Fact]
-    public void Measures_of_two_parameters_are_not_in_sql()
+    // One inner value column holds the values of one parameter in one unit. Condition onset-age and abatement-age are
+    // each one Age for a record.
+    [Theory]
+    [InlineData("onset-age", "a")]
+    [InlineData("abatement-age", null)]
+    public void Measures_of_one_parameter_in_one_unit_only(string code, string? unit)
     {
-        var breakdown = new Breakdown([], [new Measure(MeasureKind.Average, "value-quantity"), new Measure(MeasureKind.Average, "value-quantity", null, "kPa")], null);
+        var breakdown = new Breakdown([], [new Measure(MeasureKind.Smallest, "onset-age"), new Measure(MeasureKind.Largest, code, null, unit)], null);
+
+        var result = Write("Condition", breakdown);
+
+        Assert.Null(result.Sql);
+        var error = Assert.Single(result.Messages, m => m.Severity == Severity.Error);
+        Assert.Equal(
+            (BigQueryMessageCodes.NotInSql, "A breakdown has SQL only for measures of one parameter in one unit."),
+            (error.Code, error.Text));
+    }
+
+    // A kind that MeasureKind does not have is an error, never an exception.
+    [Fact]
+    public void A_measure_of_a_kind_that_is_not_known_is_not_in_sql()
+    {
+        var breakdown = new Breakdown([new Grouping("status", null, null)], [new Measure((MeasureKind)99, "value-quantity")], 5);
 
         var result = Write("Observation", breakdown);
 
         Assert.Null(result.Sql);
-        Assert.Equal(BigQueryMessageCodes.NotInSql, Assert.Single(result.Messages, m => m.Severity == Severity.Error).Code);
+        var error = Assert.Single(result.Messages, m => m.Severity == Severity.Error);
+        Assert.Equal((BigQueryMessageCodes.NotInSql, "A measure of a kind that is not known has no SQL."), (error.Code, error.Text));
+    }
+
+    // A top N over unit groups ranks numbers of different units against each other. A named unit or a number has one
+    // unit only.
+    [Theory]
+    [InlineData("average value of observations by patient, top 5", true)]
+    [InlineData("smallest and largest value of observations by code, top 3", true)]
+    [InlineData("largest price override of charge items by code, top 3", true)]
+    [InlineData("average value in UCUM mm[Hg] of observations by patient, top 5", false)]
+    [InlineData("average factor override of charge items by code, top 3", false)]
+    [InlineData("average value of observations by patient", false)]
+    public void A_top_over_units_has_a_note(string text, bool note)
+    {
+        var notes = Messages(Success(text)).Where(m => m.Code == BigQueryMessageCodes.RankedAcrossUnits).ToList();
+
+        if (!note)
+        {
+            Assert.Empty(notes);
+            return;
+        }
+
+        var only = Assert.Single(notes);
+        Assert.Equal(Severity.Note, only.Severity);
+        Assert.Equal("The top rows are ranked by their numbers whatever their unit. A unit named in the measure ranks one unit only.", only.Text);
     }
 }

@@ -19,8 +19,9 @@ namespace HotSearch.BigQuery.Writing;
 /// <para>
 /// A quantity measure is grouped by unit: the system, the code and the unit text as they are stored. They are never
 /// merged. Money is grouped by currency. A number has no unit. A unit named in the measure keeps only the values in
-/// that unit. Its condition goes in the WHERE of the inner query: <c>q.system = ...</c> when it has a system and
-/// <c>(q.code = ... OR q.unit = ...)</c>. Money compares the currency. There is then no unit group.
+/// that unit. Its condition goes in the WHERE of the inner query. It compares the unit as a quantity search does: a
+/// system and a code compare <c>q.system</c> and <c>q.code</c>. A code alone compares <c>q.code</c> or
+/// <c>q.unit</c>. Money compares the currency. There is then no unit group.
 /// </para>
 /// <para>
 /// A path with a repeating step, such as <c>component.value.quantity</c>, can give several values for one record. So
@@ -196,29 +197,12 @@ internal static class MeasureSql
     internal static void WriteUnit(WriterContext context, string row, Measured measured, string field, SqlText sql) =>
         OverPaths(context, row, measured, sql, value => context.Column(sql, row, PathWalk.Join(value, field)));
 
-    /// <summary>Writes the condition of the unit named in the measures. Call it only when one is named.</summary>
-    internal static void WriteUnitCondition(WriterContext context, string row, Measured measured, SqlText sql)
-    {
-        var unit = measured.Unit!;
-        if (measured.Kind == NumberSql.Kind.Money)
-        {
-            WriteUnit(context, row, measured, "currency", sql);
-            sql.Sql(" = ").Value(unit, SqlType.String);
-            return;
-        }
-
-        if (measured.UnitSystem is { } system)
-        {
-            WriteUnit(context, row, measured, "system", sql);
-            sql.Sql(" = ").Value(system, SqlType.String).Sql(" AND ");
-        }
-
-        sql.Sql("(");
-        WriteUnit(context, row, measured, "code", sql);
-        sql.Sql(" = ").Value(unit, SqlType.String).Sql(" OR ");
-        WriteUnit(context, row, measured, "unit", sql);
-        sql.Sql(" = ").Value(unit, SqlType.String).Sql(")");
-    }
+    /// <summary>
+    /// Writes the condition of the unit named in the measures, as a quantity search compares a unit. Call it only when
+    /// one is named.
+    /// </summary>
+    internal static void WriteUnitCondition(WriterContext context, string row, Measured measured, SqlText sql) =>
+        NumberSql.UnitCondition(sql, measured.Kind, measured.UnitSystem, measured.Unit!, brackets: false, field => WriteUnit(context, row, measured, field, sql));
 
     // True when a record can have several values: a path has a repeating step or the paths are not one choice element.
     private static bool Repeats(List<ColumnPath> paths) =>

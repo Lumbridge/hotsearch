@@ -97,4 +97,10 @@ public static class BigQueryMessageCodes
     /// Nor is a quantity with a comparator, such as less than 5.
     /// </summary>
     public const string NotASingleNumber = "not-a-single-number";
+
+    /// <summary>
+    /// Note: a top N over a measure that is grouped by unit ranks the rows by their numbers whatever their unit. A
+    /// unit named in the measure ranks the rows of one unit only.
+    /// </summary>
+    public const string RankedAcrossUnits = "ranked-across-units";
 }
