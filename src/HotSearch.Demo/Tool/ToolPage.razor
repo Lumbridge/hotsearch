@@ -125,6 +125,10 @@
                     break;
                 case ResultKind.Failed:
                     <p class="answer none">@(_bench.Form == QueryForm.Sql ? "No SQL. The error says why." : "No query. The error says why.")</p>
+                    @if (_bench.NeedsSql)
+                    {
+                        <p class="hint"><button type="button" class="link" @onclick="() => SetFormAsync(QueryForm.Sql)">Show the BigQuery SQL</button></p>
+                    }
                     break;
                 default:
                     <p class="answer none">Write on the left. The search shows here.</p>

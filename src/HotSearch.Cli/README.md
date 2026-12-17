@@ -36,6 +36,9 @@ SELECT COUNT(*) AS count
 FROM `my-project.fhir_export.Patient` AS t
 ```
 
+A text with a breakdown, such as `how many patients by gender`, has no FHIR query. `hotsearch` gives an error and exit code 1.
+Run `hotsearch sql` with the same text to get the SQL.
+
 - [Try it in the browser](https://lumbridge.github.io/hotsearch/)
 - [What it understands, its rules and its limits](https://github.com/Lumbridge/hotsearch#readme)
 - The library is the package [HotSearch](https://www.nuget.org/packages/HotSearch).

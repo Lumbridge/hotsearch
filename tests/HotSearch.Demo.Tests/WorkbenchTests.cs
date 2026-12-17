@@ -20,6 +20,23 @@ public class WorkbenchTests
     }
 
     [Fact]
+    public void A_breakdown_needs_sql()
+    {
+        var bench = With("how many patients by gender");
+
+        Assert.Equal(ResultKind.Failed, bench.Result.Kind);
+        Assert.True(bench.NeedsSql);
+
+        bench.Form = QueryForm.Sql;
+
+        Assert.Equal(ResultKind.Done, bench.Result.Kind);
+        Assert.False(bench.NeedsSql);
+    }
+
+    [Fact]
+    public void A_text_without_a_breakdown_does_not_need_sql() => Assert.False(With("how many patients").NeedsSql);
+
+    [Fact]
     public void English_gives_the_query()
     {
         var result = With("patients named Smith born after 1980").Result;

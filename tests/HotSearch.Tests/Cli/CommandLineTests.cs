@@ -923,6 +923,24 @@ public sealed partial class CommandLineTests
     }
 
     [Fact]
+    public void A_breakdown_with_fhir_output_points_to_sql()
+    {
+        var result = Run(["how many patients by gender"]);
+        Assert.Equal(1, result.Code);
+        Assert.Equal("", result.Out);
+        Assert.Contains("A FHIR query cannot count or average by group.", result.Err);
+        Assert.Equal("To get SQL, run hotsearch sql with the same text.", result.ErrLines[^1]);
+    }
+
+    [Fact]
+    public void Sql_writes_a_breakdown()
+    {
+        var result = Run(["sql", "how many patients by gender", "--dataset", "my-project.fhir_export"]);
+        Assert.Equal(0, result.Code);
+        Assert.Contains("GROUP BY 1", result.Out);
+    }
+
+    [Fact]
     public void Sql_reads_a_query_when_the_text_looks_like_one() =>
         Assert.Contains("WHERE t.gender = 'male'", Run(["sql", "Patient?gender=male"]).Out);
 

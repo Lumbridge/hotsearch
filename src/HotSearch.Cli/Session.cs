@@ -132,6 +132,11 @@ internal sealed class Session(SearchTranslator translator, ServerProfile? server
             Display.WriteMessage(error, message, text);
         }
 
+        if (result.Messages.Any(m => m.Code == MessageCodes.BreakdownNeedsSql))
+        {
+            error.WriteLine("To get SQL, run hotsearch sql with the same text.");
+        }
+
         switch (result.Outcome)
         {
             case Outcome.Success:

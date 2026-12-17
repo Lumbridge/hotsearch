@@ -152,6 +152,11 @@ public sealed class Workbench(TimeProvider? clock = null)
     /// <summary>The result of the text. It is worked out when it is first read after a change.</summary>
     public Result Result => _result ??= Work();
 
+    /// <summary>
+    /// True when the text asks for a breakdown and the form is not SQL. A query cannot answer it. The SQL can.
+    /// </summary>
+    public bool NeedsSql => Result.Messages.Any(m => m.Message.Code == MessageCodes.BreakdownNeedsSql);
+
     private SearchTranslator Translator =>
         _translators.TryGetValue(Version, out var translator)
             ? translator

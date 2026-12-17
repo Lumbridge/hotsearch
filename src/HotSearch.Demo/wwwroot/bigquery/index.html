@@ -44,6 +44,7 @@
         <div class="english">
             <ul>
                 <li><a href="bigquery/index.html#from-english-to-sql">From English to SQL</a></li>
+                <li><a href="bigquery/index.html#by-groups">By groups</a></li>
                 <li><a href="bigquery/index.html#in-the-tool">In the tool</a></li>
                 <li><a href="bigquery/index.html#in-a-terminal">In a terminal</a></li>
                 <li><a href="bigquery/index.html#in-dotnet">In .NET</a></li>
@@ -81,6 +82,36 @@ WHERE EXISTS (SELECT 1 FROM UNNEST(t.code.coding) AS c1 WHERE c1.system = 'http:
                     <div class="query"><span class="seam to-right" aria-hidden="true"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false"><path d="M4 12h15M13 6l6 6-6 6" /></svg></span><pre class="printed"><code>SELECT t.*
 FROM `my-project.fhir_export.Encounter` AS t
 WHERE t.subject.patientId IN (SELECT t2.id FROM `my-project.fhir_export.Patient` AS t2 WHERE CASE LENGTH(t2.birthDate) WHEN 4 THEN LAST_DAY(SAFE.PARSE_DATE('%Y', t2.birthDate), YEAR) WHEN 7 THEN LAST_DAY(SAFE.PARSE_DATE('%Y-%m', t2.birthDate), MONTH) ELSE SAFE.PARSE_DATE('%Y-%m-%d', SUBSTR(t2.birthDate, 1, 10)) END &gt;= DATE '1981-01-01')</code></pre></div>
+                </div>
+            </div>
+        </section>
+        <section class="guide" id="by-groups" aria-labelledby="by-groups-title">
+            <div class="row">
+                <div class="english">
+                    <h2 id="by-groups-title">By groups</h2>
+                    <p>Add <code>by</code> and a part of the record to count in groups. Date parts such as <code>by month</code> work too. The SQL has a <code>GROUP BY</code>. A record counts once in each group it belongs to.</p>
+                    <p>A record with no value for the group is in a row of its own. Hotsearch says so in a note.</p>
+                </div>
+            </div>
+            <div class="sheet">
+                <div class="row run">
+                    <div class="english"><pre class="printed"><code>how many patients by gender</code></pre></div>
+                    <div class="query"><span class="seam to-right" aria-hidden="true"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false"><path d="M4 12h15M13 6l6 6-6 6" /></svg></span><pre class="printed"><code>SELECT
+  t.gender AS gender,
+  COUNT(DISTINCT t.id) AS count
+FROM `my-project.fhir_export.Patient` AS t
+GROUP BY 1
+ORDER BY 1 ASC NULLS LAST</code></pre></div>
+                </div>
+                <div class="row run">
+                    <div class="english"><pre class="printed"><code>how many encounters in 2024 by month</code></pre></div>
+                    <div class="query"><span class="seam to-right" aria-hidden="true"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false"><path d="M4 12h15M13 6l6 6-6 6" /></svg></span><pre class="printed"><code>SELECT
+  IF(LENGTH(t.period.start) &gt;= 7, SUBSTR(t.period.start, 1, 7), NULL) AS date_month,
+  COUNT(DISTINCT t.id) AS count
+FROM `my-project.fhir_export.Encounter` AS t
+WHERE (CASE LENGTH(t.period.start) WHEN 4 THEN SAFE.PARSE_DATE('%Y', t.period.start) WHEN 7 THEN SAFE.PARSE_DATE('%Y-%m', t.period.start) ELSE SAFE.PARSE_DATE('%Y-%m-%d', SUBSTR(t.period.start, 1, 10)) END &gt;= DATE '2024-01-01' AND CASE LENGTH(t.period.`end`) WHEN 4 THEN LAST_DAY(SAFE.PARSE_DATE('%Y', t.period.`end`), YEAR) WHEN 7 THEN LAST_DAY(SAFE.PARSE_DATE('%Y-%m', t.period.`end`), MONTH) ELSE SAFE.PARSE_DATE('%Y-%m-%d', SUBSTR(t.period.`end`, 1, 10)) END &lt; DATE '2025-01-01')
+GROUP BY 1
+ORDER BY 1 ASC NULLS LAST</code></pre></div>
                 </div>
             </div>
         </section>
