@@ -24,6 +24,12 @@ internal sealed record LayoutStep(string Name, bool Repeats, string? WherePath, 
 internal sealed record LayoutPath(IReadOnlyList<LayoutStep> Steps, string Type, IReadOnlyList<string> Targets);
 
 /// <summary>
+/// The columns of one component of a composite parameter below the composite's element. Either the paths or the part
+/// of the component's expression that has no columns.
+/// </summary>
+internal sealed record LayoutComponent(string Code, IReadOnlyList<LayoutPath>? Paths, string? Unresolved);
+
+/// <summary>
 /// Writes the layout of Google's BigQuery tables (Cloud Healthcare API, schema ANALYTICS_V2) for one version: the
 /// fields of each data type and resource type, the column paths of each search parameter and the parameters of each
 /// compartment. HotSearch.BigQuery embeds the file. It applies the rest of Google's rules when it reads it.
@@ -74,6 +80,12 @@ internal sealed partial class BigQueryLayoutWriter
     /// The parameters whose expression has no columns, as "Type.code: part (reason)", for the summary.
     /// </summary>
     public List<string> Unresolved { get; } = [];
+
+    /// <summary>
+    /// The components of composite parameters that have no columns below the composite's element, as
+    /// "Type.code component: part (reason)", for the summary.
+    /// </summary>
+    public SortedSet<string> UnresolvedComponents { get; } = new(StringComparer.Ordinal);
 
     /// <summary>Targets that are not resource types and parameter paths with no typed id, for the summary.</summary>
     public SortedSet<string> Notes { get; } = new(StringComparer.Ordinal);
@@ -248,10 +260,13 @@ internal sealed partial class BigQueryLayoutWriter
     private SortedDictionary<string, SortedDictionary<string, string>> Parameters(JsonElement bundle)
     {
         var result = new SortedDictionary<string, SortedDictionary<string, string>>(StringComparer.Ordinal);
-        foreach (var sp in Json.Resources(bundle, "SearchParameter"))
+        var searchParameters = Json.Resources(bundle, "SearchParameter").ToList();
+        var byUrl = searchParameters.ToDictionary(p => Json.String(p, "url")!, StringComparer.Ordinal);
+        foreach (var sp in searchParameters)
         {
             var code = Json.String(sp, "code")!;
             var declared = Json.Strings(sp, "target").ToHashSet(StringComparer.Ordinal);
+            var components = Components(sp, byUrl);
             foreach (var resource in Json.Strings(sp, "base"))
             {
                 var parts = PartsFor(Json.String(sp, "expression"), resource);
@@ -264,12 +279,12 @@ internal sealed partial class BigQueryLayoutWriter
                 // One part with no columns leaves the whole parameter without columns. Fewer paths would be narrower
                 // than the FHIR search.
                 string entry;
-                var paths = new List<LayoutPath>();
+                var paths = new List<(LayoutPath Path, Position At)>();
                 string? unresolved = null;
                 foreach (var part in parts)
                 {
-                    var resolved = Resolve(part, resource);
-                    var narrowed = resolved is null ? null : Narrow($"{resource}.{code}", resolved, declared);
+                    var positions = Positions(part, resource);
+                    var narrowed = positions is null ? null : Narrow($"{resource}.{code}", positions.Select(ToPath).ToList(), declared);
                     if (narrowed is null)
                     {
                         unresolved = part;
@@ -277,7 +292,8 @@ internal sealed partial class BigQueryLayoutWriter
                         break;
                     }
 
-                    paths.AddRange(narrowed);
+                    // Narrow keeps the order and the number of the paths.
+                    paths.AddRange(narrowed.Zip(positions!));
                 }
 
                 if (unresolved is not null)
@@ -291,7 +307,11 @@ internal sealed partial class BigQueryLayoutWriter
                 }
                 else
                 {
-                    entry = Line(w => WritePaths(w, paths.Distinct(PathComparer.Instance).ToList()));
+                    var distinct = paths.DistinctBy(p => p.Path, PathComparer.Instance).ToList();
+                    var below = components.Count == 0
+                        ? null
+                        : distinct.Select(p => ComponentsBelow($"{resource}.{code}", p.At, components)).ToList();
+                    entry = Line(w => WritePaths(w, distinct.Select(p => p.Path).ToList(), below));
                 }
 
                 if (!result.TryGetValue(resource, out var byCode))
@@ -366,14 +386,102 @@ internal sealed partial class BigQueryLayoutWriter
     private sealed record Position(string Resource, List<LayoutStep> Steps, string Type, IReadOnlyList<string> Targets,
         SortedDictionary<string, LayoutField>? Fields);
 
+    private static LayoutPath ToPath(Position at) => new(at.Steps, at.Type, at.Targets);
+
+    // A component of a composite: the code of the parameter it uses, its expression below the composite's element and
+    // the targets that parameter declares.
+    private sealed record Component(string Code, string Expression, HashSet<string> Declared);
+
+    /// <summary>The components of a composite parameter, in order. Empty for any other parameter.</summary>
+    private static List<Component> Components(JsonElement sp, Dictionary<string, JsonElement> byUrl)
+    {
+        var result = new List<Component>();
+        if (!sp.TryGetProperty("component", out var components))
+        {
+            return result;
+        }
+
+        foreach (var c in components.EnumerateArray())
+        {
+            var definition = c.GetProperty("definition");
+            var url = definition.ValueKind == JsonValueKind.String ? definition.GetString()! : Json.String(definition, "reference")!;
+            if (!byUrl.TryGetValue(url, out var parameter))
+            {
+                throw new InvalidOperationException($"{Json.String(sp, "id")} has the unknown component {url}.");
+            }
+
+            result.Add(new Component(
+                Json.String(parameter, "code")!,
+                Json.String(c, "expression") ?? "",
+                Json.Strings(parameter, "target").ToHashSet(StringComparer.Ordinal)));
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// The columns of each component below the element at <paramref name="at"/>, by the same rules as the paths of a
+    /// parameter. A component with a part that has no columns there is unresolved. Its paths would be narrower than the
+    /// FHIR search. A path from the resource, such as %resource.x, is not below the element.
+    /// </summary>
+    private List<LayoutComponent> ComponentsBelow(string parameter, Position at, List<Component> components)
+    {
+        var result = new List<LayoutComponent>();
+        foreach (var component in components)
+        {
+            var parts = PathResolver.SplitUnion(component.Expression);
+            var paths = new List<LayoutPath>();
+            string? unresolved = null;
+            if (parts.Count == 0)
+            {
+                _failure = "no expression";
+                unresolved = component.Expression;
+            }
+
+            foreach (var part in parts)
+            {
+                var below = Below(at, part);
+                var narrowed = below is null ? null : Narrow($"{parameter} {component.Code}", below, component.Declared);
+                if (narrowed is null)
+                {
+                    unresolved = part;
+                    break;
+                }
+
+                paths.AddRange(narrowed);
+            }
+
+            if (unresolved is not null)
+            {
+                UnresolvedComponents.Add($"{parameter} {component.Code}: {unresolved} ({_failure})");
+                result.Add(new LayoutComponent(component.Code, null, unresolved));
+            }
+            else
+            {
+                result.Add(new LayoutComponent(component.Code, paths.Distinct(PathComparer.Instance).ToList(), null));
+            }
+        }
+
+        return result;
+    }
+
+    /// <summary>Follows one part of a component's expression from the composite's element. The steps start there.</summary>
+    private List<LayoutPath>? Below(Position at, string part)
+    {
+        var s = StripOuterBrackets(part.Trim());
+        var position = 0;
+        var name = ReadName(s, ref position);
+        var positions = name.Length == 0
+            ? Fail<List<Position>>("not a path below the composite's element")
+            : Member([at with { Steps = [] }], name);
+        return Follow(s, position, positions)?.Select(ToPath).ToList();
+    }
+
     /// <summary>
     /// Follows one part of an expression through the layout. It understands element names, as(Type), ofType(Type),
     /// "as Type", where(resolve() is Type) on a typed Reference and where(child = 'literal'). It returns null for
     /// anything else.
     /// </summary>
-    private List<LayoutPath>? Resolve(string part, string resource) =>
-        Positions(part, resource)?.Select(p => new LayoutPath(p.Steps, p.Type, p.Targets)).ToList();
-
     private List<Position>? Positions(string part, string resource)
     {
         var s = StripOuterBrackets(part.Trim());
@@ -645,9 +753,44 @@ internal sealed partial class BigQueryLayoutWriter
         w.WriteEndObject();
     }
 
-    private static void WritePaths(Utf8JsonWriter w, List<LayoutPath> paths)
+    // A composite has its components below each of its paths: one list for each path, in the same order.
+    private static void WritePaths(Utf8JsonWriter w, List<LayoutPath> paths, List<List<LayoutComponent>>? components)
     {
         w.WriteStartObject();
+        WritePathList(w, paths);
+        if (components is not null)
+        {
+            w.WriteStartArray("components");
+            foreach (var below in components)
+            {
+                w.WriteStartArray();
+                foreach (var component in below)
+                {
+                    w.WriteStartObject();
+                    w.WriteString("code", component.Code);
+                    if (component.Paths is { } componentPaths)
+                    {
+                        WritePathList(w, componentPaths);
+                    }
+                    else
+                    {
+                        w.WriteString("unresolved", component.Unresolved);
+                    }
+
+                    w.WriteEndObject();
+                }
+
+                w.WriteEndArray();
+            }
+
+            w.WriteEndArray();
+        }
+
+        w.WriteEndObject();
+    }
+
+    private static void WritePathList(Utf8JsonWriter w, IReadOnlyList<LayoutPath> paths)
+    {
         w.WriteStartArray("paths");
         foreach (var path in paths)
         {
@@ -685,7 +828,6 @@ internal sealed partial class BigQueryLayoutWriter
         }
 
         w.WriteEndArray();
-        w.WriteEndObject();
     }
 
     private static void WriteList(Utf8JsonWriter w, IEnumerable<string> values)

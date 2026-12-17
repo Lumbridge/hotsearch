@@ -15,7 +15,8 @@ namespace HotSearch.BigQuery.Writing;
 /// A code, an id, a string and a uri have no system. A boolean takes true or false. A Coding compares system and code.
 /// A CodeableConcept looks in each coding. An Identifier and a ContactPoint compare system and value. A system that
 /// is not stated matches any system. An empty system matches only a missing system. A missing code matches any code in
-/// the system. Anything else that the SQL cannot write exactly gives an error. It never gives a wider match.
+/// the system. Anything else that the SQL cannot write exactly gives an error. It never gives a wider match. A path to
+/// a type that a token does not search, such as a Quantity, is left out.
 /// </para>
 /// <para>
 /// <c>:not</c> is the complement of the match. A record with no value at the path passes.
@@ -66,6 +67,13 @@ internal static class TokenSql
     // Writes the condition in a mode. The name is the parameter and modifier that the messages name.
     private static bool Write(WriterContext context, string row, ColumnPath path, ParameterCriterion criterion, Mode mode, string name, SqlText sql)
     {
+        // A token searches only these types. A component of a composite can reach other types of a choice, such as
+        // the Quantity of Group.characteristic.value.
+        if (!IsTokenType(path.Type))
+        {
+            return context.LeaveOut();
+        }
+
         if (Problem(path.Type, mode, criterion) is { } problem)
         {
             return context.Error(BigQueryMessageCodes.NotInSql, $"{name} has no SQL.{(problem.Length > 0 ? " " + problem : string.Empty)}");
@@ -155,6 +163,9 @@ internal static class TokenSql
 
     private static bool IsComposite(string type) =>
         type is "Coding" or "CodeableConcept" or "Identifier" or "ContactPoint";
+
+    private static bool IsTokenType(string type) =>
+        IsComposite(type) || type is "code" or "id" or "string" or "uri" or "boolean";
 
     private static string ModifierName(Modifier modifier) => modifier switch
     {

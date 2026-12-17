@@ -27,7 +27,27 @@ internal sealed record ColumnPath(ValueList<ColumnStep> Steps, string Type, Valu
 /// </summary>
 /// <param name="Paths">One path for each part of the expression and each type of a choice.</param>
 /// <param name="Unresolved">The part of the expression that has no columns.</param>
-internal sealed record ParameterColumns(IReadOnlyList<ColumnPath>? Paths, string? Unresolved);
+internal sealed record ParameterColumns(IReadOnlyList<ColumnPath>? Paths, string? Unresolved)
+{
+    /// <summary>
+    /// For a composite parameter, the columns of its components below each of its paths: one list for each path in
+    /// <see cref="Paths"/>, in the same order. Each list has one entry for each component, in the order of the
+    /// definition. Empty for any other parameter.
+    /// </summary>
+    public IReadOnlyList<IReadOnlyList<ComponentColumns>> Components { get; init; } = [];
+}
+
+/// <summary>
+/// The columns of one component of a composite parameter, below the element at the end of one of the composite's
+/// paths. Either <paramref name="Paths"/> or <paramref name="Unresolved"/> is set.
+/// </summary>
+/// <param name="Code">The code of the parameter that the component uses, such as component-code.</param>
+/// <param name="Paths">
+/// The paths from the composite's element to the component's value, such as value.quantity below
+/// Observation.component. One for each part of the component's expression and each type of a choice.
+/// </param>
+/// <param name="Unresolved">The part of the component's expression that has no columns below the element.</param>
+internal sealed record ComponentColumns(string Code, IReadOnlyList<ColumnPath>? Paths, string? Unresolved);
 
 /// <summary>A column or struct field of a table.</summary>
 /// <param name="BigQueryType">

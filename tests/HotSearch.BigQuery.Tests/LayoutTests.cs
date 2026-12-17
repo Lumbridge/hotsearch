@@ -143,6 +143,88 @@ public class LayoutTests
     }
 
     [Fact]
+    public void A_component_path_is_below_the_element_of_its_composite()
+    {
+        var layout = Layout.For(FhirVersion.R4);
+        var component = layout.Parameter("Observation", "component-code-value-quantity")!;
+        Assert.Equal([new ColumnStep("component", true, null)], Assert.Single(component.Paths!).Steps);
+        var parts = Assert.Single(component.Components);
+        Assert.Equal(["component-code", "component-value-quantity"], parts.Select(p => p.Code));
+        Assert.Equal(["code"], Assert.Single(parts[0].Paths!).Steps.Select(s => s.Name));
+        Assert.Equal("CodeableConcept", parts[0].Paths![0].Type);
+        Assert.Equal(["value", "quantity"], Assert.Single(parts[1].Paths!).Steps.Select(s => s.Name));
+        Assert.Equal("Quantity", parts[1].Paths![0].Type);
+
+        // Observation | Observation.component: the same parts below each element.
+        var combo = layout.Parameter("Observation", "combo-code-value-quantity")!;
+        Assert.Equal([[], ["component"]], combo.Paths!.Select(p => p.Steps.Select(s => s.Name).ToArray()));
+        Assert.Equal(2, combo.Components.Count);
+        Assert.All(combo.Components, c => Assert.Equal(["value", "quantity"], Assert.Single(c[1].Paths!).Steps.Select(s => s.Name)));
+
+        // Other parameters have no components.
+        Assert.Empty(layout.Parameter("Observation", "code")!.Components);
+    }
+
+    [Fact]
+    public void Every_component_path_of_a_composite_has_its_columns_in_the_export()
+    {
+        // A part is written on its composite's element. Its columns are that element's path and the component's path.
+        var layout = Layout.For(FhirVersion.R4);
+        var columns = Fixture.Columns("r4-columns.csv").Select(r => (r.Table, r.FieldPath)).ToHashSet();
+        var missing = new List<string>();
+        var unresolved = new List<string>();
+        var checkedPaths = 0;
+        foreach (var type in layout.ResourceTypes)
+        foreach (var p in FhirDefinitions.For(FhirVersion.R4).ParametersFor(type).Where(p => p.Type == ParameterType.Composite))
+        {
+            var parameter = layout.Parameter(type, p.Code)!;
+            var bases = parameter.Paths!;
+            Assert.Equal(bases.Count, parameter.Components.Count);
+            for (var i = 0; i < bases.Count; i++)
+            {
+                Assert.Equal(p.Components.Select(c => c.Code), parameter.Components[i].Select(c => c.Code));
+                foreach (var component in parameter.Components[i])
+                {
+                    if (component.Paths is null)
+                    {
+                        unresolved.Add($"{type}.{p.Code} {component.Code}: {component.Unresolved}");
+                        continue;
+                    }
+
+                    foreach (var path in component.Paths)
+                    {
+                        checkedPaths++;
+                        var steps = bases[i].Steps.Concat(path.Steps).ToList();
+                        var fields = new List<string>();
+                        for (var j = 0; j < steps.Count; j++)
+                        {
+                            var field = string.Join('.', steps.Take(j + 1).Select(s => s.Name));
+                            fields.Add(field);
+                            if (steps[j].Where is { } where)
+                            {
+                                fields.Add(field + "." + where.Path);
+                            }
+                        }
+
+                        var end = string.Join('.', steps.Select(s => s.Name));
+                        fields.AddRange(path.Targets.Select(t => end + "." + char.ToLowerInvariant(t[0]) + t[1..] + "Id"));
+                        missing.AddRange(fields.Where(f => !columns.Contains((type, f))).Select(f => $"{type}.{p.Code} {f}"));
+                    }
+                }
+            }
+        }
+
+        Assert.True(missing.Count == 0, "No column: " + string.Join(", ", missing));
+        Assert.Equal(
+            [
+                "MolecularSequence.chromosome-variant-coordinate chromosome: %resource.referenceSeq.chromosome",
+                "MolecularSequence.referenceseqid-variant-coordinate referenceseqid: %resource.referenceSeq.referenceSeqId",
+            ],
+            unresolved);
+        Assert.True(checkedPaths > 150, $"{checkedPaths} component paths checked");
+    }
+
+    [Fact]
     public void A_resolve_on_a_reference_to_any_type_leaves_the_parameter_without_sql()
     {
         // Composition.subject.where(resolve() is Patient). Composition.subject can refer to any type. Its column has

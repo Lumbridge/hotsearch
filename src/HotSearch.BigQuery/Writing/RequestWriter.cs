@@ -157,6 +157,7 @@ internal sealed class RequestWriter
             ParameterType.Date => DateSql.TryWrite(context, row, path, criterion, sql),
             ParameterType.Number or ParameterType.Quantity => NumberSql.TryWrite(context, row, path, criterion, sql),
             ParameterType.Reference => ReferenceSql.TryWrite(context, row, path, criterion, sql),
+            ParameterType.Composite => CompositeSql.TryWrite(context, row, path, criterion, sql),
             _ => context.Error(BigQueryMessageCodes.NotInSql, $"{criterion.Code} has no SQL."),
         };
 

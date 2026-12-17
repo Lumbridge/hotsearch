@@ -74,7 +74,7 @@ internal sealed class Layout
         _parameters = root.GetProperty("parameters").EnumerateObject()
             .ToDictionary(
                 r => r.Name,
-                r => r.Value.EnumerateObject().ToDictionary(p => p.Name, p => ReadParameter(p.Value), StringComparer.Ordinal),
+                r => r.Value.EnumerateObject().ToDictionary(p => p.Name, p => ReadParameter($"{r.Name}.{p.Name}", p.Value), StringComparer.Ordinal),
                 StringComparer.Ordinal);
         _compartments = root.GetProperty("compartments").EnumerateObject()
             .ToDictionary(
@@ -331,19 +331,41 @@ internal sealed class Layout
             false);
     }
 
-    private static ParameterColumns ReadParameter(JsonElement parameter)
+    private static ParameterColumns ReadParameter(string name, JsonElement parameter)
     {
         if (parameter.TryGetProperty("unresolved", out var unresolved))
         {
             return new ParameterColumns(null, unresolved.GetString());
         }
 
-        var paths = parameter.GetProperty("paths").EnumerateArray().Select(p => new ColumnPath(
+        var paths = ReadPaths(parameter.GetProperty("paths"));
+        if (!parameter.TryGetProperty("components", out var components))
+        {
+            return new ParameterColumns(paths, null);
+        }
+
+        // One list of components for each path, in the same order.
+        var below = Array.AsReadOnly(components.EnumerateArray()
+            .Select(b => (IReadOnlyList<ComponentColumns>)Array.AsReadOnly(b.EnumerateArray().Select(ReadComponent).ToArray()))
+            .ToArray());
+        if (below.Count != paths.Count)
+        {
+            throw new InvalidOperationException($"The layout of {name} has components for {below.Count} of its {paths.Count} paths.");
+        }
+
+        return new ParameterColumns(paths, null) { Components = below };
+    }
+
+    private static ComponentColumns ReadComponent(JsonElement component) => new(
+        component.GetProperty("code").GetString()!,
+        component.TryGetProperty("paths", out var paths) ? ReadPaths(paths) : null,
+        component.TryGetProperty("unresolved", out var unresolved) ? unresolved.GetString() : null);
+
+    private static ReadOnlyCollection<ColumnPath> ReadPaths(JsonElement paths) =>
+        Array.AsReadOnly(paths.EnumerateArray().Select(p => new ColumnPath(
             new ValueList<ColumnStep>(p.GetProperty("steps").EnumerateArray().Select(ReadStep)),
             p.GetProperty("type").GetString()!,
-            new ValueList<string>(p.TryGetProperty("targets", out var targets) ? Strings(targets) : [])));
-        return new ParameterColumns(Array.AsReadOnly(paths.ToArray()), null);
-    }
+            new ValueList<string>(p.TryGetProperty("targets", out var targets) ? Strings(targets) : []))).ToArray());
 
     private static ColumnStep ReadStep(JsonElement step) => new(
         step.GetProperty("name").GetString()!,

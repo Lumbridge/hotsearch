@@ -94,6 +94,11 @@ static void WriteLayout(StructureIndex structures, SourceData data, string outDi
         Console.WriteLine("  no columns: " + parameter);
     }
 
+    foreach (var component in layout.UnresolvedComponents)
+    {
+        Console.WriteLine("  no columns for a component: " + component);
+    }
+
     foreach (var note in layout.Notes)
     {
         Console.WriteLine("  note: " + note);
