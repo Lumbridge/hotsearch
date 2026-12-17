@@ -67,13 +67,16 @@ internal sealed partial class EnglishParser
         _now = now;
         _today = DateOnly.FromDateTime(now.DateTime);
 
-        // The clause families that run once, with every open noun still open. Includes and result options are about the
-        // subject (R75).
+        // The clause families that run once, with every open noun still open. Includes, result options and the groups of a
+        // breakdown are about the subject (R75). After a breakdown an include or a result option is an error (R233).
+        ClauseParser includes = (draft, position, afterConnector) => NotAfterBreakdown(IncludeClause, draft, position, afterConnector);
+        ClauseParser options = (draft, position, afterConnector) => NotAfterBreakdown(OptionClause, draft, position, afterConnector);
         _wholeClauses =
         [
-            AndNounClause, ScopeClause, PassThroughClause,
-            (draft, position, afterConnector) => OfSubject(IncludeClause, draft, position, afterConnector),
-            (draft, position, afterConnector) => OfSubject(OptionClause, draft, position, afterConnector),
+            AndNounClause, ScopeClause, (draft, position, afterConnector) => NotAfterBreakdown(PassThroughClause, draft, position, afterConnector),
+            (draft, position, afterConnector) => OfSubject(includes, draft, position, afterConnector),
+            (draft, position, afterConnector) => OfSubject(options, draft, position, afterConnector),
+            .. If("by", (draft, position, afterConnector) => OfSubject(BreakdownClause, draft, position, afterConnector)),
             .. If("matching", MatchingFilterClause), .. If("either", EitherClause),
         ];
 

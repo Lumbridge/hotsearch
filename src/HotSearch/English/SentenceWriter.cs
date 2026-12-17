@@ -151,7 +151,9 @@ internal sealed partial class SentenceWriter(Vocabulary vocabulary, ReadBacks te
     {
         _textsBefore = texts.Count;
         request = Normal(request);
-        if (Subject(request.Scope) is not { } subject)
+
+        // The parts below have no words for a breakdown. A text made of them would leave it out.
+        if (Subject(request.Scope) is not { } subject || request.Options.Breakdown is not null)
         {
             return null;
         }

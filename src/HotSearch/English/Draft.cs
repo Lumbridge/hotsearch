@@ -217,6 +217,12 @@ internal sealed record Draft(
     /// </summary>
     public (IReadOnlyList<ParameterDefinition> Dates, int End, int ListStart, string? Element)? NamedDates { get; init; }
 
+    /// <summary>
+    /// The measures that words before the subject gave, such as the count of <c>how many</c>. Groups after <c>by</c> make
+    /// them the measures of a breakdown (R233). With no groups, <c>how many</c> is <c>_summary=count</c>.
+    /// </summary>
+    public ValueList<Measure> Measures { get; init; } = [];
+
     /// <summary>A draft for a search on one type.</summary>
     public static Draft ForType(string type) => ForTypes(new TypeScope(type), [type]);
 

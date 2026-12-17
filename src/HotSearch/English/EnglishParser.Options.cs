@@ -149,6 +149,13 @@ internal sealed partial class EnglishParser
             return false;
         }
 
+        // R233: groups need a measure.
+        if (draft.Options.Breakdown is { Measures.Count: 0 })
+        {
+            NeedsMeasure();
+            return false;
+        }
+
         return true;
     }
 
@@ -163,9 +170,10 @@ internal sealed partial class EnglishParser
             results.AddRange(SubjectsAt(start + 1));
         }
 
+        // With groups after "by", the count is the measure of a breakdown (R233).
         foreach (var (_, next) in CountWords.Match(_tokens, start))
         {
-            LeadType(next, false, d => d with { Options = d.Options with { Summary = "count" } }, results);
+            LeadType(next, false, d => d with { Options = d.Options with { Summary = "count" }, Measures = [new Measure(MeasureKind.Count, null)] }, results);
         }
 
         foreach (var (_, next) in FirstWords.Match(_tokens, start))

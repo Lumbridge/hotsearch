@@ -498,4 +498,21 @@ public static class MessageCodes
     /// Error: a breakdown (counts or averages by group) cannot be written as a FHIR query. SQL output can answer it.
     /// </summary>
     public const string BreakdownNeedsSql = "breakdown-needs-sql";
+
+    /// <summary>
+    /// Error: groups with no measure, as in <c>patients by gender</c>. A breakdown says what to compute for each group,
+    /// such as <c>how many</c> (R233).
+    /// </summary>
+    public const string BreakdownNeedsMeasure = "breakdown-needs-measure";
+
+    /// <summary>
+    /// Error: a parameter that cannot be a group, such as a number, a quantity or a composite. Also a group named twice
+    /// (R233).
+    /// </summary>
+    public const string CannotGroup = "cannot-group";
+
+    /// <summary>
+    /// Error: a breakdown with a sort, a page size, an include, another result option or several resource types (R233).
+    /// </summary>
+    public const string NotWithBreakdown = "not-with-breakdown";
 }

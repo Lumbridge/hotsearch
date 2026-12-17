@@ -389,6 +389,10 @@ open.
   query does the validator refuse a breakdown. The English of a reading is always read back as `Interpret` reads it.
   Both keep a suggestion when the text with it gives a request as `Interpret` reads it. A suggestion that leads to a
   breakdown is kept for a FHIR query too. Its error then says that SQL answers it.
+- **R233** A breakdown needs a measure. `patients by gender` is an error that suggests `how many patients by gender`.
+  Groups are token, string, date, reference and uri parameters of the subject. A number or quantity is measured, not
+  grouped. A breakdown has one resource type and no sort, page size, include or other result option. `by` straight
+  after `sorted` or `ordered` is a sort.
 
 ## Tests
 
