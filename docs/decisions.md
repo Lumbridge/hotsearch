@@ -404,6 +404,12 @@ open.
   the type and the id. Other references, such as absolute URLs, are in the row with no value. A note,
   `reference-not-grouped`, says so. A canonical or a uri of a reference parameter is grouped by its stored text with
   no note.
+- **R238** The paths of one choice element, such as `effective.dateTime`, `effective.period` and `effective.instant`,
+  are one column in a group. It is the `COALESCE` of their values. A record has one of them. There is no UNNEST.
+- **R239** A date is grouped as written. `2024-01-10T23:30:00-05:00` is in January 2024 and on the 10th. A date too
+  short for the part goes in the row with no value. A TIMESTAMP column is grouped in UTC. A Period is grouped by its
+  start. A Period with no start goes in the row with no value. A Timing has no single date and goes there too. Each
+  has a note: `date-too-short`, `utc-dates`, `period-by-start` and `timing-not-grouped`.
 
 ## Tests
 

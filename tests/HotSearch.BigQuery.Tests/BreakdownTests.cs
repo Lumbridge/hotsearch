@@ -237,18 +237,6 @@ public class BreakdownTests
         Assert.Contains("family", error.Text, StringComparison.Ordinal);
     }
 
-    [Theory]
-    [InlineData("how many patients by birth date")]
-    [InlineData("how many patients by year of birth")]
-    public void A_date_group_has_no_sql(string text)
-    {
-        var result = Sql.English(text);
-
-        Assert.Equal(Outcome.Failed, result.Outcome);
-        Assert.Null(result.Sql);
-        Assert.Equal(BigQueryMessageCodes.NotInSql, Assert.Single(result.Messages, m => m.Severity == Severity.Error).Code);
-    }
-
     // English gives a breakdown of one type only. A request of several types made in code is an error.
     [Fact]
     public void A_breakdown_of_several_types_has_no_sql()

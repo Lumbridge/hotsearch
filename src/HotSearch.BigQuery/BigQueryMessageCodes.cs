@@ -76,4 +76,19 @@ public static class BigQueryMessageCodes
     /// empty.
     /// </summary>
     public const string ReferenceNotGrouped = "reference-not-grouped";
+
+    /// <summary>
+    /// Note: a date too short for the part of a group, such as a year grouped by month, is in the row where the group
+    /// is empty.
+    /// </summary>
+    public const string DateTooShort = "date-too-short";
+
+    /// <summary>
+    /// Note: a Period in a date group is grouped by its start. A Period with no start is in the row where the group is
+    /// empty.
+    /// </summary>
+    public const string PeriodByStart = "period-by-start";
+
+    /// <summary>Note: a Timing has no single date. It is in the row where the date group is empty.</summary>
+    public const string TimingNotGrouped = "timing-not-grouped";
 }

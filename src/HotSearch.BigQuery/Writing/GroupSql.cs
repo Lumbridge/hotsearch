@@ -10,7 +10,7 @@ namespace HotSearch.BigQuery.Writing;
 /// <para>
 /// A group has one of three forms. One path with no repeating step and no step condition is the column itself, such as
 /// <c>t.gender</c>. Paths with no repeating step that start with the same step are the types of one choice element.
-/// A record has one of them. The column is the <c>COALESCE</c> of each. Any other group is a <c>LEFT JOIN UNNEST</c>
+/// A record has one of them. The column is the <c>COALESCE</c> of each (R238). Any other group is a <c>LEFT JOIN UNNEST</c>
 /// of an array of its values as <c>gN</c>. A path with a repeating step gives
 /// <c>ARRAY(SELECT ... FROM UNNEST(...) AS cN ...)</c> with its step conditions in the WHERE. A path with none gives
 /// <c>IF(... IS NULL, [], [...])</c>. Several paths are joined with <c>ARRAY_CONCAT</c>. A record with no value has
@@ -26,8 +26,8 @@ namespace HotSearch.BigQuery.Writing;
 /// Address and the other types of a string have no SQL. A uri gives the value as it is stored. So do a canonical and
 /// a uri of a reference. A Reference gives the typed id of the record that it refers to. With several types it gives
 /// the type and the id (R237). A reference that is not to a record in the dataset, such as an absolute URL, is in the
-/// row with no value. A note says so. A Reference to any type has no SQL. A date has no SQL. Paths whose values are of
-/// different kinds have no SQL. A path of a type that FHIR does not search for the parameter is left out (R229).
+/// row with no value. A note says so. A Reference to any type has no SQL. A date gives its text as written, cut to the part (R239). A TIMESTAMP is read in UTC. A Period gives its start. A
+/// Timing has no value. Paths whose values are of different kinds have no SQL. A path of a type that FHIR does not search for the parameter is left out (R229).
 /// </para>
 /// </remarks>
 internal static class GroupSql
@@ -64,7 +64,14 @@ internal static class GroupSql
     /// <param name="Parts">The output columns. An element with none of their fields set gives no value.</param>
     /// <param name="Kind">What the values are, such as STRING or Coding. The paths of one group must agree.</param>
     /// <param name="System">A code system. Only the elements of that system count. Null for every element.</param>
-    internal sealed record Leaf(IReadOnlyList<ColumnStep> Steps, IReadOnlyList<Part> Parts, string Kind, string? System = null);
+    /// <param name="Date">How a date is read from the value. Null for any other value.</param>
+    internal sealed record Leaf(
+        IReadOnlyList<ColumnStep> Steps, IReadOnlyList<Part> Parts, string Kind, string? System = null, DateValue? Date = null);
+
+    /// <summary>How a date group reads a stored date.</summary>
+    /// <param name="Timestamp">True for a TIMESTAMP column. False for the text of a date or a dateTime.</param>
+    /// <param name="Part">The part of the date. Null for the whole value.</param>
+    internal sealed record DateValue(bool Timestamp, DatePart? Part);
 
     /// <summary>A group read from the columns of its parameter.</summary>
     /// <param name="Code">The parameter.</param>
@@ -88,12 +95,12 @@ internal static class GroupSql
             return Fail(context, $"A group by {code} has no SQL.");
         }
 
-        if (grouping.Part is not null || definition.Type == ParameterType.Date)
+        if (grouping.Part is not null && definition.Type != ParameterType.Date)
         {
-            return Fail(context, $"A group by {code} has no SQL. SQL does not group by a date.");
+            return Fail(context, $"A group by {code} has no SQL. It is not a date.");
         }
 
-        if (definition.Type is not (ParameterType.Token or ParameterType.String or ParameterType.Uri or ParameterType.Reference))
+        if (definition.Type is not (ParameterType.Token or ParameterType.String or ParameterType.Uri or ParameterType.Reference or ParameterType.Date))
         {
             return Fail(context, $"A group by {code} has no SQL.");
         }
@@ -115,6 +122,7 @@ internal static class GroupSql
         // A reference to only one type gives its id alone. Every Reference path of the group agrees.
         var typed = paths.Where(p => p.Type == "Reference").SelectMany(p => p.Targets).Distinct(StringComparer.Ordinal).Count() > 1;
         var values = new List<(ColumnPath Path, Leaf Leaf)>();
+        var dateTypes = new HashSet<string>(StringComparer.Ordinal);
         foreach (var path in paths)
         {
             if (SearchedTypes.Of(definition.Type, path.Type) == TypeSearch.Not)
@@ -127,7 +135,12 @@ internal static class GroupSql
                 return Fail(context, $"A group by {code} has no SQL.");
             }
 
-            var (leaves, problem) = Leaves(context, type, definition.Type, path, grouping.System, typed);
+            if (definition.Type == ParameterType.Date)
+            {
+                dateTypes.Add(path.Type);
+            }
+
+            var (leaves, problem) = Leaves(context, type, definition.Type, path, grouping, typed);
             if (leaves is null)
             {
                 return Fail(context, $"A group by {code} has no SQL. {problem}");
@@ -146,6 +159,7 @@ internal static class GroupSql
             return Fail(context, $"A group by {code} has no SQL. Its values are of kinds that cannot share a column.");
         }
 
+        DateNotes(context, code, grouping.Part, dateTypes);
         var form = FormOf(values);
         if (form == Form.Join && Repeats(values))
         {
@@ -160,6 +174,77 @@ internal static class GroupSql
         }
 
         return new Group(code, values, form);
+    }
+
+    // The notes of a date group: what each type of date is grouped by.
+    private static void DateNotes(WriterContext context, string code, DatePart? part, HashSet<string> types)
+    {
+        if (types.Contains("Timing"))
+        {
+            context.Note(BigQueryMessageCodes.TimingNotGrouped,
+                $"A Timing has no single date. A record whose {code} is a Timing is in the row where {code} is empty.");
+        }
+
+        if (types.Contains("Period"))
+        {
+            context.Note(BigQueryMessageCodes.PeriodByStart,
+                $"A period is grouped by when it starts. A period with no start is in the row where {code} is empty.");
+        }
+
+        if (types.Contains("instant"))
+        {
+            context.Note(BigQueryMessageCodes.UtcDates, $"A timestamp in {code} is grouped by its UTC date.");
+        }
+
+        if (part is DatePart.Month or DatePart.Day && types.Overlaps(["date", "dateTime", "Period"]))
+        {
+            context.Note(BigQueryMessageCodes.DateTooShort,
+                $"A date as short as a year cannot be grouped by {(part == DatePart.Month ? "month" : "day")}. It is in the row where {code} is empty.");
+        }
+    }
+
+    // A date as the group's value: the text as written, cut to the part, or a TIMESTAMP in UTC.
+    private static void WriteDate(SqlText sql, DateValue date, Action column)
+    {
+        if (date.Timestamp)
+        {
+            var format = date.Part switch
+            {
+                DatePart.Year => "%Y",
+                DatePart.Month => "%Y-%m",
+                DatePart.Day => "%Y-%m-%d",
+                _ => "%Y-%m-%dT%H:%M:%E*SZ",
+            };
+            sql.Sql($"FORMAT_TIMESTAMP('{format}', ");
+            column();
+            sql.Sql(", 'UTC')");
+            return;
+        }
+
+        if (date.Part is not { } part)
+        {
+            column();
+            return;
+        }
+
+        var length = part switch { DatePart.Year => "4", DatePart.Month => "7", _ => "10" };
+        sql.Sql("IF(LENGTH(");
+        column();
+        sql.Sql($") >= {length}, SUBSTR(");
+        column();
+        sql.Sql($", 1, {length}), NULL)");
+    }
+
+    private static void Valued(SqlText sql, Leaf leaf, Action column)
+    {
+        if (leaf.Date is { } date)
+        {
+            WriteDate(sql, date, column);
+        }
+        else
+        {
+            column();
+        }
     }
 
     /// <summary>Writes the value of one output column in the SELECT list.</summary>
@@ -197,8 +282,8 @@ internal static class GroupSql
                 break;
         }
 
-        void Column((ColumnPath Path, Leaf Leaf) value) => context.Column(
-            sql, row, Under(string.Join('.', value.Path.Steps.Concat(value.Leaf.Steps).Select(s => s.Name)), value.Leaf.Parts[part].Field!));
+        void Column((ColumnPath Path, Leaf Leaf) value) => Valued(sql, value.Leaf, () => context.Column(
+            sql, row, Under(string.Join('.', value.Path.Steps.Concat(value.Leaf.Steps).Select(s => s.Name)), value.Leaf.Parts[part].Field!)));
     }
 
     /// <summary>Writes the array of a group's values, for <c>LEFT JOIN UNNEST</c>.</summary>
@@ -304,7 +389,7 @@ internal static class GroupSql
         {
             if (leaf.Parts is [{ Suffix.Length: 0, Field: { } only }])
             {
-                context.Column(sql, row, Under(field, only));
+                Valued(sql, leaf, () => context.Column(sql, row, Under(field, only)));
                 return;
             }
 
@@ -319,7 +404,7 @@ internal static class GroupSql
                 }
                 else
                 {
-                    context.Column(sql, row, Under(field, part.Field!));
+                    Valued(sql, leaf, () => context.Column(sql, row, Under(field, part.Field!)));
                 }
 
                 // A field of a SELECT is named after the last name of its path.
@@ -361,10 +446,21 @@ internal static class GroupSql
 
     // What the values of a path are. Null with the reason when SQL cannot group them.
     private static (IReadOnlyList<Leaf>? Leaves, string? Problem) Leaves(
-        WriterContext context, string type, ParameterType parameter, ColumnPath path, string? system, bool typed)
+        WriterContext context, string type, ParameterType parameter, ColumnPath path, Grouping grouping, bool typed)
     {
+        var system = grouping.System;
+        var suffix = grouping.Part?.ToString().ToLowerInvariant() ?? string.Empty;
         switch (parameter, path.Type)
         {
+            case (ParameterType.Date, "date" or "dateTime"):
+                return One(new Leaf([], [new(suffix, string.Empty)], "STRING", Date: new DateValue(false, grouping.Part)));
+            case (ParameterType.Date, "instant"):
+                return One(new Leaf([], [new(suffix, string.Empty)], "STRING", Date: new DateValue(true, grouping.Part)));
+            case (ParameterType.Date, "Period"):
+                return One(new Leaf([], [new(suffix, "start")], "STRING", Date: new DateValue(false, grouping.Part)));
+            case (ParameterType.Date, _):
+                // A Timing has no single date. It has no value.
+                return ([], null);
             case (ParameterType.Token, "Coding" or "CodeableConcept") when system is not null:
                 return One(new Leaf(path.Type == "Coding" ? [] : Coding, [new("", "code")], "STRING", system));
             case (ParameterType.Token, _) when system is not null:
