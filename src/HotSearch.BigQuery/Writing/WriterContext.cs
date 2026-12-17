@@ -10,9 +10,9 @@ namespace HotSearch.BigQuery.Writing;
 /// </summary>
 /// <remarks>
 /// An alias is a row: <c>t</c> for the table of the search, <c>t2</c>, <c>t3</c> and so on for inner tables,
-/// <c>c1</c>, <c>c2</c> and so on for the elements of an <c>UNNEST</c>. Each stands for a table and a field path in
-/// it. A table row's field path is empty. <c>c1</c> for <c>UNNEST(t.code.coding)</c> stands for <c>code.coding</c> of
-/// t's table.
+/// <c>c1</c>, <c>c2</c> and so on for the elements of an <c>UNNEST</c>. <c>m1</c> is the part that a measure reads.
+/// Each stands for a table and a field path in it. A table row's field path is empty. <c>c1</c> for
+/// <c>UNNEST(t.code.coding)</c> stands for <c>code.coding</c> of t's table.
 /// </remarks>
 internal sealed class WriterContext
 {
@@ -94,6 +94,16 @@ internal sealed class WriterContext
     public string NextUnnestAlias(string row, string fieldPath)
     {
         var alias = "c" + (++_unnests).ToString(CultureInfo.InvariantCulture);
+        _rows[alias] = (TableOf(row), FieldPath(row, fieldPath));
+        return alias;
+    }
+
+    /// <summary>
+    /// Gives a field path under a row a fixed alias, such as m1 for the parts of a measure under t. It is never one of
+    /// the aliases of <see cref="NextTableAlias"/> and <see cref="NextUnnestAlias"/>. Returns the alias.
+    /// </summary>
+    public string NamedAlias(string alias, string row, string fieldPath)
+    {
         _rows[alias] = (TableOf(row), FieldPath(row, fieldPath));
         return alias;
     }

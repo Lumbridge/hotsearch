@@ -19,6 +19,23 @@ internal static class PathWalk
     /// <summary>Joins a field path and a name.</summary>
     internal static string Join(string field, string name) => field.Length == 0 ? name : field + "." + name;
 
+    /// <summary>
+    /// A path from a row that stands for an element, such as c1 for one of Observation.component. The first
+    /// <paramref name="element"/> steps of the path lead to the element. They are left out. The single fields of
+    /// <paramref name="field"/> lead from the row to the element. They come first. A component's path starts at the
+    /// composite's element already. The path of a measured part starts at the table.
+    /// </summary>
+    internal static ColumnPath Below(string field, ColumnPath path, int element = 0)
+    {
+        if (field.Length == 0 && element == 0)
+        {
+            return path;
+        }
+
+        IEnumerable<ColumnStep> leading = field.Length == 0 ? [] : field.Split('.').Select(n => new ColumnStep(n, false, null));
+        return path with { Steps = [.. leading, .. path.Steps.Skip(element)] };
+    }
+
     private static void From(WriterContext context, SqlText sql, string row, string field, IReadOnlyList<ColumnStep> steps, int i, Action<string, string> leaf)
     {
         var guards = new List<(string Field, StepCondition Condition)>();

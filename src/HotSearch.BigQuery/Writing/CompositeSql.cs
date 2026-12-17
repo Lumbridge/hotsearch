@@ -28,8 +28,17 @@ namespace HotSearch.BigQuery.Writing;
 internal static class CompositeSql
 {
     /// <summary>Writes the condition for one path of the composite: its element.</summary>
+    /// <param name="context">The context.</param>
+    /// <param name="row">The row that the path starts at.</param>
+    /// <param name="path">One of the composite's paths from the table.</param>
+    /// <param name="criterion">The criterion.</param>
+    /// <param name="sql">The text to write to.</param>
+    /// <param name="element">
+    /// The number of the path's first steps that lead to the element that <paramref name="row"/> stands for, such as
+    /// one for the part of a measure. The walk starts below them. Zero when the row is a table row.
+    /// </param>
     /// <returns>False after adding an error.</returns>
-    internal static bool TryWrite(WriterContext context, string row, ColumnPath path, ParameterCriterion criterion, SqlText sql)
+    internal static bool TryWrite(WriterContext context, string row, ColumnPath path, ParameterCriterion criterion, SqlText sql, int element = 0)
     {
         var code = criterion.Code;
         if (criterion.Modifier is not null)
@@ -79,11 +88,12 @@ internal static class CompositeSql
         // The parts of a value are in brackets when an OR sits next to them: another value or another path of the
         // composite that is not inside an EXISTS of its own.
         var values = criterion.Values.Cast<CompositeValue>().ToList();
-        var brackets = values.Count > 1 || (paths.Count > 1 && !path.Steps.Any(s => s.Repeats));
+        var walk = PathWalk.Below(string.Empty, path, element).Steps;
+        var brackets = values.Count > 1 || (paths.Count > 1 && !walk.Any(s => s.Repeats));
         var written = true;
-        PathWalk.Write(context, sql, row, path.Steps, (element, field) =>
+        PathWalk.Write(context, sql, row, walk, (end, field) =>
             PathWalk.Alternatives(sql, values, value =>
-                written = written && TryWriteParts(context, element, field, code, parts, value, brackets, sql)));
+                written = written && TryWriteParts(context, end, field, code, parts, value, brackets, sql)));
         return written;
     }
 
@@ -123,8 +133,10 @@ internal static class CompositeSql
                 sql.Sql(" AND ");
             }
 
+            // A component's path from the row: the single fields that lead from the row to the element and after them
+            // the component's own steps. The walk has written the conditions of those fields already.
             var (type, paths) = parts[i];
-            var below = paths.Select(p => Below(field, p)).ToList();
+            var below = paths.Select(p => PathWalk.Below(field, p)).ToList();
             var part = new ParameterCriterion([], code, null, [value.Parts[i]]);
             if (!RequestWriter.TryWritePaths(context, row, below, type, part, sql, (c, r, p, k, s) => RequestWriter.TryWritePath(c, r, p, type, k, s)))
             {
@@ -139,11 +151,4 @@ internal static class CompositeSql
 
         return true;
     }
-
-    // A component's path from the row: the single fields that lead from the row to the element and after them the
-    // component's own steps. The walk has written the conditions of those fields already.
-    private static ColumnPath Below(string field, ColumnPath path) =>
-        field.Length == 0
-            ? path
-            : path with { Steps = [.. field.Split('.').Select(n => new ColumnStep(n, false, null)), .. path.Steps] };
 }

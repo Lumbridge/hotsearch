@@ -30,9 +30,9 @@ public class MeasureTests
     // The WHERE of English inside the inner query, whose lines are indented by two spaces.
     private static string InnerWhere(string english) => Sql.Where(english).Replace("\n", "\n  ", StringComparison.Ordinal);
 
-    private static WriteResult Write(string type, Breakdown breakdown) =>
+    private static WriteResult Write(string type, Breakdown breakdown, params Criterion[] criteria) =>
         new RequestWriter(Layout.For(FhirVersion.R4), new BigQueryOptions { Dataset = Sql.Dataset }, FixedClock.Default)
-            .Write(new SearchRequest(FhirVersion.R4, new TypeScope(type), [], [], new ResultOptions { Breakdown = breakdown }));
+            .Write(new SearchRequest(FhirVersion.R4, new TypeScope(type), [.. criteria], [], new ResultOptions { Breakdown = breakdown }));
 
     [Fact]
     public void Average_by_month()
@@ -234,18 +234,135 @@ public class MeasureTests
         Assert.DoesNotContain("AS currency", readable, StringComparison.Ordinal);
     }
 
-    // A record can have several components. Which of them to measure is not known.
+    // A record can have several components. A condition on the component picks out the ones to measure (R241).
+    // UK Core: a blood pressure panel holds the systolic pressure (SNOMED CT 271649006) in a component.
     [Fact]
-    public void A_value_that_can_repeat_is_not_in_sql()
+    public void Average_component_value()
     {
-        var result = Sql.English("average component value of observations with component code SNOMED 271649006");
+        var sql = Success("average component value of observations with component code SNOMED 271649006 by month").Sql!;
+
+        var readable = sql.Readable;
+        Assert.StartsWith(
+            "SELECT\n  r.date_month AS date_month" + Unit + "  AVG(r.value) AS average_component_value\n"
+            + "FROM (\n  SELECT DISTINCT\n    t.id AS id,\n    m1_part AS part,\n    COALESCE(IF(LENGTH(t.effective.dateTime) >= 7, ",
+            readable);
+        Assert.Contains(
+            ", 'UTC')) AS date_month,\n"
+            + "    IF(m1.value.quantity.comparator IS NULL, m1.value.quantity.value, NULL) AS value,\n"
+            + "    m1.value.quantity.system AS unit_system,\n    m1.value.quantity.code AS unit_code,\n    m1.value.quantity.unit AS unit\n"
+            + "  FROM `my-project.fhir_export.Observation` AS t\n"
+            + "  JOIN UNNEST(t.component) AS m1 WITH OFFSET AS m1_part\n  WHERE ",
+            readable);
+        Assert.EndsWith(
+            InnerWhere("observations with component code SNOMED 271649006")
+            + "\n    AND EXISTS (SELECT 1 FROM UNNEST(m1.code.coding) AS c3 WHERE c3.system = 'http://snomed.info/sct' AND c3.code = '271649006')"
+            + "\n) AS r\nGROUP BY 1, 2, 3, 4\nORDER BY 1 ASC NULLS LAST, 2 ASC NULLS LAST, 3 ASC NULLS LAST, 4 ASC NULLS LAST",
+            readable);
+        Assert.Contains("\n    AND EXISTS (SELECT 1 FROM UNNEST(m1.code.coding) AS c3 WHERE c3.system = @p3 AND c3.code = @p4)\n) AS r\n", sql.Parameterized, StringComparison.Ordinal);
+    }
+
+    // Each picked part counts. Two components with the same value are two rows of the inner query: its part number
+    // keeps them apart. A component that the condition does not pick, such as the diastolic pressure, is never measured.
+    [Fact]
+    public void Only_the_picked_parts_are_measured()
+    {
+        var result = Success("average component value of observations with component code SNOMED 271649006");
+
+        Assert.Equal(
+            "SELECT\n  r.unit_system AS unit_system,\n  r.unit_code AS unit_code,\n  r.unit AS unit,\n  AVG(r.value) AS average_component_value\n"
+            + "FROM (\n  SELECT DISTINCT\n    t.id AS id,\n    m1_part AS part,\n"
+            + "    IF(m1.value.quantity.comparator IS NULL, m1.value.quantity.value, NULL) AS value,\n"
+            + "    m1.value.quantity.system AS unit_system,\n    m1.value.quantity.code AS unit_code,\n    m1.value.quantity.unit AS unit\n"
+            + "  FROM `my-project.fhir_export.Observation` AS t\n"
+            + "  JOIN UNNEST(t.component) AS m1 WITH OFFSET AS m1_part\n"
+            + "  WHERE EXISTS (SELECT 1 FROM UNNEST(t.component) AS c1 WHERE EXISTS (SELECT 1 FROM UNNEST(c1.code.coding) AS c2 WHERE c2.system = 'http://snomed.info/sct' AND c2.code = '271649006'))\n"
+            + "    AND EXISTS (SELECT 1 FROM UNNEST(m1.code.coding) AS c3 WHERE c3.system = 'http://snomed.info/sct' AND c3.code = '271649006')\n"
+            + ") AS r\nGROUP BY 1, 2, 3\nORDER BY 1 ASC NULLS LAST, 2 ASC NULLS LAST, 3 ASC NULLS LAST",
+            result.Sql!.Readable);
+        Assert.Contains(Messages(result), m => m.Code == BigQueryMessageCodes.NotASingleNumber && m.Text.Contains("SampledData", StringComparison.Ordinal));
+    }
+
+    // English with a component code and a component value is one composite condition. Both parts are on the same
+    // component. That component is the one measured.
+    [Fact]
+    public void A_composite_condition_picks_out_a_part()
+    {
+        var readable = Success("average component value of observations with component code SNOMED 271649006 and component value over 100").Sql!.Readable;
+
+        Assert.Contains("\n  JOIN UNNEST(t.component) AS m1 WITH OFFSET AS m1_part\n", readable, StringComparison.Ordinal);
+        Assert.EndsWith(
+            InnerWhere("observations with component code SNOMED 271649006 and component value over 100")
+            + "\n    AND EXISTS (SELECT 1 FROM UNNEST(m1.code.coding) AS c3 WHERE c3.system = 'http://snomed.info/sct' AND c3.code = '271649006')"
+            + " AND CASE WHEN m1.value.quantity.comparator IS NULL THEN m1.value.quantity.value > 100"
+            + " WHEN m1.value.quantity.comparator = '<' THEN m1.value.quantity.value > 100"
+            + " WHEN m1.value.quantity.comparator = '<=' THEN m1.value.quantity.value > 100"
+            + " WHEN m1.value.quantity.comparator = '>=' THEN m1.value.quantity.value IS NOT NULL"
+            + " WHEN m1.value.quantity.comparator = '>' THEN m1.value.quantity.value IS NOT NULL ELSE FALSE END"
+            + "\n) AS r\nGROUP BY 1, 2, 3\nORDER BY 1 ASC NULLS LAST, 2 ASC NULLS LAST, 3 ASC NULLS LAST",
+            readable);
+    }
+
+    // A unit named in the measure is compared on the picked part.
+    [Fact]
+    public void A_named_unit_on_a_picked_part()
+    {
+        var readable = Success("average component value in UCUM mm[Hg] of observations with component code SNOMED 271649006").Sql!.Readable;
+
+        Assert.EndsWith(
+            "\n    AND EXISTS (SELECT 1 FROM UNNEST(m1.code.coding) AS c3 WHERE c3.system = 'http://snomed.info/sct' AND c3.code = '271649006')"
+            + "\n    AND m1.value.quantity.system = 'http://unitsofmeasure.org' AND m1.value.quantity.code = 'mm[Hg]'\n) AS r",
+            readable);
+        Assert.DoesNotContain("unit_system", readable, StringComparison.Ordinal);
+    }
+
+    // A record can have several components. With no condition on a component, which of them to measure is not known.
+    // The message names a parameter to use and never a value. No suggestion is given: it would need a value.
+    [Theory]
+    [InlineData("average component value of observations")]
+    [InlineData("average component value of observations with code SNOMED 75367002 by month")]
+    public void A_part_needs_a_condition(string text)
+    {
+        var result = Sql.English(text);
 
         Assert.Equal(Outcome.Failed, result.Outcome);
         Assert.Null(result.Sql);
         var error = Assert.Single(result.Messages, m => m.Severity == Severity.Error);
-        Assert.Equal(BigQueryMessageCodes.NotInSql, error.Code);
-        Assert.Contains("component-value-quantity", error.Text, StringComparison.Ordinal);
-        Assert.DoesNotContain("271649006", error.Text, StringComparison.Ordinal);
+        Assert.Equal(BigQueryMessageCodes.MeasureNeedsPart, error.Code);
+        Assert.Equal(
+            "A record can have several values of component-value-quantity. Add a condition that picks out the part to measure, such as with component code.",
+            error.Text);
+        Assert.DoesNotContain("75367002", error.Text, StringComparison.Ordinal);
+        Assert.Empty(error.Suggestions);
+    }
+
+    // Only a plain condition picks out a part. A modifier changes what the condition says about the component.
+    [Theory]
+    [InlineData(Modifier.Not)]
+    [InlineData(Modifier.Missing)]
+    public void A_condition_with_a_modifier_picks_out_no_part(Modifier modifier)
+    {
+        SearchValue value = modifier == Modifier.Missing ? new BooleanValue(false) : new TokenValue("http://snomed.info/sct", "271649006");
+        var breakdown = new Breakdown([], [new Measure(MeasureKind.Average, "component-value-quantity")], null);
+
+        var result = Write("Observation", breakdown, new ParameterCriterion([], "component-code", modifier, [value]));
+
+        Assert.Null(result.Sql);
+        var error = Assert.Single(result.Messages, m => m.Severity == Severity.Error);
+        Assert.Equal(BigQueryMessageCodes.MeasureNeedsPart, error.Code);
+    }
+
+    // combo-value-quantity is the observation's own value or the value of a component. A record can have both.
+    [Fact]
+    public void A_mixed_parameter_is_not_in_sql()
+    {
+        var result = Sql.English("average combo value of observations with combo code SNOMED 271649006");
+
+        Assert.Equal(Outcome.Failed, result.Outcome);
+        Assert.Null(result.Sql);
+        var error = Assert.Single(result.Messages, m => m.Severity == Severity.Error);
+        Assert.Equal(
+            (BigQueryMessageCodes.NotInSql, "A measure of combo-value-quantity has no SQL. It mixes a value of the record with values of its parts."),
+            (error.Code, error.Text));
     }
 
     // A count next to another measure counts the records of each group in the inner query.

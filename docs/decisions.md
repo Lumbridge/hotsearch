@@ -416,6 +416,12 @@ open.
   unit group. It is matched as a quantity search matches a unit. A top N over unit groups ranks the rows of every
   unit together. A note, `ranked-across-units`, says so. An average, a smallest and a largest value read an inner
   query with one row for each record and group. A record then counts once in each group.
+- **R241** A measure on a repeating part, such as `component-value-quantity`, counts only the parts that a condition on
+  the same part picks out, such as `component-code`. Each picked part counts. Two with the same value count twice. A
+  condition picks out a part when it has no chain, `_has` or modifier and all its paths start with the steps of the
+  part. A measure with no such condition is an error, `measure-needs-part`. Its message names a parameter on the part
+  and no value. A parameter with values on the record and on its parts, such as `combo-value-quantity`, has no SQL as
+  a measure.
 
 ## Tests
 

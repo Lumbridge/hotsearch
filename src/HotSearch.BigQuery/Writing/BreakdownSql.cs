@@ -39,6 +39,12 @@ namespace HotSearch.BigQuery.Writing;
 /// of every unit together. A note, <c>ranked-across-units</c>, says so. A measure of a kind that is not known has no
 /// SQL.
 /// </para>
+/// <para>
+/// A measure of a part, such as a component of an observation, joins the parts after the table as <c>m1</c> (R241).
+/// The inner query then has one row for each record, picked part and group. The position of the part is in its
+/// <c>SELECT DISTINCT</c>. The conditions that pick out the parts are written again on <c>m1</c> after the WHERE of the
+/// request. A count next to that measure counts only the records with a picked part.
+/// </para>
 /// </remarks>
 internal static class BreakdownSql
 {
@@ -85,7 +91,7 @@ internal static class BreakdownSql
             context.Error(BigQueryMessageCodes.NotInSql, "A measure of a kind that is not known has no SQL.");
         }
 
-        if (!unknown && measures.Count > 0 && MeasureSql.Read(context, row, measures) is { } measured)
+        if (!unknown && measures.Count > 0 && MeasureSql.Read(context, row, measures, request.Criteria) is { } measured)
         {
             WriteMeasures(context, request, type, row, breakdown, measured, groups, joins, names, sql);
         }
@@ -114,7 +120,7 @@ internal static class BreakdownSql
         }
 
         WriteSelect("SELECT", columns, sql);
-        WriteFrom(context, request, type, row, joins, sql);
+        WriteFrom(context, request, type, row, null, joins, sql);
         WriteOrder(breakdown, groups.Count, columns.Count > groups.Count, sql);
     }
 
@@ -128,6 +134,7 @@ internal static class BreakdownSql
         var measures = breakdown.Measures.Select(m => (m.Kind, Name: names.Add(MeasureName(m.Kind, measured)))).ToList();
         var id = names.Add("id");
         var value = names.Add("value");
+        var part = measured.Part is null ? null : names.Add("part");
         if (breakdown.Top is not null && units.Count > 0)
         {
             context.Note(BigQueryMessageCodes.RankedAcrossUnits,
@@ -145,10 +152,24 @@ internal static class BreakdownSql
         sql.Sql("\nFROM (");
         sql.Indent += 2;
         sql.Sql("\n");
-        List<Column> inner = [new(() => context.Column(sql, row, "id"), id), .. groups, new(() => MeasureSql.WriteValue(context, row, measured, sql), value)];
+        // The position of a part keeps apart two parts of a record with the same value.
+        List<Column> inner = [new(() => context.Column(sql, row, "id"), id)];
+        if (part is not null)
+        {
+            inner.Add(new(() => sql.Sql(MeasureSql.PartOffset), part));
+        }
+
+        inner.AddRange(groups);
+        inner.Add(new(() => MeasureSql.WriteValue(context, row, measured, sql), value));
         inner.AddRange(units.Select(u => new Column(() => MeasureSql.WriteUnit(context, row, measured, u.Field, sql), u.Name)));
         WriteSelect("SELECT DISTINCT", inner, sql);
-        var where = WriteFrom(context, request, type, row, joins, sql);
+        var where = WriteFrom(context, request, type, row, measured, joins, sql);
+        if (measured.Part is not null)
+        {
+            MeasureSql.WritePicks(context, measured, where, sql);
+            where = true;
+        }
+
         if (measured.Unit is not null)
         {
             sql.Sql(where ? "\n  AND " : "\nWHERE ");
@@ -171,11 +192,18 @@ internal static class BreakdownSql
         }
     }
 
-    // FROM the table, the joins of the groups and the WHERE of the request. True when there is a WHERE.
+    // FROM the table, the join of the measured parts, the joins of the groups and the WHERE of the request. True when
+    // there is a WHERE.
     private static bool WriteFrom(
-        WriterContext context, SearchRequest request, string type, string row, List<(GroupSql.Group Group, string Alias)> joins, SqlText sql)
+        WriterContext context, SearchRequest request, string type, string row, MeasureSql.Measured? measured,
+        List<(GroupSql.Group Group, string Alias)> joins, SqlText sql)
     {
         sql.Sql("\nFROM ").Table(context.Dataset, type).Sql($" AS {row}");
+        if (measured?.Part is not null)
+        {
+            MeasureSql.WriteJoin(context, row, measured, sql);
+        }
+
         foreach (var (group, alias) in joins)
         {
             sql.Sql("\nLEFT JOIN UNNEST(");

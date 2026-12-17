@@ -24,15 +24,44 @@ namespace HotSearch.BigQuery.Writing;
 /// <c>q.unit</c>. Money compares the currency. There is then no unit group.
 /// </para>
 /// <para>
-/// A path with a repeating step, such as <c>component.value.quantity</c>, can give several values for one record. So
-/// can paths that are not one choice element. Neither has SQL as a measure. The measures of a breakdown other than a
-/// count measure one parameter in one unit.
+/// A path with a repeating step, such as <c>component.value.quantity</c>, can give several values for one record. It is
+/// measured only on the parts that a condition on the same part picks out (R241). The part is the steps of the path up
+/// to its first repeating step, such as <c>component</c>. A condition picks out a part when it is a parameter with no
+/// chain, <c>_has</c> or modifier whose paths all start with those steps, such as <c>component-code</c>. The inner
+/// query joins the parts: <c>JOIN UNNEST(t.component) AS m1 WITH OFFSET AS m1_part</c>. The position <c>m1_part</c>
+/// is in its <c>SELECT DISTINCT</c>. Two picked parts with the same value then both count. The value and the unit are
+/// read below <c>m1</c>. Each picking condition is written again on <c>m1</c> with its paths below the part. It stays a
+/// condition on the record too. With no picking condition the measure is an error, <c>measure-needs-part</c>. Its
+/// message names a parameter on the part and never a value.
+/// </para>
+/// <para>
+/// A part with a repeating step below it can give several values. So can paths that are not one choice element. Paths
+/// that mix a value of the record with values of its parts, such as <c>combo-value-quantity</c>, are not one part.
+/// None of these has SQL as a measure. The measures of a breakdown other than a count measure one parameter in one
+/// unit.
 /// </para>
 /// </remarks>
 internal static class MeasureSql
 {
+    /// <summary>The alias of the part that a measure reads, such as one component of an observation.</summary>
+    internal const string PartRow = "m1";
+
+    /// <summary>The alias of the position of that part in its array.</summary>
+    internal const string PartOffset = "m1_part";
+
     private const string Iso4217 = "urn:iso:std:iso:4217";
     private const string QuantitySuffix = "-quantity";
+
+    /// <summary>A condition that picks out the parts to measure, with what writes it.</summary>
+    /// <param name="Criterion">The condition, as it is on the record.</param>
+    /// <param name="Type">The type of its parameter.</param>
+    /// <param name="Paths">The paths of its parameter from the table. Each starts with the steps of the part.</param>
+    internal sealed record Pick(ParameterCriterion Criterion, ParameterType Type, IReadOnlyList<ColumnPath> Paths);
+
+    /// <summary>The parts of a record that a measure reads.</summary>
+    /// <param name="Steps">The steps from the table row to each part. The last one repeats.</param>
+    /// <param name="Picks">The conditions that pick out the parts to measure. There is at least one.</param>
+    internal sealed record Part(IReadOnlyList<ColumnStep> Steps, IReadOnlyList<Pick> Picks);
 
     /// <summary>The parameter of a breakdown's measures and the paths of its single numbers.</summary>
     /// <param name="Code">The parameter.</param>
@@ -40,8 +69,9 @@ internal static class MeasureSql
     /// <param name="Kind">What each path holds: a number, a quantity or money.</param>
     /// <param name="UnitSystem">The system of the unit named in the measures. Null when it has none.</param>
     /// <param name="Unit">The unit named in the measures. Null when none is named.</param>
+    /// <param name="Part">The parts that the paths are on. Null when a record has one value.</param>
     internal sealed record Measured(
-        string Code, IReadOnlyList<ColumnPath> Paths, NumberSql.Kind Kind, string? UnitSystem, string? Unit)
+        string Code, IReadOnlyList<ColumnPath> Paths, NumberSql.Kind Kind, string? UnitSystem, string? Unit, Part? Part)
     {
         /// <summary>The parameter's name in the names of the measures: the code with no -quantity at its end.</summary>
         public string Name => Code.Length > QuantitySuffix.Length && Code.EndsWith(QuantitySuffix, StringComparison.Ordinal)
@@ -62,11 +92,13 @@ internal static class MeasureSql
 
     /// <summary>
     /// Reads the parameter of the measures other than a count. Null after adding an error. Its notes are added here.
+    /// A measured part gets its row, <see cref="PartRow"/>.
     /// </summary>
     /// <param name="context">The context.</param>
     /// <param name="row">The row of the table.</param>
     /// <param name="measures">The measures other than a count. There is at least one.</param>
-    internal static Measured? Read(WriterContext context, string row, IReadOnlyList<Measure> measures)
+    /// <param name="criteria">The conditions of the request. Those on the measured part pick it out.</param>
+    internal static Measured? Read(WriterContext context, string row, IReadOnlyList<Measure> measures, IReadOnlyList<Criterion> criteria)
     {
         var measure = measures[0];
         if (measures.Any(m => m.Code != measure.Code || m.UnitSystem != measure.UnitSystem || m.Unit != measure.Unit))
@@ -138,7 +170,22 @@ internal static class MeasureSql
             return Fail(context, $"A measure of {code} has no SQL. Its {RequestWriter.NaturalList(leftOut)} values are not single numbers.");
         }
 
-        if (Repeats(kept))
+        // The part of each path: its steps up to its first repeating step. Every path must be on the same part or on
+        // none. Below the part each path must give one value.
+        var leads = kept.Select(Lead).ToList();
+        var steps = leads[0];
+        if (leads.Exists(l => (l is null) != (steps is null)))
+        {
+            return Fail(context, $"A measure of {code} has no SQL. It mixes a value of the record with values of its parts.");
+        }
+
+        if (steps is not null && steps.Exists(s => s.Where is not null))
+        {
+            return Fail(context, $"A measure of {code} has no SQL.");
+        }
+
+        List<ColumnPath> below = steps is null ? kept : [.. kept.Select(p => PathWalk.Below(string.Empty, p, steps.Count))];
+        if (leads.Exists(l => l is not null && !l.SequenceEqual(steps!)) || Repeats(below))
         {
             return Fail(context, $"A measure of {code} has no SQL. A record can have several of its values.");
         }
@@ -148,15 +195,31 @@ internal static class MeasureSql
             return Fail(context, $"A measure of {code} has no SQL. Its values are of kinds that cannot share a column.");
         }
 
-        var measured = new Measured(code, kept, kinds.Single(), measure.UnitSystem, measure.Unit);
-        if (measured.Unit is not null && measured.Kind == NumberSql.Kind.Number)
+        var only = kinds.Single();
+        if (measure.Unit is not null && only == NumberSql.Kind.Number)
         {
             return Fail(context, $"A measure of {code} has no SQL in a unit. A number has no unit.");
         }
 
-        if (measured.UnitSystem is not (null or Iso4217) && measured.Kind == NumberSql.Kind.Money)
+        if (measure.UnitSystem is not (null or Iso4217) && only == NumberSql.Kind.Money)
         {
             return Fail(context, $"A measure of {code} has no SQL. A money amount has the currency system {Iso4217} only.");
+        }
+
+        Part? picked = null;
+        if (steps is not null)
+        {
+            var picks = Picks(context, type, steps, criteria);
+            if (picks.Count == 0)
+            {
+                var other = Other(context, type, code, steps) is { } name ? $", such as with {name.Replace('-', ' ')}" : string.Empty;
+                context.Error(BigQueryMessageCodes.MeasureNeedsPart,
+                    $"A record can have several values of {code}. Add a condition that picks out the part to measure{other}.");
+                return null;
+            }
+
+            picked = new Part(steps, picks);
+            context.NamedAlias(PartRow, row, FieldOf(steps));
         }
 
         if (leftOut.Count > 0)
@@ -165,37 +228,72 @@ internal static class MeasureSql
                 $"A measure of {code} leaves out its {RequestWriter.NaturalList(leftOut)} values. They are not single numbers.");
         }
 
-        if (measured.Kind == NumberSql.Kind.Quantity && kept.Exists(p => NumberSql.HasComparator(context, row, FieldOf(p))))
+        if (only == NumberSql.Kind.Quantity && kept.Exists(p => NumberSql.HasComparator(context, row, FieldOf(p.Steps))))
         {
             context.Note(BigQueryMessageCodes.NotASingleNumber,
                 $"A measure of {code} leaves out a value with a comparator. Such a value is not a single number.");
         }
 
-        return measured;
+        return new Measured(code, kept, only, measure.UnitSystem, measure.Unit, picked);
     }
 
-    /// <summary>Writes the value of a record: one number or NULL.</summary>
+    // The conditions that pick out a part: a parameter on the subject with no modifier whose paths all start with the
+    // steps of the part. A chain and a _has are on other records.
+    private static List<Pick> Picks(WriterContext context, string type, List<ColumnStep> steps, IReadOnlyList<Criterion> criteria)
+    {
+        var picks = new List<Pick>();
+        foreach (var criterion in criteria)
+        {
+            if (criterion is ParameterCriterion { Steps.Count: 0, Modifier: null } parameter
+                && context.Definition(type, parameter.Code) is { Type: not ParameterType.Special } definition
+                && context.Paths(type, parameter.Code)?.Paths is { Count: > 0 } paths
+                && paths.All(p => On(p, steps)))
+            {
+                picks.Add(new Pick(parameter, definition.Type, paths));
+            }
+        }
+
+        return picks;
+    }
+
+    // Another parameter of the type on the part, for the message of a measure with no condition on its part. A token
+    // comes first. A composite has a value of several parts. Null when there is none.
+    private static string? Other(WriterContext context, string type, string code, List<ColumnStep> steps) =>
+        context.Definitions.ParametersFor(type)
+            .Where(d => d.Code != code && d.Type is not (ParameterType.Composite or ParameterType.Special)
+                && context.Layout.Parameter(type, d.Code)?.Paths is { Count: > 0 } paths
+                && paths.All(p => On(p, steps)))
+            .OrderBy(d => d.Type == ParameterType.Token ? 0 : 1)
+            .FirstOrDefault()?.Code;
+
+    // True when a path starts with the steps of a part.
+    private static bool On(ColumnPath path, List<ColumnStep> steps) =>
+        path.Steps.Count >= steps.Count && path.Steps.Take(steps.Count).SequenceEqual(steps);
+
+    /// <summary>Writes the value of a record or of a part: one number or NULL.</summary>
     internal static void WriteValue(WriterContext context, string row, Measured measured, SqlText sql) =>
-        OverPaths(context, row, measured, sql, field =>
+        OverPaths(context, row, measured, sql, (from, field) =>
         {
             switch (measured.Kind)
             {
                 case NumberSql.Kind.Number:
-                    context.Column(sql, row, field);
+                    context.Column(sql, from, field);
                     break;
-                case NumberSql.Kind.Quantity when NumberSql.HasComparator(context, row, field):
-                    context.Column(sql.Sql("IF("), row, PathWalk.Join(field, "comparator")).Sql(" IS NULL, ");
-                    context.Column(sql, row, PathWalk.Join(field, "value")).Sql(", NULL)");
+                case NumberSql.Kind.Quantity when NumberSql.HasComparator(context, from, field):
+                    context.Column(sql.Sql("IF("), from, PathWalk.Join(field, "comparator")).Sql(" IS NULL, ");
+                    context.Column(sql, from, PathWalk.Join(field, "value")).Sql(", NULL)");
                     break;
                 default:
-                    context.Column(sql, row, PathWalk.Join(field, "value"));
+                    context.Column(sql, from, PathWalk.Join(field, "value"));
                     break;
             }
         });
 
-    /// <summary>Writes a field of the stored unit of a record, such as system. See <see cref="Measured.Units"/>.</summary>
+    /// <summary>
+    /// Writes a field of the stored unit of a record or of a part, such as system. See <see cref="Measured.Units"/>.
+    /// </summary>
     internal static void WriteUnit(WriterContext context, string row, Measured measured, string field, SqlText sql) =>
-        OverPaths(context, row, measured, sql, value => context.Column(sql, row, PathWalk.Join(value, field)));
+        OverPaths(context, row, measured, sql, (from, value) => context.Column(sql, from, PathWalk.Join(value, field)));
 
     /// <summary>
     /// Writes the condition of the unit named in the measures, as a quantity search compares a unit. Call it only when
@@ -204,15 +302,66 @@ internal static class MeasureSql
     internal static void WriteUnitCondition(WriterContext context, string row, Measured measured, SqlText sql) =>
         NumberSql.UnitCondition(sql, measured.Kind, measured.UnitSystem, measured.Unit!, brackets: false, field => WriteUnit(context, row, measured, field, sql));
 
+    /// <summary>
+    /// Writes the join of the parts after the table: <c>JOIN UNNEST(t.component) AS m1 WITH OFFSET AS m1_part</c>. Call
+    /// it only when the measure has a part.
+    /// </summary>
+    internal static void WriteJoin(WriterContext context, string row, Measured measured, SqlText sql)
+    {
+        sql.Sql("\nJOIN UNNEST(");
+        context.Column(sql, row, FieldOf(measured.Part!.Steps)).Sql($") AS {PartRow} WITH OFFSET AS {PartOffset}");
+    }
+
+    /// <summary>
+    /// Writes each condition that picks out a part again on the part, with its paths below the part. Each is one more
+    /// condition of the WHERE. Call it only when the measure has a part.
+    /// </summary>
+    /// <param name="context">The context.</param>
+    /// <param name="measured">The measured parameter.</param>
+    /// <param name="where">True when the WHERE has a condition already.</param>
+    /// <param name="sql">The text to write to.</param>
+    internal static void WritePicks(WriterContext context, Measured measured, bool where, SqlText sql)
+    {
+        var steps = measured.Part!.Steps.Count;
+        foreach (var (criterion, type, paths) in measured.Part.Picks)
+        {
+            // A composite finds its components by its own path. It walks below the part itself.
+            PathWriter write = type == ParameterType.Composite
+                ? (c, r, p, k, s) => CompositeSql.TryWrite(c, r, p, k, s, steps)
+                : (c, r, p, k, s) => RequestWriter.TryWritePath(c, r, PathWalk.Below(string.Empty, p, steps), type, k, s);
+            sql.Sql(where ? "\n  AND " : "\nWHERE ");
+            where = true;
+            RequestWriter.TryWritePaths(context, PartRow, paths, type, criterion, sql, write);
+        }
+    }
+
+    // The steps of a path up to its first repeating step. Null when no step repeats.
+    private static List<ColumnStep>? Lead(ColumnPath path)
+    {
+        for (var i = 0; i < path.Steps.Count; i++)
+        {
+            if (path.Steps[i].Repeats)
+            {
+                return [.. path.Steps.Take(i + 1)];
+            }
+        }
+
+        return null;
+    }
+
     // True when a record can have several values: a path has a repeating step or the paths are not one choice element.
+    // A path that is the part itself is not a choice element.
     private static bool Repeats(List<ColumnPath> paths) =>
-        paths.Exists(p => p.Steps.Any(s => s.Repeats)) || (paths.Count > 1 && !GroupSql.OneChoice(paths));
+        paths.Exists(p => p.Steps.Any(s => s.Repeats))
+        || (paths.Count > 1 && (paths.Exists(p => p.Steps.Count == 0) || !GroupSql.OneChoice(paths)));
 
     // One expression over the paths: what is under the one path or the COALESCE of what is under each. A record has
-    // one of them. The action gets the field path of the value from the row.
-    private static void OverPaths(WriterContext context, string row, Measured measured, SqlText sql, Action<string> under)
+    // one of them. A part is read below its own row. The action gets that row and the field path of the value from it.
+    private static void OverPaths(WriterContext context, string row, Measured measured, SqlText sql, Action<string, string> under)
     {
-        var paths = measured.Paths;
+        var (from, paths) = measured.Part is { } part
+            ? (PartRow, [.. measured.Paths.Select(p => PathWalk.Below(string.Empty, p, part.Steps.Count))])
+            : (row, measured.Paths);
         if (paths.Count > 1)
         {
             sql.Sql("COALESCE(");
@@ -221,7 +370,7 @@ internal static class MeasureSql
         for (var i = 0; i < paths.Count; i++)
         {
             sql.Sql(i == 0 ? string.Empty : ", ");
-            Guarded(context, row, paths[i], sql, under);
+            Guarded(context, from, paths[i], sql, under);
         }
 
         if (paths.Count > 1)
@@ -231,7 +380,7 @@ internal static class MeasureSql
     }
 
     // What is under a path with no repeating step. A step condition makes it IF(<conditions>, ..., NULL).
-    private static void Guarded(WriterContext context, string row, ColumnPath path, SqlText sql, Action<string> under)
+    private static void Guarded(WriterContext context, string row, ColumnPath path, SqlText sql, Action<string, string> under)
     {
         var field = string.Empty;
         var conditions = new List<(string Field, string Value)>();
@@ -246,7 +395,7 @@ internal static class MeasureSql
 
         if (conditions.Count == 0)
         {
-            under(field);
+            under(row, field);
             return;
         }
 
@@ -257,11 +406,11 @@ internal static class MeasureSql
         }
 
         sql.Sql(", ");
-        under(field);
+        under(row, field);
         sql.Sql(", NULL)");
     }
 
-    private static string FieldOf(ColumnPath path) => string.Join('.', path.Steps.Select(s => s.Name));
+    private static string FieldOf(IEnumerable<ColumnStep> steps) => string.Join('.', steps.Select(s => s.Name));
 
     private static Measured? Fail(WriterContext context, string text)
     {

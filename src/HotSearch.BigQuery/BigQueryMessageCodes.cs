@@ -103,4 +103,11 @@ public static class BigQueryMessageCodes
     /// unit named in the measure ranks the rows of one unit only.
     /// </summary>
     public const string RankedAcrossUnits = "ranked-across-units";
+
+    /// <summary>
+    /// Error: a measure of a parameter that can give several values for one record, such as
+    /// <c>component-value-quantity</c>, with no condition that picks out a part. A condition on the same part, such as
+    /// <c>component-code</c>, picks out the parts to measure.
+    /// </summary>
+    public const string MeasureNeedsPart = "measure-needs-part";
 }
