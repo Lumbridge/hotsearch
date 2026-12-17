@@ -521,4 +521,10 @@ public static class MessageCodes
     /// and the others. It is given where <c>newest first</c> gives <see cref="SortDate"/>.
     /// </summary>
     public const string GroupDate = "group-date";
+
+    /// <summary>
+    /// Error: average, smallest or largest of a parameter that is not a number or a quantity, as in <c>average gender of
+    /// patients</c> (R234).
+    /// </summary>
+    public const string CannotMeasure = "cannot-measure";
 }

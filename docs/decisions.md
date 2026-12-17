@@ -393,6 +393,8 @@ open.
   Groups are token, string, date, reference and uri parameters of the subject. A number or quantity is measured, not
   grouped. A breakdown has one resource type and no sort, page size, include or other result option. `by` straight
   after `sorted` or `ordered` is a sort.
+- **R234** `value` in a measure means `value-quantity` where the type has it. `component value` means
+  `component-value-quantity`. A unit named in a measure keeps only that unit. It is held on the measure.
 
 ## Tests
 

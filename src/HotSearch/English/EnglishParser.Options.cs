@@ -177,6 +177,9 @@ internal sealed partial class EnglishParser
             LeadType(next, false, d => d with { Options = d.Options with { Summary = "count" }, Measures = [new Measure(MeasureKind.Count, null)] }, results);
         }
 
+        // "average value of observations": a measure of a number or a quantity of the subject (R234).
+        MeasureLead(start, results);
+
         foreach (var (_, next) in FirstWords.Match(_tokens, start))
         {
             if (WholeNumber(next, "page size") is { } count)

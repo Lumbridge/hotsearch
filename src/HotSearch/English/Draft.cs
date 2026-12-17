@@ -218,8 +218,9 @@ internal sealed record Draft(
     public (IReadOnlyList<ParameterDefinition> Dates, int End, int ListStart, string? Element)? NamedDates { get; init; }
 
     /// <summary>
-    /// The measures that words before the subject gave, such as the count of <c>how many</c>. Groups after <c>by</c> make
-    /// them the measures of a breakdown (R233). With no groups, <c>how many</c> is <c>_summary=count</c>.
+    /// The measures that words before the subject gave, such as the count of <c>how many</c> or the average of <c>average
+    /// value of</c>. Groups after <c>by</c> make them the measures of a breakdown (R233). With no groups, <c>how many</c> is
+    /// <c>_summary=count</c>. Another measure is already a breakdown with no groups (R234).
     /// </summary>
     public ValueList<Measure> Measures { get; init; } = [];
 

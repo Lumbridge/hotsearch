@@ -7,6 +7,8 @@ namespace HotSearch.English;
 // one resource type. It has no sort, page size, include or other result option. "by" straight after "sorted" or
 // "ordered" is a sort. "by month" groups a date by a part of it: the date that "newest first" uses or the date named
 // after "of". "by SNOMED code" groups only the codes of that system. "top 10" after the groups keeps the largest.
+// "average value of observations" measures a number or a quantity of the subject (R234). With no groups it is a
+// breakdown with no groups.
 internal sealed partial class EnglishParser
 {
     // Between groups.
@@ -15,12 +17,212 @@ internal sealed partial class EnglishParser
     // The parts of a date that a group can be.
     private static readonly PhraseTable<DatePart> DateParts = new([("year", DatePart.Year), ("month", DatePart.Month), ("day", DatePart.Day)]);
 
+    // The words of a measure, before what it measures.
+    private static readonly PhraseTable<MeasureKind[]> MeasureWords = new(
+    [
+        ("average", [MeasureKind.Average]), ("mean", [MeasureKind.Average]),
+        ("smallest", [MeasureKind.Smallest]), ("lowest", [MeasureKind.Smallest]), ("minimum", [MeasureKind.Smallest]),
+        ("largest", [MeasureKind.Largest]), ("highest", [MeasureKind.Largest]), ("maximum", [MeasureKind.Largest]),
+        ("smallest and largest", [MeasureKind.Smallest, MeasureKind.Largest]),
+        ("lowest and highest", [MeasureKind.Smallest, MeasureKind.Largest]),
+    ]);
+
+    // "average value in UCUM mm[Hg] of observations": the measures of a parameter of the subject after "of" (R234). The
+    // parameter is named as a filter names it. It is read on the subject. Each "of" is tried with the subject after it.
+    // The draft has a breakdown with no groups. Groups after "by" are added to it.
+    private void MeasureLead(int start, List<(Draft Draft, int Next)> results)
+    {
+        var at = IsWord(start, "the") ? start + 1 : start;
+        var words = MeasureWords.Match(_tokens, at).ToList();
+        if (words.Count == 0)
+        {
+            return;
+        }
+
+        var (kinds, from) = words.MaxBy(w => w.Next);
+        var firstSubject = -1;
+        var read = false;
+        for (var of = from + 1; of < _tokens.Count; of++)
+        {
+            if (!IsWord(of, "of"))
+            {
+                continue;
+            }
+
+            // "of the observations", "of all observations".
+            var typeStart = of + 1;
+            foreach (var filler in new[] { "all", "the" })
+            {
+                if (IsWord(typeStart, filler) && typeStart + 1 < _tokens.Count)
+                {
+                    typeStart++;
+                }
+            }
+
+            firstSubject = firstSubject < 0 ? typeStart : firstSubject;
+            foreach (var (subject, next) in SubjectsAt(typeStart))
+            {
+                read = true;
+                Measured(subject, kinds, at, from, of, next, results);
+            }
+        }
+
+        if (read)
+        {
+            return;
+        }
+
+        if (firstSubject >= 0)
+        {
+            UnknownSubject(firstSubject);
+            return;
+        }
+
+        var measure = Original(at, from);
+        Fail(from, Specific, Error(
+            MessageCodes.Incomplete,
+            $"Name what to measure and the records after \"of\", such as \"{measure} value of observations\".",
+            at,
+            from));
+    }
+
+    // The measures of the parameter between the measure words and "of", read on the subject. A unit can follow the
+    // parameter, after "in".
+    private void Measured(Draft subject, MeasureKind[] kinds, int start, int from, int of, int next, List<(Draft Draft, int Next)> results)
+    {
+        // The types come first: several types may not share the parameter.
+        if (NotWithBreakdown(subject, measured: true) is { } reason)
+        {
+            Fail(next, Decisive, Error(MessageCodes.NotWithBreakdown, reason, start, next));
+            return;
+        }
+
+        var names = Names(subject, from);
+        if (names.Count == 0)
+        {
+            UnknownMeasure(subject, from);
+            return;
+        }
+
+        foreach (var (parameter, _, end) in names)
+        {
+            // A name that runs past this "of" is read with a later one.
+            if (end > of || (end < of && !IsWord(end, "in")))
+            {
+                if (end < of)
+                {
+                    Fail(end, Specific, Error(
+                        MessageCodes.UnknownWord,
+                        $"\"{_tokens[end].Text}\" cannot be read here. After what to measure comes \"in\" and a unit or \"of\" and the records.",
+                        end,
+                        end + 1));
+                }
+
+                continue;
+            }
+
+            // "value" means value-quantity where the type has it. "component value" means component-value-quantity.
+            var measured = _valueGroups.TryGetValue(parameter, out var members)
+                ? members.FirstOrDefault(m => m.Code == $"{parameter.Code}-quantity") ?? parameter
+                : parameter;
+            if (measured.Type is not (ParameterType.Number or ParameterType.Quantity))
+            {
+                Fail(next, Decisive, Error(
+                    MessageCodes.CannotMeasure,
+                    $"{measured.Code} cannot be measured. Average, smallest and largest take a number or a quantity.",
+                    from,
+                    end));
+                continue;
+            }
+
+            (string? System, string? Unit) unit = (null, null);
+            if (end != of)
+            {
+                if (measured.Type == ParameterType.Number)
+                {
+                    Fail(next, Decisive, Error(MessageCodes.BadValue, $"{measured.Code} is a number. It takes no unit.", end, of));
+                    continue;
+                }
+
+                if (MeasureUnit(end, of) is not { } named)
+                {
+                    continue;
+                }
+
+                unit = named;
+            }
+
+            ValueList<Measure> measures = [.. kinds.Select(k => new Measure(k, measured.Code, unit.System, unit.Unit))];
+            results.Add((subject with { Measures = measures, Options = subject.Options with { Breakdown = new Breakdown([], measures, null) } }, next));
+        }
+    }
+
+    // "in UCUM mm[Hg]" from "in" up to "of": a unit, read as the unit of a quantity value is, with the code system named
+    // before it. Null when the words are not a unit.
+    private (string? System, string Unit)? MeasureUnit(int inAt, int of)
+    {
+        var at = inAt + 1;
+        var systems = _vocabulary.CodeSystems.Match(_tokens, at).ToList();
+        CodeSystem? system = null;
+        if (systems.Count > 0)
+        {
+            (system, at) = systems.MaxBy(s => s.Next);
+        }
+
+        if (UnitAt(at) is not { } unit)
+        {
+            Fail(at, Specific, Error(
+                MessageCodes.MissingValue,
+                system is null ? "Give the unit after \"in\", such as \"in UCUM mm[Hg]\"." : $"Give a unit after {system.Name}, such as \"in {system.Name} mm[Hg]\".",
+                at - 1,
+                at));
+            return null;
+        }
+
+        if (system is null && !unit.Quoted && !Vocabulary.IsUnitWord(unit.Text))
+        {
+            Fail(at, Specific, Error(
+                MessageCodes.UnknownWord, $"\"{unit.Text}\" is not a known unit. If it is the unit, put it in quotes.", at, at + 1, [Quote(at, at + 1)]));
+            return null;
+        }
+
+        if (at + 1 != of)
+        {
+            Fail(at + 1, Specific, Error(
+                MessageCodes.UnknownWord,
+                $"\"{_tokens[at + 1].Text}\" cannot be read here. After the unit comes \"of\" and the records.",
+                at + 1,
+                at + 2));
+            return null;
+        }
+
+        return (system?.Url, unit.Text);
+    }
+
+    // Words after the measure words that name no parameter of the subject.
+    private void UnknownMeasure(Draft subject, int position)
+    {
+        var token = _tokens[position];
+        if (!IsPlainWord(position))
+        {
+            Fail(position, General, Error(MessageCodes.UnknownWord, $"\"{token.Text}\" is not a parameter name.", position, position + 1));
+            return;
+        }
+
+        Fail(position, Specific, Error(
+            MessageCodes.UnknownParameter,
+            $"\"{token.Text}\" is not a parameter of {TypeWords(subject.Noun)}.",
+            position,
+            position + 1,
+            Query.Suggestions.For(token.Text, PhrasesOf(subject.Noun))));
+    }
+
     // "by gender and address city": the groups, for each number of them.
     private List<(Draft Draft, int Next)> BreakdownClause(Draft draft, int position, bool afterConnector)
     {
         var results = new List<(Draft Draft, int Next)>();
         if (!IsWord(position, "by") || IsSortBy(position)
-            || Repeated(draft.Options.Breakdown is not null, "What to group by", position, position + 1))
+            || Repeated(draft.Options.Breakdown is { Groups.Count: > 0 }, "What to group by", position, position + 1))
         {
             return results;
         }
@@ -317,9 +519,9 @@ internal sealed partial class EnglishParser
         }
 
         var next = position + 2;
-        if (draft.Options.Breakdown is not { } breakdown)
+        if (draft.Options.Breakdown is not { Groups.Count: > 0 } breakdown)
         {
-            TopWithNoGroups(top, position, next, draft.SubjectFrom, draft.Measures.Count > 0);
+            TopWithNoGroups(top, position, next, draft.SubjectFrom, draft.Measures.Count > 0, draft.Options.Breakdown is null);
         }
         else if (!Repeated(breakdown.Top is not null, "The number of groups", position, next))
         {
@@ -334,14 +536,15 @@ internal sealed partial class EnglishParser
     {
         if (IsWord(start, "top") && IsNumberWord(start + 1) && WholeNumber(start + 1, "number of groups") is { } top)
         {
-            TopWithNoGroups(top, start, start + 2, start + 2, false);
+            TopWithNoGroups(top, start, start + 2, start + 2, false, true);
         }
     }
 
-    // "top 10" with no groups before it. With no "by" after it either, "first 10" is a page size. Where "by" follows, the
-    // suggestion moves "top 10" after the groups. It puts "how many" before the subject when nothing is measured yet. It
-    // is given only when that text reads.
-    private void TopWithNoGroups(int top, int from, int to, int subjectFrom, bool measured)
+    // "top 10" with no groups before it. With no "by" after it either, "first 10" is a page size, where the search can
+    // have one: a measure is a breakdown with no groups, which has no page size. Where "by" follows, the suggestion moves
+    // "top 10" after the groups. It puts "how many" before the subject when nothing is measured yet. It is given only when
+    // that text reads.
+    private void TopWithNoGroups(int top, int from, int to, int subjectFrom, bool measured, bool paged)
     {
         if (!Keeps(to, Decisive))
         {
@@ -351,8 +554,9 @@ internal sealed partial class EnglishParser
         const string Largest = "\"top\" with a number keeps the largest groups of a breakdown. It comes after \"by\" and the groups.";
         if (!GroupsFollow(to))
         {
-            Fail(to, Decisive, Error(
-                MessageCodes.BadOptionValue, $"{Largest} For a page size, write \"first\" and the number.", from, to, [$"first {top}"]));
+            Fail(to, Decisive, paged
+                ? Error(MessageCodes.BadOptionValue, $"{Largest} For a page size, write \"first\" and the number.", from, to, [$"first {top}"])
+                : Error(MessageCodes.BadOptionValue, Largest, from, to));
             return;
         }
 
@@ -383,12 +587,14 @@ internal sealed partial class EnglishParser
     private bool IsSortBy(int position) => position > 0 && SortWords.Match(_tokens, position - 1).Any(s => s.Next == position + 1);
 
     // Why the draft cannot have a breakdown: it has several types, an include or another result option. Null when it can.
-    // The count of "how many" before the subject is the breakdown's measure.
-    private static string? NotWithBreakdown(Draft draft)
+    // The count of "how many" before the subject is the breakdown's measure. Measured is true for the subject of a measure
+    // other than a count, whose measures are not on the draft yet.
+    private static string? NotWithBreakdown(Draft draft, bool measured = false)
     {
         if (draft.AllTypes || draft.Types.Count != 1)
         {
-            return "A breakdown is about one resource type. Count each type on its own.";
+            var verb = measured || draft.Measures.Any(m => m.Kind != MeasureKind.Count) ? "Measure" : "Count";
+            return $"A breakdown is about one resource type. {verb} each type on its own.";
         }
 
         if (draft.Includes is not null)

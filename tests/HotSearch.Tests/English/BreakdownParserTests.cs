@@ -434,4 +434,126 @@ public class BreakdownParserTests
         Assert.Equal(2, result.Readings.Count);
         Assert.All(result.Readings, r => Assert.Equal(BreakdownOf(r.Request).Groups[0].Code, CodeOf(Assert.Single(r.Request.Criteria))));
     }
+
+    // Measures (R234): average, smallest and largest of a parameter of the subject after "of".
+    [Fact]
+    public void Average_by_month()
+    {
+        var request = Success("average value of observations with code SNOMED 364075005 by month").Request!;
+
+        var breakdown = BreakdownOf(request);
+        Assert.Equal([new Measure(MeasureKind.Average, "value-quantity")], breakdown.Measures);
+        Assert.Equal([new Grouping("date", DatePart.Month, null)], breakdown.Groups);
+        Assert.Equal("code", CodeOf(Assert.Single(request.Criteria)));
+        Assert.Null(request.Options.Summary);
+        Assert.Equal(new TypeScope("Observation"), request.Scope);
+    }
+
+    [Fact]
+    public void Smallest_and_largest()
+    {
+        var request = Success("smallest and largest value of observations with code SNOMED 271649006 by patient").Request!;
+
+        var breakdown = BreakdownOf(request);
+        Assert.Equal([new Measure(MeasureKind.Smallest, "value-quantity"), new Measure(MeasureKind.Largest, "value-quantity")], breakdown.Measures);
+        Assert.Equal(["patient"], Groups(request));
+    }
+
+    [Fact]
+    public void Component_value()
+    {
+        var request = Success("average component value of observations with component code SNOMED 271649006 by month").Request!;
+
+        Assert.Equal([new Measure(MeasureKind.Average, "component-value-quantity")], BreakdownOf(request).Measures);
+        Assert.Equal("component-code", CodeOf(Assert.Single(request.Criteria)));
+    }
+
+    [Fact]
+    public void A_named_unit()
+    {
+        var request = Success("average value in UCUM mm[Hg] of observations with code SNOMED 271649006").Request!;
+
+        var breakdown = BreakdownOf(request);
+        Assert.Equal([new Measure(MeasureKind.Average, "value-quantity", "http://unitsofmeasure.org", "mm[Hg]")], breakdown.Measures);
+        Assert.Empty(breakdown.Groups);
+        Assert.Null(breakdown.Top);
+        Assert.Equal("code", CodeOf(Assert.Single(request.Criteria)));
+    }
+
+    // A unit with no system is read as a quantity value's unit is: a known unit, a word with other characters or quotes.
+    [Theory]
+    [InlineData("average value in mmHg of observations", "mmHg")]
+    [InlineData("average value in mg/dL of observations", "mg/dL")]
+    [InlineData("average value in \"beats\" of observations", "beats")]
+    public void A_unit_with_no_system(string text, string unit) =>
+        Assert.Equal([new Measure(MeasureKind.Average, "value-quantity", null, unit)], BreakdownOf(Success(text).Request!).Measures);
+
+    [Fact]
+    public void A_word_that_is_not_a_unit_suggests_quotes()
+    {
+        const string text = "average value in beats of observations";
+        var message = FailedWith(text, MessageCodes.UnknownWord);
+
+        Assert.Equal("average value in \"beats\" of observations", Replace(text, message));
+    }
+
+    [Fact]
+    public void A_measure_needs_a_number()
+    {
+        var message = FailedWith("average gender of patients", MessageCodes.CannotMeasure);
+
+        Assert.Contains("gender", message.Text, StringComparison.Ordinal);
+        Assert.Contains("Average, smallest and largest take a number or a quantity.", message.Text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_number_is_measured() =>
+        Assert.Equal([new Measure(MeasureKind.Largest, "probability")], BreakdownOf(Success("largest probability of risk assessments").Request!).Measures);
+
+    [Fact]
+    public void A_number_takes_no_unit() => FailedWith("largest probability in mg of risk assessments", MessageCodes.BadValue);
+
+    [Theory]
+    [InlineData("mean", "average")]
+    [InlineData("lowest", "smallest")]
+    [InlineData("minimum", "smallest")]
+    [InlineData("highest", "largest")]
+    [InlineData("maximum", "largest")]
+    [InlineData("lowest and highest", "smallest and largest")]
+    public void Synonyms(string word, string spec)
+    {
+        const string Rest = " value of observations with code SNOMED 271649006 by patient";
+
+        Assert.Equal(Success(spec + Rest).Request, Success(word + Rest).Request);
+    }
+
+    // As "how many" is, a measure is read after a leading verb and "the".
+    [Theory]
+    [InlineData("the average value of observations by month")]
+    [InlineData("find the average value of observations by month")]
+    [InlineData("show me the average value of the observations by month")]
+    public void A_measure_after_a_verb_and_the(string text) =>
+        Assert.Equal(Success("average value of observations by month").Request, Success(text).Request);
+
+    [Theory]
+    [InlineData("average value of observations newest first", "sort order")]
+    [InlineData("average value of observations including the patient", "include")]
+    [InlineData("average value of observations and conditions", "one resource type. Measure each type on its own.")]
+    public void Options_not_with_a_measure(string text, string option) =>
+        Assert.Contains(option, FailedWith(text, MessageCodes.NotWithBreakdown).Text, StringComparison.Ordinal);
+
+    // With no groups, "top 10" has nothing to keep. A page size is not for a breakdown either. So nothing is suggested.
+    [Fact]
+    public void Top_n_with_a_measure_and_no_groups()
+    {
+        var message = FailedWith("average value of observations, top 10", MessageCodes.BadOptionValue);
+
+        Assert.Empty(message.Suggestions);
+    }
+
+    [Theory]
+    [InlineData("average value")]
+    [InlineData("average value observations")]
+    [InlineData("average body weight of observations")]
+    public void A_measure_that_cannot_be_read(string text) => Assert.Equal(Outcome.Failed, R4.Interpret(text).Outcome);
 }
