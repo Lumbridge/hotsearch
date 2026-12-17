@@ -32,7 +32,7 @@ internal delegate bool PathWriter(WriterContext context, string row, ColumnPath 
 /// <para>
 /// Messages have position 0 and length 0. They name parameters, modifiers and options, never a value. They come in
 /// the order of the parts of the request: the scope, each condition, the includes and the result options. The groups
-/// of a breakdown come before the conditions. Their values are written first.
+/// of a breakdown come before the compartment and the conditions. Their values are written first.
 /// </para>
 /// </remarks>
 internal sealed class RequestWriter

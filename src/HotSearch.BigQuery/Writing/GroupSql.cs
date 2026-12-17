@@ -13,9 +13,11 @@ namespace HotSearch.BigQuery.Writing;
 /// A record has one of them. The column is the <c>COALESCE</c> of each. Any other group is a <c>LEFT JOIN UNNEST</c>
 /// of an array of its values as <c>gN</c>. A path with a repeating step gives
 /// <c>ARRAY(SELECT ... FROM UNNEST(...) AS cN ...)</c> with its step conditions in the WHERE. A path with none gives
-/// <c>IF(... IS NULL, [], [...])</c>. Several paths are joined with <c>ARRAY_CONCAT</c>. A value that is NULL is left
-/// out. A record with no value has one row in which the group is NULL. A note says that a record counts once in each
-/// of its groups.
+/// <c>IF(... IS NULL, [], [...])</c>. Several paths are joined with <c>ARRAY_CONCAT</c>. A record with no value has
+/// one row in which the group is NULL. A value whose output fields are all NULL is left out, such as a coding with only
+/// a display. Its record would be in that row as well as in its other groups. Where a record can have several values,
+/// a note says that it counts once in each of its groups. The typed ids of one reference and the types of one choice
+/// element are one value.
 /// </para>
 /// <para>
 /// A token gives one column for a code, a boolean, a string, an id and a uri. A Coding and a CodeableConcept give its
@@ -59,14 +61,10 @@ internal static class GroupSql
     /// <param name="Steps">
     /// The steps from the end of the path to each element, such as coding in a CodeableConcept.
     /// </param>
-    /// <param name="Parts">The output columns.</param>
-    /// <param name="Test">
-    /// The field under the element that is NULL when the element has no value. Empty for the element itself.
-    /// </param>
+    /// <param name="Parts">The output columns. An element with none of their fields set gives no value.</param>
     /// <param name="Kind">What the values are, such as STRING or Coding. The paths of one group must agree.</param>
     /// <param name="System">A code system. Only the elements of that system count. Null for every element.</param>
-    internal sealed record Leaf(
-        IReadOnlyList<ColumnStep> Steps, IReadOnlyList<Part> Parts, string Test, string Kind, string? System = null);
+    internal sealed record Leaf(IReadOnlyList<ColumnStep> Steps, IReadOnlyList<Part> Parts, string Kind, string? System = null);
 
     /// <summary>A group read from the columns of its parameter.</summary>
     /// <param name="Code">The parameter.</param>
@@ -149,7 +147,7 @@ internal static class GroupSql
         }
 
         var form = FormOf(values);
-        if (form == Form.Join)
+        if (form == Form.Join && Repeats(values))
         {
             context.Note(BigQueryMessageCodes.CountsInEachGroup,
                 $"A record with several values of {code} counts once in each of their groups. A record with none is in the row where {code} is empty.");
@@ -224,8 +222,8 @@ internal static class GroupSql
     }
 
     // The values of one path. Each repeating step is an UNNEST of the row before it, one after the other. Its step
-    // condition, the code system and the test that the value is not NULL go in the WHERE. An element of an array is
-    // never NULL. A field below it can be.
+    // condition, the code system and the test that an output field is set go in the WHERE. An element of an array is
+    // never NULL. A field below it can be. A condition on an output field already keeps that field set.
     private static void WriteValues(WriterContext context, string row, ColumnPath path, Leaf leaf, SqlText sql)
     {
         var unnests = new List<(string Row, string Field, string Alias)>();
@@ -252,20 +250,31 @@ internal static class GroupSql
             conditions.Add((row, PathWalk.Join(field, "system"), system));
         }
 
-        var test = Under(field, leaf.Test);
+        var tests = leaf.Parts.Where(p => p.Field is not null).Select(p => Under(field, p.Field!)).Where(f => f.Length > 0).ToList();
+        if (conditions.Exists(c => c.Row == row && tests.Contains(c.Field)))
+        {
+            tests.Clear();
+        }
+
         if (unnests.Count == 0)
         {
             sql.Sql("IF(");
             if (conditions.Count == 0)
             {
-                context.Column(sql, row, test).Sql(" IS NULL, [], [");
+                for (var i = 0; i < tests.Count; i++)
+                {
+                    context.Column(sql.Sql(i == 0 ? string.Empty : " AND "), row, tests[i]).Sql(" IS NULL");
+                }
+
+                sql.Sql(", [], [");
                 Element(constructor: true);
                 sql.Sql("])");
             }
             else
             {
                 Conditions();
-                context.Column(sql.Sql(" AND "), row, test).Sql(" IS NOT NULL, [");
+                AnySet(" AND ");
+                sql.Sql(", [");
                 Element(constructor: true);
                 sql.Sql("], [])");
             }
@@ -281,14 +290,11 @@ internal static class GroupSql
             context.Column(sql.Sql(i == 0 ? "UNNEST(" : ", UNNEST("), unnests[i].Row, unnests[i].Field).Sql($") AS {unnests[i].Alias}");
         }
 
-        if (conditions.Count > 0 || test.Length > 0)
+        if (conditions.Count > 0 || tests.Count > 0)
         {
             sql.Sql(" WHERE ");
             Conditions();
-            if (test.Length > 0)
-            {
-                context.Column(sql.Sql(conditions.Count > 0 ? " AND " : string.Empty), row, test).Sql(" IS NOT NULL");
-            }
+            AnySet(conditions.Count > 0 ? " AND " : string.Empty);
         }
 
         sql.Sql(")");
@@ -326,6 +332,24 @@ internal static class GroupSql
             sql.Sql(constructor ? ")" : string.Empty);
         }
 
+        // An output field is set: a IS NOT NULL OR b IS NOT NULL, in brackets after a condition.
+        void AnySet(string before)
+        {
+            if (tests.Count == 0)
+            {
+                return;
+            }
+
+            var bracket = conditions.Count > 0 && tests.Count > 1;
+            sql.Sql(before + (bracket ? "(" : string.Empty));
+            for (var i = 0; i < tests.Count; i++)
+            {
+                context.Column(sql.Sql(i == 0 ? string.Empty : " OR "), row, tests[i]).Sql(" IS NOT NULL");
+            }
+
+            sql.Sql(bracket ? ")" : string.Empty);
+        }
+
         void Conditions()
         {
             for (var i = 0; i < conditions.Count; i++)
@@ -342,17 +366,18 @@ internal static class GroupSql
         switch (parameter, path.Type)
         {
             case (ParameterType.Token, "Coding" or "CodeableConcept") when system is not null:
-                return One(new Leaf(path.Type == "Coding" ? [] : Coding, [new("", "code")], "code", "STRING", system));
+                return One(new Leaf(path.Type == "Coding" ? [] : Coding, [new("", "code")], "STRING", system));
             case (ParameterType.Token, _) when system is not null:
-                return (null, $"Its {path.Type} values have no code system.");
+                return (null, "Only codings can be limited to a code system.");
             case (ParameterType.Token, "Coding" or "CodeableConcept"):
-                return One(new Leaf(path.Type == "Coding" ? [] : Coding, [new("system", "system"), new("code", "code")], string.Empty, "Coding"));
+                return One(new Leaf(path.Type == "Coding" ? [] : Coding, [new("system", "system"), new("code", "code")], "Coding"));
             case (ParameterType.Token, "Identifier" or "ContactPoint"):
-                return One(new Leaf([], [new("system", "system"), new("value", "value")], string.Empty, "Identifier"));
+                return One(new Leaf([], [new("system", "system"), new("value", "value")], "Identifier"));
             case (ParameterType.Token, "boolean"):
-                return One(new Leaf([], [new("", string.Empty)], string.Empty, "BOOL"));
+                return One(new Leaf([], [new("", string.Empty)], "BOOL"));
             case (ParameterType.Token or ParameterType.Uri, _) or (ParameterType.String, "string" or "markdown") or (ParameterType.Reference, not "Reference"):
-                return One(new Leaf([], [new("", string.Empty)], string.Empty, "STRING"));
+                // A canonical or a uri of a reference is its text as stored. It is not a typed id.
+                return One(new Leaf([], [new("", string.Empty)], "STRING"));
             case (ParameterType.String, _):
                 var part = path.Type switch { "HumanName" => "family", "Address" => "address-city", _ => null };
                 var suggestion = part is not null && context.Definition(type, part) is not null ? $" Group by a part such as {part}." : string.Empty;
@@ -361,9 +386,9 @@ internal static class GroupSql
                 return (null, "It can refer to any type. Google's tables keep no typed id for it.");
             case (ParameterType.Reference, _) when !typed:
                 var id = ReferenceSql.TypedId(path.Targets[0]);
-                return One(new Leaf([], [new("", id)], id, "id"));
+                return One(new Leaf([], [new("", id)], "id"));
             case (ParameterType.Reference, _):
-                return ([.. path.Targets.Select(t => new Leaf([], [new("type", null, t), new("id", ReferenceSql.TypedId(t))], ReferenceSql.TypedId(t), "type,id"))], null);
+                return ([.. path.Targets.Select(t => new Leaf([], [new("type", null, t), new("id", ReferenceSql.TypedId(t))], "type,id"))], null);
             default:
                 return (null, $"Its {path.Type} values cannot be grouped.");
         }
@@ -387,9 +412,18 @@ internal static class GroupSql
             return Form.Column;
         }
 
-        var first = values[0].Path.Steps[0].Name;
-        return values.All(v => v.Path.Steps[0].Name == first) ? Form.Coalesce : Form.Join;
+        return OneChoice(values) ? Form.Coalesce : Form.Join;
     }
+
+    // True when a record can have several values: a step repeats or the paths are ones that a record can both have.
+    // The typed ids of one reference path are one value. So are the types of one choice element.
+    private static bool Repeats(List<(ColumnPath Path, Leaf Leaf)> values) =>
+        values.Exists(v => v.Path.Steps.Concat(v.Leaf.Steps).Any(s => s.Repeats))
+        || (values.Select(v => v.Path).Distinct().Count() > 1 && !OneChoice(values));
+
+    // Paths that start with the same step are the types of one choice element.
+    private static bool OneChoice(List<(ColumnPath Path, Leaf Leaf)> values) =>
+        values.TrueForAll(v => v.Path.Steps[0].Name == values[0].Path.Steps[0].Name);
 
     // A field path and a field below it. Either can be empty.
     private static string Under(string field, string name) => name.Length == 0 ? field : PathWalk.Join(field, name);

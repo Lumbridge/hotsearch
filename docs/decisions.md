@@ -398,10 +398,12 @@ open.
 - **R235** `GROUP BY` and `ORDER BY` in the SQL of a breakdown use column positions. An output name then never meets
   a column of the table.
 - **R236** A count by groups is `COUNT(DISTINCT t.id)`. A record counts once in each of its groups and never twice in
-  one. A note, `counts-in-each-group`, says so where a record can have several values.
+  one. A note, `counts-in-each-group`, says so where a record can have several values. A value whose output fields
+  are all NULL is left out. Its record is then not in the row with no value as well.
 - **R237** A group by a reference uses the typed ids, such as `subject.patientId`. A reference to several types gives
   the type and the id. Other references, such as absolute URLs, are in the row with no value. A note,
-  `reference-not-grouped`, says so.
+  `reference-not-grouped`, says so. A canonical or a uri of a reference parameter is grouped by its stored text with
+  no note.
 
 ## Tests
 
