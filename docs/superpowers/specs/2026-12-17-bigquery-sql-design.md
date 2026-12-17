@@ -228,7 +228,7 @@ By parameter type:
 | token | The code, Coding, CodeableConcept or Identifier fields, through `UNNEST` where they repeat. `:text` matches `text` and `coding.display` as a string search does. `:of-type` uses `identifier.type`. `:not` also matches records with no value, as FHIR does |
 | string | Starts with, ignoring case and accents, as the specification says. `:exact` is equality. `:contains` is a substring match with `STRPOS` on the folded text. It needs no escaping |
 | date | The stored value as a range by its precision, compared with the search range by the specification's prefix rules. See the date rules below |
-| number, quantity | Ranges from the precision of the written value, as the specification says: `5.4` means 5.35 up to 5.45. A stored FLOAT64 is a point, so its precision comes from the digits of the search number only. A unit with no system matches `code` or `unit`. `ap` is plus or minus 10% |
+| number, quantity | Ranges from the precision of the written value, as the specification says: `5.4` means 5.35 up to 5.45. A stored FLOAT64 is a point. Its precision comes from the digits of the search number only. A unit with no system matches `code` or `unit`. `ap` is plus or minus 10% |
 | reference | The typed id, such as `subject.patientId`, for a typed or relative reference. An absolute URL to another server uses `reference`. A `Reference(Any)` element is a `not-in-sql` error until it is checked **(call)**. See Google's layout. `:identifier` uses the reference's `identifier` |
 | uri | Equality. `:below` and `:above` work on path segments: `http://a/b` is below `http://a` and `http://ab` is not |
 | composite | Both parts on the same element, inside one `EXISTS` |
