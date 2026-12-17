@@ -112,7 +112,7 @@ internal sealed partial class EnglishParser
             subjects.Add((Draft.ForTypes(new AllTypesScope([.. types]), types), run[^1].Next));
         }
 
-        return subjects;
+        return [.. subjects.Select(s => (s.Draft with { SubjectFrom = start }, s.Next))];
     }
 
     // True when the noun has no adjectives, or adjectives that can be read.

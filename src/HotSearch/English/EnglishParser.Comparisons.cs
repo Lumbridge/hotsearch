@@ -286,7 +286,7 @@ internal sealed partial class EnglishParser
             return results;
         }
 
-        // R169: straight after a sort key or an element that is a date, the date can be that one, which is of the
+        // R169: straight after a sort key, a group or an element that is a date, the date can be that one, which is of the
         // subject. The main date of the subject is another reading, when the type has one, and so is the date of an
         // open noun. Brackets around the date change nothing: they are read for each open noun, and here for its dates.
         var named = draft.NamedDates is { Dates.Count: > 0 } before && IsStraightAfter(before.End, position) ? before.Dates : null;

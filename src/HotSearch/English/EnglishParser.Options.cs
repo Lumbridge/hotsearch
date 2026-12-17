@@ -152,7 +152,7 @@ internal sealed partial class EnglishParser
         // R233: groups need a measure.
         if (draft.Options.Breakdown is { Measures.Count: 0 })
         {
-            NeedsMeasure();
+            NeedsMeasure(draft);
             return false;
         }
 
@@ -163,6 +163,7 @@ internal sealed partial class EnglishParser
     private List<(Draft Draft, int Next)> LeadingSubjects(int start)
     {
         var results = new List<(Draft Draft, int Next)>();
+        TopBeforeSubject(start);
 
         // "only final observations": only before the subject says nothing more than the subject.
         if (IsWord(start, "only") && start + 1 < _tokens.Count)
@@ -593,12 +594,7 @@ internal sealed partial class EnglishParser
     // The note that names the date used, when the type has other dates (R80).
     private Message? DateNote(Draft draft, ParameterDefinition date, int from, int to)
     {
-        // For several types, the other dates that every type has (R111).
-        var others = _vocabulary.Definitions.ParametersFor(draft.Types[0])
-            .Where(p => p.Type == ParameterType.Date && p.Code != "_lastUpdated" && p.Code != date.Code
-                && FindParameter(draft, p.Code) is { Type: ParameterType.Date })
-            .Select(p => p.Code)
-            .ToList();
+        var others = OtherDates(draft, date);
         if (others.Count == 0)
         {
             return null;
@@ -611,6 +607,14 @@ internal sealed partial class EnglishParser
             from,
             to);
     }
+
+    // The date parameters of the draft's types other than the one used, not counting _lastUpdated. For several types,
+    // those that every type has (R111).
+    private List<string> OtherDates(Draft draft, ParameterDefinition date) =>
+        [.. _vocabulary.Definitions.ParametersFor(draft.Types[0])
+            .Where(p => p.Type == ParameterType.Date && p.Code != "_lastUpdated" && p.Code != date.Code
+                && FindParameter(draft, p.Code) is { Type: ParameterType.Date })
+            .Select(p => p.Code)];
 
     // The keys after "sorted by": each key with an optional direction, joined by "then", "and" or a comma. Every
     // number of keys is a reading, so a clause can follow.

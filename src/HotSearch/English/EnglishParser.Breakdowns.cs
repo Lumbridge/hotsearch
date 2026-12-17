@@ -5,20 +5,21 @@ namespace HotSearch.English;
 // Breakdowns (R233): "how many patients by gender and address city". The groups after "by" are parameters of the
 // subject, named as a filter names them. Groups need a measure, such as the count of "how many". A breakdown is about
 // one resource type. It has no sort, page size, include or other result option. "by" straight after "sorted" or
-// "ordered" is a sort.
+// "ordered" is a sort. "by month" groups a date by a part of it: the date that "newest first" uses or the date named
+// after "of". "by SNOMED code" groups only the codes of that system. "top 10" after the groups keeps the largest.
 internal sealed partial class EnglishParser
 {
     // Between groups.
     private static readonly PhraseTable<string> GroupJoiners = new([("and", "and"), (",", ","), (", and", ", and")]);
 
-    // The words before "by" in a sort.
-    private static readonly string[] SortVerbs = ["sorted", "sort", "ordered", "order"];
+    // The parts of a date that a group can be.
+    private static readonly PhraseTable<DatePart> DateParts = new([("year", DatePart.Year), ("month", DatePart.Month), ("day", DatePart.Day)]);
 
     // "by gender and address city": the groups, for each number of them.
     private List<(Draft Draft, int Next)> BreakdownClause(Draft draft, int position, bool afterConnector)
     {
         var results = new List<(Draft Draft, int Next)>();
-        if (!IsWord(position, "by") || (position > 0 && SortVerbs.Any(v => IsWord(position - 1, v)))
+        if (!IsWord(position, "by") || (position > 0 && SortWords.Match(_tokens, position - 1).Any(s => s.Next == position + 1))
             || Repeated(draft.Options.Breakdown is not null, "What to group by", position, position + 1))
         {
             return results;
@@ -40,14 +41,14 @@ internal sealed partial class EnglishParser
     private void Groups(Draft draft, int clauseStart, List<(Draft Draft, int Next)> results)
     {
         var readings = new List<(Draft Draft, int Next)?>();
-        var pending = new List<(List<Grouping> Groups, int At, int Separator, int Before)> { ([], clauseStart + 1, -1, -1) };
+        var pending = new List<(List<Grouping> Groups, List<Message> Notes, int At, int Separator, int Before)> { ([], [], clauseStart + 1, -1, -1) };
         while (pending.Count > 0)
         {
-            var next = new List<(List<Grouping> Groups, int At, int Separator, int Before)>();
-            foreach (var (groups, at, separator, before) in pending)
+            var next = new List<(List<Grouping> Groups, List<Message> Notes, int At, int Separator, int Before)>();
+            foreach (var (groups, notes, at, separator, before) in pending)
             {
                 Step();
-                foreach (var (group, end) in GroupReadings(draft, clauseStart, at))
+                foreach (var (group, note, end, date) in GroupReadings(draft, clauseStart, at))
                 {
                     if (separator >= 0)
                     {
@@ -67,12 +68,14 @@ internal sealed partial class EnglishParser
                     }
 
                     List<Grouping> more = [.. groups, group];
-                    readings.Add(EndsBeforeOr((Grouped(draft, more), end), clauseStart, item => GroupReadings(draft, clauseStart, item).Select(g => g.Next)));
+                    List<Message> moreNotes = note is null ? notes : [.. notes, note];
+                    var grouped = moreNotes.Aggregate(Grouped(draft, more, date, end), (d, m) => d.Add(m));
+                    readings.Add(EndsBeforeOr((grouped, end), clauseStart, item => GroupReadings(draft, clauseStart, item).Select(g => g.Next)));
                     foreach (var (_, after) in GroupJoiners.Match(_tokens, end))
                     {
                         if (after < _tokens.Count)
                         {
-                            next.Add((more, after, end, readings.Count - 1));
+                            next.Add((more, moreNotes, after, end, readings.Count - 1));
                         }
                     }
                 }
@@ -85,43 +88,65 @@ internal sealed partial class EnglishParser
     }
 
     // The draft with the groups. A measure that words before the subject gave becomes the breakdown's. Its summary,
-    // the count of "how many", is then not a result option.
-    private static Draft Grouped(Draft draft, List<Grouping> groups) =>
+    // the count of "how many", is then not a result option. A date with no name straight after a date group can be about
+    // that date, as after a date sort key (R169).
+    private static Draft Grouped(Draft draft, List<Grouping> groups, ParameterDefinition? date, int end) =>
         draft with
         {
             Options = draft.Options with { Summary = null, Breakdown = new Breakdown(new ValueList<Grouping>(groups), draft.Measures, null) },
             OpenValue = -1,
+            NamedDates = date is null ? null : ([date], end, -1, null),
         };
 
-    // One group at the position: a parameter of the subject by its name, as a filter names it.
-    private List<(Grouping Group, int Next)> GroupReadings(Draft draft, int clauseStart, int position)
+    // One group at the position: a parameter of the subject by its name, as a filter names it; a part of a date, as in
+    // "month" or "year of birth"; or a token parameter after the name of a code system, as in "SNOMED code". Each has the
+    // position after it. A part of a date that the text does not name has a note that names it. A date group has its
+    // date parameter.
+    private List<(Grouping Group, Message? Note, int Next, ParameterDefinition? Date)> GroupReadings(Draft draft, int clauseStart, int position)
     {
-        var readings = new List<(Grouping Group, int Next)>();
+        var readings = new List<(Grouping Group, Message? Note, int Next, ParameterDefinition? Date)>();
         if (position == _tokens.Count)
         {
             Fail(position, Specific, Error(MessageCodes.Incomplete, "Name what to group by, such as \"by gender\".", position - 1, position));
             return readings;
         }
 
-        var all = Names(draft, position);
-        var names = all.Where(n => n.System is null).ToList();
-        if (names.Count == 0)
+        // "by the gender".
+        if (IsWord(position, "the") && position + 1 < _tokens.Count)
         {
-            if (all.Count == 0)
-            {
-                UnknownName(draft, clauseStart, position);
-                return readings;
-            }
+            position++;
+        }
 
-            // "by NHS number" names identifier with a system.
-            var to = all.Max(n => n.Next);
-            Fail(to, Decisive, Error(
-                MessageCodes.CannotGroup, $"Records cannot be grouped by {Original(position, to)}. It is a system of identifiers, not a parameter.", position, to));
+        var parts = DateParts.Match(_tokens, position).ToList();
+        foreach (var (part, next) in parts)
+        {
+            DatePartReadings(draft, clauseStart, position, part, next, readings);
+        }
+
+        if (parts.Count > 0)
+        {
             return readings;
         }
 
-        var longest = names.Max(n => n.Next);
-        foreach (var (parameter, _, end) in names.Where(n => n.Next == longest))
+        // "SNOMED code": only the codes of that system.
+        var systems = false;
+        foreach (var (system, next) in _vocabulary.CodeSystems.Match(_tokens, position))
+        {
+            foreach (var (parameter, end) in GroupNames(draft, next))
+            {
+                systems = true;
+                if (Ungroupable(parameter, ParameterType.Token) is { } reason)
+                {
+                    Fail(end, Decisive, Error(MessageCodes.CannotGroup, $"Records cannot be grouped by {Original(position, end)}. {reason}", position, end));
+                    continue;
+                }
+
+                readings.Add((new Grouping(parameter.Code, null, system.Url), null, end, null));
+            }
+        }
+
+        var names = GroupNames(draft, position);
+        foreach (var (parameter, end) in names)
         {
             if (Ungroupable(parameter) is { } reason)
             {
@@ -129,20 +154,148 @@ internal sealed partial class EnglishParser
                 continue;
             }
 
-            readings.Add((new Grouping(parameter.Code, null, null), end));
+            readings.Add((new Grouping(parameter.Code, null, null), null, end, parameter.Type == ParameterType.Date ? parameter : null));
         }
 
+        if (names.Count > 0 || systems)
+        {
+            return readings;
+        }
+
+        var all = Names(draft, position);
+        if (all.Count == 0)
+        {
+            UnknownName(draft, clauseStart, position);
+            return readings;
+        }
+
+        // "by NHS number" names identifier with a system.
+        var to = all.Max(n => n.Next);
+        Fail(to, Decisive, Error(
+            MessageCodes.CannotGroup, $"Records cannot be grouped by {Original(position, to)}. It is a system of identifiers, not a parameter.", position, to));
         return readings;
     }
 
+    // "month", "year of birth", "day of onset date": a part of a date. With no date named, the date is the one that "newest
+    // first" uses (R80). Several give a reading each. A note names the date where "newest first" has one.
+    private void DatePartReadings(
+        Draft draft, int clauseStart, int position, DatePart part, int next, List<(Grouping Group, Message? Note, int Next, ParameterDefinition? Date)> readings)
+    {
+        if (!IsWord(next, "of"))
+        {
+            var dates = DefaultDates(draft);
+            if (dates.Count == 0)
+            {
+                // Several types have no date in common. They cannot have a breakdown anyway.
+                var words = $"{Original(position, next)} of last updated";
+                Fail(next, Decisive, NotWithBreakdown(draft) is { } reason
+                    ? Error(MessageCodes.NotWithBreakdown, reason, clauseStart, next)
+                    : Error(
+                        MessageCodes.CannotGroup,
+                        $"{Subject(draft)} has no date to group by. To group by the time each was last changed, write \"{words}\".",
+                        clauseStart,
+                        next,
+                        [$"{Original(clauseStart, position)} {words}"]));
+            }
+
+            foreach (var date in dates)
+            {
+                readings.Add((new Grouping(date.Code, part, null), GroupDateNote(draft, date, part, position, next), next, date));
+            }
+
+            return;
+        }
+
+        var at = next + 1;
+        if (at == _tokens.Count)
+        {
+            Fail(at, Specific, Error(MessageCodes.Incomplete, "Name the date after \"of\", such as \"by month of last updated\".", next, at));
+            return;
+        }
+
+        // "year of birth".
+        var birth = IsWord(at, "birth") && FindParameter(draft, "birthdate") is { Type: ParameterType.Date } birthdate ? birthdate : null;
+        if (birth is not null)
+        {
+            readings.Add((new Grouping(birth.Code, part, null), null, at + 1, birth));
+        }
+
+        var names = GroupNames(draft, at);
+        foreach (var (parameter, end) in names)
+        {
+            if (Ungroupable(parameter, ParameterType.Date) is { } reason)
+            {
+                Fail(end, Decisive, Error(MessageCodes.CannotGroup, $"Records cannot be grouped by {Original(position, end)}. {reason}", position, end));
+                continue;
+            }
+
+            readings.Add((new Grouping(parameter.Code, part, null), null, end, parameter));
+        }
+
+        if (names.Count == 0 && birth is null)
+        {
+            UnknownName(draft, clauseStart, at);
+        }
+    }
+
+    // The note that names the date of a part with no date named, where the type has other dates. It is given where "newest
+    // first" gives its note (R80).
+    private Message? GroupDateNote(Draft draft, ParameterDefinition date, DatePart part, int from, int to)
+    {
+        var others = OtherDates(draft, date);
+        var word = part switch { DatePart.Year => "year", DatePart.Month => "month", _ => "day" };
+        return others.Count == 0 ? null : Message(
+            Severity.Note,
+            MessageCodes.GroupDate,
+            $"Grouped by {word} of {date.Code}. {draft.Types[0]} also has {string.Join(", ", others)}. To group by one of them, write \"by {word} of\" and its name.",
+            from,
+            to);
+    }
+
+    // The parameters of the subject that the words at the position name, as a filter names them, with the position after
+    // them: the longest names. "last updated" names _lastUpdated, as in a sort. The name of a system of identifiers, such
+    // as "NHS number", names none.
+    private List<(ParameterDefinition Parameter, int Next)> GroupNames(Draft draft, int position)
+    {
+        var names = Names(draft, position).Where(n => n.System is null).Select(n => (n.Parameter, n.Next)).ToList();
+        foreach (var (code, next) in SortKeyWords.Match(_tokens, position))
+        {
+            if (FindParameter(draft, code) is { Type: ParameterType.Date } date)
+            {
+                names.Add((date, next));
+            }
+        }
+
+        var longest = names.Count == 0 ? 0 : names.Max(n => n.Next);
+        return [.. names.Where(n => n.Next == longest)];
+    }
+
     // Why records cannot be grouped by the parameter. Null when they can. Groups are token, string, date, reference and
-    // uri parameters. A number or quantity is measured.
-    private string? Ungroupable(ParameterDefinition parameter)
+    // uri parameters. A number or quantity is measured. With a type, the parameter must be of that type: a year, month or
+    // day is a part of a date. A code system names the codes of a token parameter.
+    private string? Ungroupable(ParameterDefinition parameter, ParameterType? type = null)
     {
         if (_valueGroups.TryGetValue(parameter, out var members))
         {
-            var one = members.FirstOrDefault(m => Ungroupable(m) is null) ?? members[0];
+            var one = members.FirstOrDefault(m => Ungroupable(m, type) is null) ?? members[0];
             return $"It stands for several parameters. Name one, such as {one.Code}.";
+        }
+
+        if (parameter.Code is "_text" or "_content")
+        {
+            return "It searches the text of each record. It has no values to group by.";
+        }
+
+        if (parameter.Code == "_query")
+        {
+            return "It names a query of the server. It has no values to group by.";
+        }
+
+        if (type is { } only && parameter.Type != only)
+        {
+            return only == ParameterType.Date
+                ? "A year, month or day is a part of a date. Name a date after \"of\"."
+                : "A code system is named only before a parameter with codes.";
         }
 
         return parameter.Type switch
@@ -153,6 +306,46 @@ internal sealed partial class EnglishParser
             _ => "It has no values of its own to group by.",
         };
     }
+
+    // "top 10" after the groups: only the groups with the largest measure. With no groups before it, it is an error.
+    private List<(Draft Draft, int Next)> TopClause(Draft draft, int position, bool afterConnector)
+    {
+        var results = new List<(Draft Draft, int Next)>();
+        if (!IsWord(position, "top") || !IsNumberWord(position + 1) || WholeNumber(position + 1, "number of groups") is not { } top)
+        {
+            return results;
+        }
+
+        var next = position + 2;
+        if (draft.Options.Breakdown is not { } breakdown)
+        {
+            TopWithNoGroups(top, position, next);
+        }
+        else if (!Repeated(breakdown.Top is not null, "The number of groups", position, next))
+        {
+            results.Add((draft with { Options = draft.Options with { Breakdown = breakdown with { Top = top } }, OpenValue = -1 }, next));
+        }
+
+        return results;
+    }
+
+    // "top 10 patients": before the subject, there are no groups yet.
+    private void TopBeforeSubject(int start)
+    {
+        if (IsWord(start, "top") && IsNumberWord(start + 1) && WholeNumber(start + 1, "number of groups") is { } top)
+        {
+            TopWithNoGroups(top, start, start + 2);
+        }
+    }
+
+    // "top 10" with no groups. "first 10" is a page size.
+    private void TopWithNoGroups(int top, int from, int to) =>
+        Fail(to, Decisive, Error(
+            MessageCodes.BadOptionValue,
+            "\"top\" with a number keeps the largest groups of a breakdown. It comes after \"by\" and the groups. For a page size, write \"first\" and the number.",
+            from,
+            to,
+            [$"first {top}"]));
 
     // Why the draft cannot have a breakdown: it has several types, an include or another result option. Null when it can.
     // The count of "how many" before the subject is the breakdown's measure.
@@ -221,27 +414,13 @@ internal sealed partial class EnglishParser
         : options.Score is not null ? "a score"
         : null;
 
-    // "patients by gender": groups with no measure. The error suggests "how many" before the subject (R233).
-    private void NeedsMeasure()
-    {
-        // The subject starts after a leading verb such as "find". It also starts after "only".
-        var from = 0;
-        foreach (var (_, afterVerb) in Vocabulary.Verbs.Match(_tokens, 0))
-        {
-            from = Math.Max(from, afterVerb);
-        }
-
-        while (from > 0 && from < _tokens.Count && Vocabulary.VerbFillers.Match(_tokens, from).Any())
-        {
-            from++;
-        }
-
-        var subject = IsWord(from, "only") && from + 1 < _tokens.Count ? from + 1 : from;
+    // "patients by gender": groups with no measure. The error suggests "how many" before the subject (R233). It replaces
+    // the words before the subject too, such as a leading verb.
+    private void NeedsMeasure(Draft draft) =>
         Fail(_tokens.Count, Decisive, Error(
             MessageCodes.BreakdownNeedsMeasure,
             "Groups need something to compute for each one. To count the records in each group, start with \"how many\".",
-            from,
+            0,
             _tokens.Count,
-            [$"how many {Original(subject, _tokens.Count)}"]));
-    }
+            [$"how many {Original(draft.SubjectFrom, _tokens.Count)}"]));
 }

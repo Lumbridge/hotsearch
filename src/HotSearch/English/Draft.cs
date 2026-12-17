@@ -210,10 +210,10 @@ internal sealed record Draft(
     public int OrItemAt { get; init; } = -1;
 
     /// <summary>
-    /// The dates that a sort key with no direction, or the last element after <c>only</c>, names, with the token after
-    /// it; or null. A date with no name of its own straight after it can be about those dates (R169). For an element
-    /// that no parameter searches, such as Observation.issued, the dates are empty, with the first token of the
-    /// <c>only</c> clause and the element, and such a date is an error (R175).
+    /// The dates that a sort key with no direction, a date group of a breakdown or the last element after <c>only</c>
+    /// names, with the token after it; or null. A date with no name of its own straight after it can be about those
+    /// dates (R169). For an element that no parameter searches, such as Observation.issued, the dates are empty, with
+    /// the first token of the <c>only</c> clause and the element, and such a date is an error (R175).
     /// </summary>
     public (IReadOnlyList<ParameterDefinition> Dates, int End, int ListStart, string? Element)? NamedDates { get; init; }
 
@@ -222,6 +222,12 @@ internal sealed record Draft(
     /// them the measures of a breakdown (R233). With no groups, <c>how many</c> is <c>_summary=count</c>.
     /// </summary>
     public ValueList<Measure> Measures { get; init; } = [];
+
+    /// <summary>
+    /// The first token of the subject, after a leading verb and words such as <c>only</c> or <c>how many</c>. With
+    /// adjectives, it is the first of them.
+    /// </summary>
+    public int SubjectFrom { get; init; }
 
     /// <summary>A draft for a search on one type.</summary>
     public static Draft ForType(string type) => ForTypes(new TypeScope(type), [type]);

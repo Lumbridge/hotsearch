@@ -515,4 +515,10 @@ public static class MessageCodes
     /// Error: a breakdown with a sort, a page size, an include, another result option or several resource types (R233).
     /// </summary>
     public const string NotWithBreakdown = "not-with-breakdown";
+
+    /// <summary>
+    /// Note: <c>by month</c> with no date named grouped by one of several dates of the type. The text names the date used
+    /// and the others. It is given where <c>newest first</c> gives <see cref="SortDate"/>.
+    /// </summary>
+    public const string GroupDate = "group-date";
 }
