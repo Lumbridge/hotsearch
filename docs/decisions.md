@@ -410,6 +410,11 @@ open.
   short for the part goes in the row with no value. A TIMESTAMP column is grouped in UTC. A Period is grouped by its
   start. A Period with no start goes in the row with no value. A Timing has no single date and goes there too. Each
   has a note: `date-too-short`, `utc-dates`, `period-by-start` and `timing-not-grouped`.
+- **R240** A measure takes single numbers only. A Range, a SampledData and a value with a comparator are left out,
+  with a note, `not-a-single-number`. A quantity measure is grouped by unit: the system, the code and the unit text as
+  stored, never merged. Money is grouped by currency. A unit named in the sentence keeps only that unit and has no
+  unit group. An average, a smallest and a largest value read an inner query with one row for each record and group.
+  A record then counts once in each group.
 
 ## Tests
 

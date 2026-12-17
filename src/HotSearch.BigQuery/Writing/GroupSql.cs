@@ -508,18 +508,21 @@ internal static class GroupSql
             return Form.Column;
         }
 
-        return OneChoice(values) ? Form.Coalesce : Form.Join;
+        return OneChoice([.. values.Select(v => v.Path)]) ? Form.Coalesce : Form.Join;
     }
 
     // True when a record can have several values: a step repeats or the paths are ones that a record can both have.
     // The typed ids of one reference path are one value. So are the types of one choice element.
     private static bool Repeats(List<(ColumnPath Path, Leaf Leaf)> values) =>
         values.Exists(v => v.Path.Steps.Concat(v.Leaf.Steps).Any(s => s.Repeats))
-        || (values.Select(v => v.Path).Distinct().Count() > 1 && !OneChoice(values));
+        || (values.Select(v => v.Path).Distinct().Count() > 1 && !OneChoice([.. values.Select(v => v.Path)]));
 
-    // Paths that start with the same step are the types of one choice element.
-    private static bool OneChoice(List<(ColumnPath Path, Leaf Leaf)> values) =>
-        values.TrueForAll(v => v.Path.Steps[0].Name == values[0].Path.Steps[0].Name);
+    /// <summary>
+    /// True when the paths are the types of one choice element: they start with the same step. A record has one of
+    /// them. A measure reads them as one value too.
+    /// </summary>
+    internal static bool OneChoice(IReadOnlyList<ColumnPath> paths) =>
+        paths.All(p => p.Steps[0].Name == paths[0].Steps[0].Name);
 
     // A field path and a field below it. Either can be empty.
     private static string Under(string field, string name) => name.Length == 0 ? field : PathWalk.Join(field, name);

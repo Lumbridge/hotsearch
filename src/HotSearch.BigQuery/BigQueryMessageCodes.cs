@@ -91,4 +91,10 @@ public static class BigQueryMessageCodes
 
     /// <summary>Note: a Timing has no single date. It is in the row where the date group is empty.</summary>
     public const string TimingNotGrouped = "timing-not-grouped";
+
+    /// <summary>
+    /// Note: a value that is not a single number is left out of a measure. A Range, a Ratio and a SampledData are not.
+    /// Nor is a quantity with a comparator, such as less than 5.
+    /// </summary>
+    public const string NotASingleNumber = "not-a-single-number";
 }

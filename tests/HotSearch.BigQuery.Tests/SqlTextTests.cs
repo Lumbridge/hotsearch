@@ -171,6 +171,21 @@ public class SqlTextTests
         Assert.Equal([new SqlParameter("p1", "STRING", "1"), new SqlParameter("p2", "STRING", "3")], query.Parameters);
     }
 
+    // The lines of an inner query are indented. A line break in a value stays escaped in its literal.
+    [Fact]
+    public void An_indent_follows_each_line_break_of_fixed_text()
+    {
+        var sql = new SqlText().Sql("SELECT\n  a\nFROM (");
+        sql.Indent = 2;
+        sql.Sql("\nSELECT a\nFROM t\nWHERE a = ").Value("x\ny", SqlType.String);
+        sql.Indent = 0;
+        var query = sql.Sql("\n) AS r").ToQuery();
+
+        Assert.Equal("SELECT\n  a\nFROM (\n  SELECT a\n  FROM t\n  WHERE a = 'x\\u000Ay'\n) AS r", query.Readable);
+        Assert.Equal("SELECT\n  a\nFROM (\n  SELECT a\n  FROM t\n  WHERE a = @p1\n) AS r", query.Parameterized);
+        Assert.Throws<ArgumentOutOfRangeException>(() => sql.Indent = -1);
+    }
+
     [Fact]
     public void A_reserved_field_name_gets_backticks_and_others_do_not() =>
         Assert.Equal("`from`.family", new SqlText().Field("from").Sql(".").Field("family").ToQuery().Readable);

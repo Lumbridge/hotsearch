@@ -151,7 +151,8 @@ internal static partial class NumberSql
     /// <summary>True for the types of a choice that this writer searches.</summary>
     internal static bool Searches(string type) => KindOf(type) is not null;
 
-    private static Kind? KindOf(string type) => type switch
+    /// <summary>What a value of the type is. Null for a type that this writer does not search.</summary>
+    internal static Kind? KindOf(string type) => type switch
     {
         "integer" or "positiveInt" or "unsignedInt" or "decimal" => Kind.Number,
         "Quantity" or "Age" or "Count" or "Distance" or "Duration" or "SimpleQuantity" => Kind.Quantity,
@@ -160,11 +161,19 @@ internal static partial class NumberSql
         _ => null,
     };
 
-    private enum Kind
+    /// <summary>What a number or quantity value is.</summary>
+    internal enum Kind
     {
+        /// <summary>A decimal or an integer: the column itself.</summary>
         Number,
+
+        /// <summary>A Quantity and its profiles, such as Age: value, comparator, unit, system and code.</summary>
         Quantity,
+
+        /// <summary>Money: value and currency.</summary>
         Money,
+
+        /// <summary>A Range: low and high.</summary>
         Range,
     }
 
@@ -328,9 +337,11 @@ internal static partial class NumberSql
         }
     }
 
-    // True when the column has a comparator next to its value. A SimpleQuantity has none. An extension column is not in
-    // the layout. The column list says whether its quantity has one.
-    private static bool HasComparator(WriterContext context, string row, string field)
+    /// <summary>
+    /// True when the column has a comparator next to its value. A SimpleQuantity has none. An extension column is not
+    /// in the layout. The column list says whether its quantity has one.
+    /// </summary>
+    internal static bool HasComparator(WriterContext context, string row, string field)
     {
         var table = context.TableOf(row);
         var comparator = context.FieldPath(row, PathWalk.Join(field, "comparator"));

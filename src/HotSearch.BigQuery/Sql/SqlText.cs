@@ -26,12 +26,31 @@ internal sealed class SqlText
     private readonly StringBuilder _readable = new();
     private readonly StringBuilder _parameterized = new();
     private readonly List<SqlParameter> _parameters = [];
+    private int _indent;
+    private string _lineBreak = "\n";
 
-    /// <summary>Adds fixed text. It is never built from request text.</summary>
+    /// <summary>
+    /// The number of spaces that <see cref="Sql"/> puts after each line break, such as 2 for the lines of an inner
+    /// query. It starts at 0. A value never holds a line break: its literal escapes one.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">The number is negative.</exception>
+    public int Indent
+    {
+        get => _indent;
+        set
+        {
+            ArgumentOutOfRangeException.ThrowIfNegative(value);
+            _indent = value;
+            _lineBreak = "\n" + new string(' ', value);
+        }
+    }
+
+    /// <summary>Adds fixed text. It is never built from request text. Each line break gets the indent.</summary>
     public SqlText Sql(string fixedText)
     {
-        _readable.Append(fixedText);
-        _parameterized.Append(fixedText);
+        var text = _indent == 0 ? fixedText : fixedText.Replace("\n", _lineBreak, StringComparison.Ordinal);
+        _readable.Append(text);
+        _parameterized.Append(text);
         return this;
     }
 
