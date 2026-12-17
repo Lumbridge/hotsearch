@@ -17,8 +17,9 @@ const string Usage = """
           Creates the BigQuery dataset if missing. Exports with the ANALYTICS_V2 schema. Waits for the end.
       columns --to <bigquery dataset> --out <csv>
           Writes table_name,field_path,data_type for every column of the dataset.
-      dry-run --to <bigquery dataset> --queries <file>[,<file>...] [--out <tsv>] [--mapping <file>]
+      dry-run --to <bigquery dataset> --queries <file>[,<file>...] [--out <tsv>] [--mapping <file>] [--samples no]
           Writes SQL for one criterion of every R4 search parameter and for each query in the files.
+          With --samples no it leaves out the search parameters and writes SQL for the files only.
           Sends the readable SQL and the parameterized SQL of each as a free dry run. Lists every one that BigQuery
           rejects. A line of a file is a FHIR query or an English sentence. A line that starts with # is ignored.
           The mapping file holds column mappings, such as uk-core-mappings.json.
@@ -55,7 +56,7 @@ var required = args[0] switch
 };
 string[] optional = args[0] switch
 {
-    "dry-run" => ["out", "mapping"],
+    "dry-run" => ["out", "mapping", "samples"],
     "compare" => ["out"],
     "rows" => ["mapping"],
     _ => [],

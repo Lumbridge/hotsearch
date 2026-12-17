@@ -18,7 +18,13 @@ internal sealed partial class Commands
         var translator = Translator();
         var items = new List<Item>();
         var skipped = new List<string>();
-        foreach (var query in ParameterSamples().Concat(ReadQueries(options["queries"])))
+        if (options.TryGetValue("samples", out var samples) && samples is not ("yes" or "no"))
+        {
+            throw new CheckException("--samples takes yes or no.");
+        }
+
+        var sampled = samples is null or "yes" ? ParameterSamples() : [];
+        foreach (var query in sampled.Concat(ReadQueries(options["queries"])))
         {
             var translation = Translate(translator, query);
             if (translation.Sql is { } sql)
