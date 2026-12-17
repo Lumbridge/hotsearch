@@ -7,14 +7,15 @@ public partial class PagesTests
     private const string Current = " aria-current=\"page\"";
 
     // The pages of the site.
-    private static readonly string[] Pages = ["index.html", "tool/index.html", "command-line/index.html"];
+    private static readonly string[] Pages = ["index.html", "tool/index.html", "command-line/index.html", "bigquery/index.html"];
 
     [Fact]
     public void Every_page_has_the_same_bar()
     {
         // Each page, and the link of the bar that it marks as the current page.
         (string Page, string Link)[] pages =
-            [("index.html", "./"), ("tool/index.html", "tool/index.html"), ("command-line/index.html", "command-line/index.html")];
+            [("index.html", "./"), ("tool/index.html", "tool/index.html"), ("command-line/index.html", "command-line/index.html"),
+             ("bigquery/index.html", "bigquery/index.html")];
         var bars = pages.Select(p => Bar(p.Page)).ToList();
 
         for (var i = 0; i < pages.Length; i++)
@@ -43,6 +44,7 @@ public partial class PagesTests
         var bar = Bar("index.html");
 
         Assert.Contains("<a href=\"command-line/index.html\">Command line</a>", bar, StringComparison.Ordinal);
+        Assert.Contains("<a href=\"bigquery/index.html\">BigQuery</a>", bar, StringComparison.Ordinal);
         Assert.Matches(new Regex("<a href=\"https://github.com/Lumbridge/hotsearch\"><svg class=\"mark\"[^>]*aria-hidden=\"true\""
             + "[^>]*>.*?</svg>Source<span class=\"away\" aria-hidden=\"true\">&#8599;</span><span class=\"unseen\"> \\(on GitHub\\)</span></a>",
             RegexOptions.Singleline), bar);

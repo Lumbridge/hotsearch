@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <!-- The browser enforces what the page promises: it cannot send anything to another site. -->
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'self'; form-action 'none'" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content="Turn plain English into BigQuery SQL for FHIR data exported from the Google Cloud Healthcare API." />
+    <title>Hotsearch for BigQuery</title>
+    <!-- A second page of the same site: its files are one folder up. -->
+    <base href="../" />
+    <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+    <link rel="stylesheet" href="app.css" />
+    <link rel="stylesheet" href="command-line/command-line.css" />
+    <script src="theme.js"></script>
+</head>
+<body class="command-line bigquery">
+    <nav class="bar" aria-label="Site">
+        <a class="wordmark" href="./">Hotsearch</a>
+        <ul>
+            <li><a href="./">Examples</a></li>
+            <li><a href="tool/index.html">Tool</a></li>
+            <li><a href="command-line/index.html">Command line</a></li>
+            <li><a href="bigquery/index.html" aria-current="page">BigQuery</a></li>
+            <li><a href="https://github.com/Lumbridge/hotsearch"><svg class="mark" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><path d="M8 0c4.42 0 8 3.58 8 8a8.013 8.013 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27-.68 0-1.36.09-2 .27-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8 8-8Z" /></svg>Source<span class="away" aria-hidden="true">&#8599;</span><span class="unseen"> (on GitHub)</span></a></li>
+        </ul>
+        <button class="theme" type="button" aria-pressed="false"><svg class="mark" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><path d="M6.64 1.64A6.5 6.5 0 1 0 14.36 9.36 5.5 5.5 0 0 1 6.64 1.64Z" /></svg>Dark<span class="unseen"> mode</span></button>
+    </nav>
+
+    <header class="intro">
+        <div class="row">
+            <div class="english">
+                <h1>Hotsearch for BigQuery</h1>
+                <p class="lead">It turns plain English or a FHIR search into SQL for the FHIR tables that the Google Cloud Healthcare API exports to BigQuery.</p>
+            </div>
+            <div class="about">
+                <p>The SQL is one SELECT over a FHIR R4 export.</p>
+                <p>It is in the <a href="tool/index.html">Tool</a> on this site, in the <a href="command-line/index.html">command line</a> and in a .NET package.</p>
+            </div>
+        </div>
+    </header>
+
+    <nav class="row contents" aria-label="On this page">
+        <div class="english">
+            <ul>
+                <li><a href="bigquery/index.html#from-english-to-sql">From English to SQL</a></li>
+                <li><a href="bigquery/index.html#in-the-tool">In the tool</a></li>
+                <li><a href="bigquery/index.html#in-a-terminal">In a terminal</a></li>
+                <li><a href="bigquery/index.html#in-dotnet">In .NET</a></li>
+                <li><a href="bigquery/index.html#your-own-columns">Your own columns</a></li>
+                <li><a href="bigquery/index.html#the-column-list">The column list</a></li>
+                <li><a href="bigquery/index.html#what-it-covers">What it covers</a></li>
+                <li><a href="bigquery/index.html#before-you-run-it">Before you run it</a></li>
+            </ul>
+        </div>
+    </nav>
+
+    <main>
+        <section class="guide" id="from-english-to-sql" aria-labelledby="from-english-to-sql-title">
+            <div class="row">
+                <div class="english">
+                    <h2 id="from-english-to-sql-title">From English to SQL</h2>
+                    <p>Write what you want to find. Hotsearch writes one SELECT for the tables that the Google Cloud Healthcare API exports. The examples use the dataset <code>my-project.fhir_export</code>.</p>
+                    <p>A link between two types becomes an <code>IN (SELECT ...)</code> over the second table.</p>
+                </div>
+            </div>
+            <div class="sheet">
+                <div class="row run">
+                    <div class="english"><pre class="printed"><code>how many patients</code></pre></div>
+                    <div class="query"><span class="seam to-right" aria-hidden="true"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false"><path d="M4 12h15M13 6l6 6-6 6" /></svg></span><pre class="printed"><code>SELECT COUNT(*) AS count
+FROM `my-project.fhir_export.Patient` AS t</code></pre></div>
+                </div>
+                <div class="row run">
+                    <div class="english"><pre class="printed"><code>conditions with code SNOMED 44054006</code></pre></div>
+                    <div class="query"><span class="seam to-right" aria-hidden="true"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false"><path d="M4 12h15M13 6l6 6-6 6" /></svg></span><pre class="printed"><code>SELECT t.*
+FROM `my-project.fhir_export.Condition` AS t
+WHERE EXISTS (SELECT 1 FROM UNNEST(t.code.coding) AS c1 WHERE c1.system = 'http://snomed.info/sct' AND c1.code = '44054006')</code></pre></div>
+                </div>
+                <div class="row run">
+                    <div class="english"><pre class="printed"><code>encounters for patients born after 1980</code></pre></div>
+                    <div class="query"><span class="seam to-right" aria-hidden="true"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false"><path d="M4 12h15M13 6l6 6-6 6" /></svg></span><pre class="printed"><code>SELECT t.*
+FROM `my-project.fhir_export.Encounter` AS t
+WHERE t.subject.patientId IN (SELECT t2.id FROM `my-project.fhir_export.Patient` AS t2 WHERE CASE LENGTH(t2.birthDate) WHEN 4 THEN LAST_DAY(SAFE.PARSE_DATE('%Y', t2.birthDate), YEAR) WHEN 7 THEN LAST_DAY(SAFE.PARSE_DATE('%Y-%m', t2.birthDate), MONTH) ELSE SAFE.PARSE_DATE('%Y-%m-%d', SUBSTR(t2.birthDate, 1, 10)) END &gt;= DATE '1981-01-01')</code></pre></div>
+                </div>
+            </div>
+        </section>
+        <section class="guide" id="in-the-tool" aria-labelledby="in-the-tool-title">
+            <div class="row">
+                <div class="english">
+                    <h2 id="in-the-tool-title">In the tool</h2>
+                    <p>Open the <a href="tool/index.html">Tool</a> and write a sentence or a search. Under Form of the query choose BigQuery SQL. The SQL appears where the search did.</p>
+                    <p>The BigQuery panel takes the dataset and a mappings file. It also takes a column list. Load a file or paste its text. They stay in your browser and nothing is sent anywhere.</p>
+                </div>
+            </div>
+        </section>
+        <section class="guide" id="in-a-terminal" aria-labelledby="in-a-terminal-title">
+            <div class="row">
+                <div class="english">
+                    <h2 id="in-a-terminal-title">In a terminal</h2>
+                    <p>Write <code>hotsearch sql</code> and the text in quotes. It prints the SQL.</p>
+                    <dl>
+                        <dt><code>--dataset my-project.fhir_export</code></dt>
+                        <dd>The dataset that goes in front of each table name. Without it the command uses <code>my-project.fhir_export</code>.</dd>
+                        <dt><code>--parameterized</code></dt>
+                        <dd>Prints the SQL with query parameters. A blank line and one <code>name TYPE value</code> line for each parameter follow. Each value is written as JSON.</dd>
+                        <dt><code>--mapping &lt;file&gt;</code></dt>
+                        <dd>Gives the columns for search parameters.</dd>
+                        <dt><code>--columns &lt;file&gt;</code></dt>
+                        <dd>Gives the columns of the dataset.</dd>
+                    </dl>
+                    <pre class="terminal"><code>$ hotsearch sql "conditions with code SNOMED 44054006" --parameterized
+SELECT t.*
+FROM `my-project.fhir_export.Condition` AS t
+WHERE EXISTS (SELECT 1 FROM UNNEST(t.code.coding) AS c1 WHERE c1.system = @p1 AND c1.code = @p2)
+
+p1 STRING "http://snomed.info/sct"
+p2 STRING "44054006"</code></pre>
+                    <p>The <code>sql</code> command is in the releases after 0.1.0. The <a href="command-line/index.html#install">Command line page</a> shows how to install hotsearch.</p>
+                </div>
+            </div>
+        </section>
+        <section class="guide" id="in-dotnet" aria-labelledby="in-dotnet-title">
+            <div class="row">
+                <div class="english">
+                    <h2 id="in-dotnet-title">In .NET</h2>
+                    <p>The package <a href="https://www.nuget.org/packages/HotSearch.BigQuery">HotSearch.BigQuery</a> is in the releases after 0.1.0. Bad input never throws. The result says whether it worked, was ambiguous or failed.</p>
+                    <pre class="shell"><code>using HotSearch;
+using HotSearch.BigQuery;
+
+var translator = new BigQueryTranslator(FhirVersion.R4, new BigQueryOptions
+{
+    Dataset = "my-project.fhir_export",
+});
+
+BigQueryTranslation result = translator.Translate("how many patients born after 1980");
+if (result.Outcome == Outcome.Success)
+{
+    Console.WriteLine(result.Sql!.Readable);       // values written as literals
+    Console.WriteLine(result.Sql.Parameterized);   // values as @p1, @p2 ...
+}</code></pre>
+                    <p>A text with two meanings gives each reading with its English, its search and its SQL.</p>
+                </div>
+            </div>
+        </section>
+        <section class="guide" id="your-own-columns" aria-labelledby="your-own-columns-title">
+            <div class="row">
+                <div class="english">
+                    <h2 id="your-own-columns-title">Your own columns</h2>
+                    <p>Google names a column after the URL of an extension. Data that does not follow that naming needs a mapping from a search parameter to a column. This file maps three UK Core extensions of a patient:</p>
+                    <pre class="shell"><code>{
+  "mappings": [
+    { "resource": "Patient", "parameter": "ethnic-category", "type": "token",
+      "column": "Extension_UKCore_EthnicCategory.value.codeableConcept" },
+    { "resource": "Patient", "parameter": "death-notification-status", "type": "token",
+      "column": "Extension_UKCore_DeathNotificationStatus.deathNotificationStatus.value.codeableConcept" },
+    { "resource": "Patient", "parameter": "death-notification-date", "type": "date",
+      "column": "Extension_UKCore_DeathNotificationStatus.systemEffectiveDate.value.dateTime" }
+  ]
+}</code></pre>
+                    <p>A mapping wins over the column that Hotsearch would choose. It can point a known parameter at a different column. It can also add a parameter.</p>
+                </div>
+            </div>
+        </section>
+        <section class="guide" id="the-column-list" aria-labelledby="the-column-list-title">
+            <div class="row">
+                <div class="english">
+                    <h2 id="the-column-list-title">The column list</h2>
+                    <p>The column list is optional. It is the result of this query, saved as CSV or JSON:</p>
+                    <pre class="shell"><code>SELECT table_name, field_path, data_type
+FROM `my-project.fhir_export`.INFORMATION_SCHEMA.COLUMN_FIELD_PATHS</code></pre>
+                    <p>With it every column that the SQL uses is checked. Without it a missing column is an error from BigQuery when the SQL runs. It is never a silent wrong answer.</p>
+                </div>
+            </div>
+        </section>
+        <section class="guide" id="what-it-covers" aria-labelledby="what-it-covers-title">
+            <div class="row">
+                <div class="english">
+                    <h2 id="what-it-covers-title">What it covers</h2>
+                    <p>The SQL never matches more than FHIR search would. When Hotsearch cannot write exact SQL it gives no SQL and says why. When it leaves a part out it adds a note.</p>
+                    <p><a href="https://github.com/Lumbridge/hotsearch/blob/main/docs/bigquery-coverage.md">What it covers</a> lists each part of FHIR search with its SQL or its error. Its section on <a href="https://github.com/Lumbridge/hotsearch/blob/main/docs/bigquery-coverage.md#where-googles-fhir-search-differs">where Google&rsquo;s FHIR search differs</a> lists what a Google FHIR store finds that the SQL does not.</p>
+                </div>
+            </div>
+        </section>
+        <section class="guide" id="before-you-run-it" aria-labelledby="before-you-run-it-title">
+            <div class="row">
+                <div class="english">
+                    <h2 id="before-you-run-it-title">Before you run it</h2>
+                    <p>The SQL assumes one row for each resource. A batch export that uses WRITE_APPEND adds rows for the same resource each time it runs. A search then finds a resource once for each export and a count is too high. Use WRITE_TRUNCATE for a batch export.</p>
+                    <p><code>_count</code> and &ldquo;first 10&rdquo; give a <code>LIMIT</code>. That keeps the first rows. It is not a page. A note says so.</p>
+                    <p>A search with no time is compared with the stored date as written. The time zone of the stored value is ignored. Google&rsquo;s own search compares in UTC.</p>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <footer class="band">
+        <p>FHIR is a registered trademark of HL7. HL7 does not endorse this project.</p>
+    </footer>
+</body>
+</html>
