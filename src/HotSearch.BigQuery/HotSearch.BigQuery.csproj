@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>HotSearch.BigQuery</RootNamespace>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <IsAotCompatible>true</IsAotCompatible>
+    <Description>Turns plain English or a FHIR search query into one BigQuery SQL statement for the ANALYTICS_V2 tables of the Google Cloud Healthcare API. It writes the SQL and has no dependencies except HotSearch.</Description>
+    <PackageTags>$(PackageTags);bigquery;sql</PackageTags>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <None Include="README.md" Pack="true" PackagePath="/" />
+  </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="Data/*.json" LogicalName="HotSearch.BigQuery.Data.%(Filename)%(Extension)" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../HotSearch/HotSearch.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="HotSearch.BigQuery.Tests" />
+  </ItemGroup>
+</Project>

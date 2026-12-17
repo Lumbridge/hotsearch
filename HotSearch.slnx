@@ -1,10 +1,12 @@
 <Solution>
   <Folder Name="/src/">
+    <Project Path="src/HotSearch.BigQuery/HotSearch.BigQuery.csproj" />
     <Project Path="src/HotSearch.Cli/HotSearch.Cli.csproj" />
     <Project Path="src/HotSearch.Demo/HotSearch.Demo.csproj" />
     <Project Path="src/HotSearch/HotSearch.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/HotSearch.BigQuery.Tests/HotSearch.BigQuery.Tests.csproj" />
     <Project Path="tests/HotSearch.Demo.Tests/HotSearch.Demo.Tests.csproj" />
     <Project Path="tests/HotSearch.Tests/HotSearch.Tests.csproj" />
   </Folder>

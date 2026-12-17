@@ -64,7 +64,7 @@ jobs:
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
-          for project in src/HotSearch src/HotSearch.Cli; do
+          for project in src/HotSearch src/HotSearch.BigQuery src/HotSearch.Cli; do
             dotnet pack "$project" --configuration Release -p:Version="$VERSION" -p:ContinuousIntegrationBuild=true \
               --output artifacts/packages
           done
