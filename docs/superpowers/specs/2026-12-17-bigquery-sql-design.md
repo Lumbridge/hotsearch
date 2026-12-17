@@ -102,10 +102,14 @@ semi-joins, as in FHIR. The core's warning about it stays (core rule 4).
   ```csharp
   public sealed record Breakdown(ValueList<Grouping> Groups, ValueList<Measure> Measures, int? Top);
   public sealed record Grouping(string Code, DatePart? Part, string? System); // System: "by SNOMED code"
-  public sealed record Measure(MeasureKind Kind, string? Code);                // Code is null for Count
+  public sealed record Measure(MeasureKind Kind, string? Code, string? UnitSystem, string? Unit); // Code is null for Count
   public enum DatePart { Year, Month, Day }
   public enum MeasureKind { Count, Average, Smallest, Largest }
   ```
+
+  Built: `Measure` also has `UnitSystem` and `Unit`, for a unit that the sentence names. They are null when it names
+  none. A named unit with a system matches the system and the code. Without a system it matches the code or the unit
+  text, as a quantity search does.
 
 - The English parser reads breakdown sentences (below).
 - The English writer writes them. Readings then show their English. A request with a breakdown also
@@ -162,13 +166,18 @@ Rules:
      more than one part of a record, each one counts **(call)**.
    - A measure on such a parameter with no condition that picks out a part is an error.
    - A value that is not a single number, such as a Range or SampledData, is left out of the measure, with a note.
+     A value with a comparator, such as `<5`, is left out in the same way (`not-a-single-number`).
 7. A quantity measure is always also grouped by unit: the system, code and unit text as stored, never merged.
    A sentence that names a unit, such as `average value in UCUM mm[Hg]`, keeps only that unit and has no unit
    group.
 8. `top N` keeps the N groups with the largest first measure, largest first. Without it, rows are sorted by the
-   group values, with empty values last.
+   group values, with empty values last. `top N` is written after the groups. `first N` with a breakdown is an error
+   that suggests `top N`. `top N` over a quantity measure with a group for each unit ranks across the units. A note
+   says so (`ranked-across-units`).
 9. A record counts at most once in each group. A record with several values for a grouped parameter counts once
-   in each of their groups. A note says so whenever the grouped parameter can repeat.
+   in each of their groups. A note says so whenever the grouped parameter can repeat (`counts-in-each-group`). A
+   value whose output fields are all empty, such as a coding with only a display, is left out. A record with codes is
+   then never also in the none row.
 10. Records with no value for a grouped parameter form one group whose value is NULL: the "none" row.
 11. Dates are grouped as written. `2024-01-10T23:30:00-05:00` is in January 2024 and on the 10th, whatever the
     time zone. A date too short for the part, such as `1975` grouped by month, goes in the none row, with a note.
@@ -190,9 +199,14 @@ SELECT
   COUNT(DISTINCT t.id) AS count
 FROM `my-project.fhir_export.Patient` AS t
 WHERE <birthdate after 1980, by the date rules below>
-GROUP BY gender, birthdate_year
-ORDER BY gender ASC NULLS LAST, birthdate_year ASC NULLS LAST
+GROUP BY 1, 2
+ORDER BY 1 ASC NULLS LAST, 2 ASC NULLS LAST
 ```
+
+Built: `GROUP BY` and `ORDER BY` use the column positions. An output name then never meets a column of the table. A
+count is `COUNT(DISTINCT t.id)`. A measure takes one row for each record and group with an inner `SELECT DISTINCT`. It
+then groups those rows. A reference group uses typed ids. A reference that is not to a record is in the none row with
+the note `reference-not-grouped`. A canonical or uri reference path is grouped by the stored text.
 
 ### What each part of a request gives
 
@@ -453,18 +467,26 @@ breakdown sentence with FHIR output shows the `breakdown-needs-sql` error, with 
 New messages, with codes and wording left to the builder:
 
 - Error, core: a breakdown with FHIR output (`breakdown-needs-sql`).
+- Errors, core: a breakdown with no measure (`breakdown-needs-measure`), a parameter that cannot be grouped
+  (`cannot-group`) or measured (`cannot-measure`), and a sort, page size, include, other result option or several
+  types with a breakdown (`not-with-breakdown`).
+- Note, core: `by month` with no date named used one of several dates of the type (`group-date`).
 - Error: a part of the request with no SQL (`not-in-sql`).
 - Error: a column that the column list does not have.
 - Error: an extension parameter whose value field is not known (no value type in the expression and no column
   list).
-- Error: a measure on a parameter with several values for one record, with no condition that picks out a part.
+- Error: a measure on a parameter with several values for one record, with no condition that picks out a part
+  (`measure-needs-part`).
 - Warning (`extension-name-assumed`): an extension column named with no column list, whose name assumes that no
   other extension URL on that element ends the same way.
-- Note: a record with several values counts in each of their groups.
-- Note: dates too short for the grouping went in the none row.
-- Note: periods are grouped by when they start.
-- Note: Timing dates went in the none row.
-- Note: values that are not a single number, such as ranges, are left out of the measure.
+- Note: a record with several values counts in each of their groups (`counts-in-each-group`).
+- Note: dates too short for the grouping went in the none row (`date-too-short`).
+- Note: periods are grouped by when they start (`period-by-start`).
+- Note: Timing dates went in the none row (`timing-not-grouped`).
+- Note: values that are not a single number, such as ranges, are left out of the measure
+  (`not-a-single-number`).
+- Note: a reference that is not to a record is in the none row (`reference-not-grouped`).
+- Note: `top N` over a measure with a group for each unit ranks across the units (`ranked-across-units`).
 - Note: a TIMESTAMP column is compared or grouped in UTC.
 - Note: `LIMIT` keeps only the first rows. FHIR's `_count` is a page size.
 - Note: `_total`, `_format` or `_pretty` was left out.

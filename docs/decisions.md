@@ -262,7 +262,8 @@ open.
   type that has the link. When that can be almost any type, it is an error that asks for the type. After `then`, a link
   from a type to itself gives more readings (R126).
 - **R79** With several types, each must have the link or sort key.
-- **R80** `newest first` uses the same default date as a date with no name. Only "updated" uses `_lastUpdated`.
+- **R80** `newest first` uses the same default date as a date with no name. Only "updated" uses `_lastUpdated`. It
+  applies to groups too: `by month` with no date named uses that date.
 - **R81** `first 10` has the note `page-size-not-limit`. `last 10` is an error that suggests `newest first`.
 - **R82** After `only` comes a list of elements. R117 changes this: only one name that is also a true-or-false parameter
   gives two readings, `returning only active` and `with active true`. `patients, only gender` has one.
@@ -274,7 +275,8 @@ open.
 - **R168** An include for several types that brings in more than was asked for has a warning that says so. When one
   parameter links every type, it also has a `via` suggestion. It only brings in more.
 - **R169, R175** A date with no name straight after a date sort key other than the main date is ambiguous. After an
-  `only` list that ends in a date element that is not a parameter, it is `condition-in-list`. R203 extends both.
+  `only` list that ends in a date element that is not a parameter, it is `condition-in-list`. R203 extends both. They
+  apply to groups too: a date with no name straight after a date group is read as after a date sort key.
 - **R184, R192, R213** `their X` or `the X` after an inner noun (or after another include) that also links to X gets the
   warning `include-of-subject`, with a suggestion that says it the other way. "Their" can be either.
 - **R193** `including encounters`, with no `the` or `their`, is about the subject. It names no earlier record.
@@ -387,8 +389,9 @@ open.
 - **R232** `Interpret` is the core's step for outputs other than a FHIR query. It gives the requests that English
   means with their English and messages. `Translate` is `Interpret` and a FHIR query for each reading. Only for a FHIR
   query does the validator refuse a breakdown. The English of a reading is always read back as `Interpret` reads it.
-  Both keep a suggestion when the text with it gives a request as `Interpret` reads it. A suggestion that leads to a
-  breakdown is kept for a FHIR query too. Its error then says that SQL answers it.
+  The refused `or` of R143 gives its suggestion only when the text with that suggestion gives a request as `Interpret`
+  reads it. `Translate` and `Interpret` check this in the same way. For a FHIR query too a suggestion that leads to a
+  breakdown is kept. Its error then says that SQL answers it. No other suggestion is checked this way.
 - **R233** A breakdown needs a measure. `patients by gender` is an error that suggests `how many patients by gender`.
   Groups are token, string, date, reference and uri parameters of the subject. A number or quantity is measured, not
   grouped. A breakdown has one resource type and no sort, page size, include or other result option. `by` straight

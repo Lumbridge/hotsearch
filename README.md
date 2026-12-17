@@ -95,6 +95,18 @@ FROM `my-project.fhir_export.Condition` AS t
 WHERE EXISTS (SELECT 1 FROM UNNEST(t.code.coding) AS c1 WHERE c1.system = 'http://snomed.info/sct' AND c1.code = '44054006')
 ```
 
+A breakdown counts or measures by groups. Only SQL can answer it. A FHIR query cannot.
+
+```
+$ hotsearch sql "how many patients by gender" --dataset my-project.fhir_export
+SELECT
+  t.gender AS gender,
+  COUNT(DISTINCT t.id) AS count
+FROM `my-project.fhir_export.Patient` AS t
+GROUP BY 1
+ORDER BY 1 ASC NULLS LAST
+```
+
 [What the SQL covers](docs/bigquery-coverage.md) lists each part of FHIR search and its SQL or its error.
 
 ## Use from C#
