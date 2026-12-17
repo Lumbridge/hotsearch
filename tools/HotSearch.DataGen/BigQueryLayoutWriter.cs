@@ -40,6 +40,9 @@ internal sealed partial class BigQueryLayoutWriter
     private readonly SortedDictionary<string, SortedDictionary<string, LayoutField>> _types = new(StringComparer.Ordinal);
     private readonly Dictionary<string, SortedDictionary<string, LayoutField>> _resources = new(StringComparer.Ordinal);
 
+    // Why the last part could not be followed, for the summary.
+    private string _failure = "";
+
     public BigQueryLayoutWriter(StructureIndex structures)
     {
         _structures = structures;
@@ -67,7 +70,9 @@ internal sealed partial class BigQueryLayoutWriter
         }
     }
 
-    /// <summary>The parameters whose expression has no columns, as "Type.code: part", for the summary.</summary>
+    /// <summary>
+    /// The parameters whose expression has no columns, as "Type.code: part (reason)", for the summary.
+    /// </summary>
     public List<string> Unresolved { get; } = [];
 
     /// <summary>Targets that are not resource types and parameter paths with no typed id, for the summary.</summary>
@@ -256,24 +261,27 @@ internal sealed partial class BigQueryLayoutWriter
                     continue;
                 }
 
+                // One part with no columns leaves the whole parameter without columns. Fewer paths would be narrower
+                // than the FHIR search.
                 string entry;
                 var paths = new List<LayoutPath>();
                 string? unresolved = null;
                 foreach (var part in parts)
                 {
                     var resolved = Resolve(part, resource);
-                    if (resolved is null)
+                    var narrowed = resolved is null ? null : Narrow($"{resource}.{code}", resolved, declared);
+                    if (narrowed is null)
                     {
                         unresolved = part;
+                        Unresolved.Add($"{resource}.{code}: {part} ({_failure})");
                         break;
                     }
 
-                    paths.AddRange(resolved);
+                    paths.AddRange(narrowed);
                 }
 
                 if (unresolved is not null)
                 {
-                    Unresolved.Add($"{resource}.{code}: {unresolved}");
                     entry = Line(w =>
                     {
                         w.WriteStartObject();
@@ -283,7 +291,7 @@ internal sealed partial class BigQueryLayoutWriter
                 }
                 else
                 {
-                    entry = Line(w => WritePaths(w, Narrow($"{resource}.{code}", paths, declared)));
+                    entry = Line(w => WritePaths(w, paths.Distinct(PathComparer.Instance).ToList()));
                 }
 
                 if (!result.TryGetValue(resource, out var byCode))
@@ -320,16 +328,17 @@ internal sealed partial class BigQueryLayoutWriter
 
     /// <summary>
     /// A reference path keeps only the targets that the parameter declares, when it declares any. A Reference to any
-    /// type has only resourceId. Its path has no targets.
+    /// type has only resourceId. Its path has no targets. Returns null when a typed reference keeps no target: the FHIR
+    /// search would match nothing there.
     /// </summary>
-    private List<LayoutPath> Narrow(string parameter, List<LayoutPath> paths, HashSet<string> declared)
+    private List<LayoutPath>? Narrow(string parameter, List<LayoutPath> paths, HashSet<string> declared)
     {
         var narrowed = new List<LayoutPath>();
         foreach (var path in paths)
         {
-            var name = string.Join('.', path.Steps.Select(s => s.Name));
             if (path.Targets.Contains("Resource"))
             {
+                var name = string.Join('.', path.Steps.Select(s => s.Name));
                 Notes.Add($"{parameter}: {name} refers to any type and has only resourceId");
                 narrowed.Add(path with { Targets = [] });
             }
@@ -338,7 +347,7 @@ internal sealed partial class BigQueryLayoutWriter
                 var targets = path.Targets.Where(declared.Contains).ToList();
                 if (targets.Count == 0)
                 {
-                    Notes.Add($"{parameter}: {name} has no typed id for the targets the parameter declares");
+                    return Fail<List<LayoutPath>>("no typed id for the targets the parameter declares");
                 }
 
                 narrowed.Add(path with { Targets = targets });
@@ -349,7 +358,7 @@ internal sealed partial class BigQueryLayoutWriter
             }
         }
 
-        return narrowed.Distinct(PathComparer.Instance).ToList();
+        return narrowed;
     }
 
     // A place reached while following an expression: the resource it started from, the steps so far, the type
@@ -359,7 +368,8 @@ internal sealed partial class BigQueryLayoutWriter
 
     /// <summary>
     /// Follows one part of an expression through the layout. It understands element names, as(Type), ofType(Type),
-    /// "as Type", where(resolve() is Type) and where(child = 'literal'). It returns null for anything else.
+    /// "as Type", where(resolve() is Type) on a typed Reference and where(child = 'literal'). It returns null for
+    /// anything else.
     /// </summary>
     private List<LayoutPath>? Resolve(string part, string resource) =>
         Positions(part, resource)?.Select(p => new LayoutPath(p.Steps, p.Type, p.Targets)).ToList();
@@ -373,21 +383,23 @@ internal sealed partial class BigQueryLayoutWriter
         {
             // A bracketed group followed by more steps, such as (Observation.value as CodeableConcept).text.
             var group = ReadBracketed(s, ref position);
-            positions = group is null ? null : Positions(group, resource);
+            positions = group is null ? Fail<List<Position>>("unbalanced brackets") : Positions(group, resource);
         }
         else
         {
             var name = ReadName(s, ref position);
             var known = _resources.TryGetValue(name, out var root) && _structures.DerivesFrom(resource, name);
-            positions = known ? [new Position(name, [], name, [], root!)] : null;
+            positions = known
+                ? [new Position(name, [], name, [], root!)]
+                : Fail<List<Position>>($"{name} is not the resource");
         }
 
-        return positions is null ? null : Follow(s, position, positions);
+        return Follow(s, position, positions);
     }
 
-    private List<Position>? Follow(string s, int position, List<Position> positions)
+    private List<Position>? Follow(string s, int position, List<Position>? positions)
     {
-        while (true)
+        while (positions is not null)
         {
             SkipSpaces(s, ref position);
             if (position == s.Length)
@@ -402,11 +414,11 @@ internal sealed partial class BigQueryLayoutWriter
                 if (position < s.Length && s[position] == '(')
                 {
                     var argument = ReadBracketed(s, ref position);
-                    positions = argument is null ? [] : name switch
+                    positions = argument is null ? Fail<List<Position>>("unbalanced brackets") : name switch
                     {
                         "as" or "ofType" => OfType(positions, argument.Trim()),
                         "where" => Where(positions, argument.Trim()),
-                        _ => [],
+                        _ => Fail<List<Position>>($"{name}() has no column"),
                     };
                 }
                 else
@@ -422,18 +434,14 @@ internal sealed partial class BigQueryLayoutWriter
             }
             else
             {
-                // An indexer, an operator or anything else has no column.
-                return null;
-            }
-
-            if (positions.Count == 0)
-            {
-                return null;
+                return Fail<List<Position>>("an indexer or an operator has no column");
             }
         }
+
+        return null;
     }
 
-    private List<Position> Member(List<Position> positions, string name)
+    private List<Position>? Member(List<Position> positions, string name)
     {
         var next = new List<Position>();
         foreach (var at in positions)
@@ -467,7 +475,7 @@ internal sealed partial class BigQueryLayoutWriter
             }
         }
 
-        return next;
+        return next.Count > 0 ? next : Fail<List<Position>>($"{name} has no column");
     }
 
     private SortedDictionary<string, LayoutField>? FieldsAt(string resource, string path)
@@ -484,10 +492,13 @@ internal sealed partial class BigQueryLayoutWriter
     private SortedDictionary<string, LayoutField>? FieldsOf(string type) =>
         IsComplex(type) ? _types.GetValueOrDefault(type) : null;
 
-    private static List<Position> OfType(List<Position> positions, string type) =>
-        positions.Where(p => string.Equals(p.Type, type, StringComparison.OrdinalIgnoreCase)).ToList();
+    private List<Position>? OfType(List<Position> positions, string type)
+    {
+        var kept = positions.Where(p => string.Equals(p.Type, type, StringComparison.OrdinalIgnoreCase)).ToList();
+        return kept.Count > 0 ? kept : Fail<List<Position>>($"no {type} value");
+    }
 
-    private List<Position> Where(List<Position> positions, string condition)
+    private List<Position>? Where(List<Position> positions, string condition)
     {
         var resolve = ResolveIs().Match(condition);
         if (resolve.Success)
@@ -495,23 +506,32 @@ internal sealed partial class BigQueryLayoutWriter
             var target = resolve.Groups[1].Value;
             if (_structures.Get(target) is not { IsResource: true })
             {
-                return [];
+                return Fail<List<Position>>($"{target} is not a resource type");
             }
 
-            // A Reference to any type has no typed id. It stays a Reference to any type. A Reference that cannot refer
-            // to the type never matches.
-            return positions.Any(p => p.Type != "Reference")
-                ? []
-                : positions
-                    .Where(p => p.Targets.Contains("Resource") || p.Targets.Contains(target))
-                    .Select(p => p.Targets.Contains("Resource") ? p : p with { Targets = [target] })
-                    .ToList();
+            if (positions.Any(p => p.Type != "Reference"))
+            {
+                return Fail<List<Position>>("resolve() on a value that is not a Reference");
+            }
+
+            // A Reference to any type has only resourceId. Its column cannot tell the target's type.
+            if (positions.Any(p => p.Targets.Contains("Resource")))
+            {
+                return Fail<List<Position>>("resolve() on a Reference(Any) element");
+            }
+
+            // A Reference that cannot refer to the type never matches.
+            var typed = positions
+                .Where(p => p.Targets.Contains(target))
+                .Select(p => p with { Targets = [target] })
+                .ToList();
+            return typed.Count > 0 ? typed : Fail<List<Position>>($"no Reference can refer to {target}");
         }
 
         var equals = ChildEquals().Match(condition);
         if (!equals.Success)
         {
-            return [];
+            return Fail<List<Position>>("this where() is not understood");
         }
 
         var child = equals.Groups[1].Value;
@@ -524,13 +544,20 @@ internal sealed partial class BigQueryLayoutWriter
                 || !p.Fields.TryGetValue(child, out var field)
                 || field is not { Choice: false, Repeats: false, Types: [var code] } || IsComplex(code))
             {
-                return [];
+                return Fail<List<Position>>($"{child} is not one primitive value");
             }
 
             kept.Add(p with { Steps = [.. p.Steps[..^1], p.Steps[^1] with { WherePath = child, WhereEquals = value }] });
         }
 
         return kept;
+    }
+
+    private T? Fail<T>(string reason)
+        where T : class
+    {
+        _failure = reason;
+        return null;
     }
 
     private static SortedDictionary<string, SortedDictionary<string, List<string>>> Compartments(

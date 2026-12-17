@@ -55,13 +55,68 @@ public class LayoutTests
     }
 
     [Fact]
-    public void A_reference_to_any_type_has_no_targets()
+    public void Every_where_narrows_its_paths_or_leaves_the_parameter_without_sql()
     {
-        // Composition.subject.where(resolve() is Patient). Composition.subject can refer to any type. It has
-        // resourceId and no patientId.
-        var path = Assert.Single(Layout.For(FhirVersion.R4).Parameter("Composition", "patient")!.Paths!);
-        Assert.Empty(path.Targets);
-        Assert.Equal("STRING", Layout.For(FhirVersion.R4).Shape("Composition", "subject.resourceId")!.BigQueryType);
+        // A path from a where() part must carry the step condition or the one target. A path without them would match
+        // more records than the FHIR search.
+        var condition = new Regex(@"^\.where\(([a-z][A-Za-z]*) ?= ?'([^']*)'\)");
+        var resolve = new Regex(@"^\.where\(resolve\(\) is ([A-Za-z]+)\)");
+        var layout = Layout.For(FhirVersion.R4);
+        var wider = new List<string>();
+        var checkedParts = 0;
+        foreach (var type in layout.ResourceTypes)
+        foreach (var p in FhirDefinitions.For(FhirVersion.R4).ParametersFor(type))
+        {
+            if (p.Expression is not { } expression || layout.Parameter(type, p.Code)?.Paths is not { } paths)
+            {
+                continue;
+            }
+
+            foreach (var part in expression.Split(" | "))
+            {
+                var at = part.IndexOf(".where(", StringComparison.Ordinal);
+                if (at < 0)
+                {
+                    continue;
+                }
+
+                // The element names before the where(), such as subject in Composition.subject.where(...).
+                var names = part[..at].Split('.')[1..];
+                var fromPart = paths
+                    .Where(path => path.Steps.Select(s => s.Name).Take(names.Length).SequenceEqual(names))
+                    .ToList();
+                var c = condition.Match(part[at..]);
+                var r = resolve.Match(part[at..]);
+                var expected = c.Success ? new StepCondition(c.Groups[1].Value, c.Groups[2].Value) : null;
+                var narrowed = fromPart.Count > 0 && fromPart.All(path => expected is not null
+                    ? path.Steps[names.Length - 1].Where == expected
+                    : r.Success && path.Targets.SequenceEqual([r.Groups[1].Value]));
+                if (!narrowed)
+                {
+                    wider.Add($"{type}.{p.Code}");
+                }
+
+                checkedParts++;
+            }
+        }
+
+        Assert.True(wider.Count == 0, "Wider than the FHIR search: " + string.Join(", ", wider));
+        Assert.True(checkedParts > 50, $"{checkedParts} where() parts checked");
+    }
+
+    [Fact]
+    public void A_resolve_on_a_reference_to_any_type_leaves_the_parameter_without_sql()
+    {
+        // Composition.subject.where(resolve() is Patient). Composition.subject can refer to any type. Its column has
+        // resourceId and no patientId. The SQL cannot tell a Patient subject from any other.
+        var layout = Layout.For(FhirVersion.R4);
+        var patient = layout.Parameter("Composition", "patient")!;
+        Assert.Null(patient.Paths);
+        Assert.Equal("Composition.subject.where(resolve() is Patient)", patient.Unresolved);
+        Assert.Equal("STRING", layout.Shape("Composition", "subject.resourceId")!.BigQueryType);
+
+        // The subject parameter itself has no where(). Its path has no targets.
+        Assert.Empty(Assert.Single(layout.Parameter("Composition", "subject")!.Paths!).Targets);
     }
 
     [Fact]
