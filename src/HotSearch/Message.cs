@@ -493,4 +493,9 @@ public static class MessageCodes
     /// none is shown. The search itself is right.
     /// </summary>
     public const string NoEnglish = "no-english";
+
+    /// <summary>
+    /// Error: a breakdown (counts or averages by group) cannot be written as a FHIR query. SQL output can answer it.
+    /// </summary>
+    public const string BreakdownNeedsSql = "breakdown-needs-sql";
 }

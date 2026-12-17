@@ -28,8 +28,9 @@ internal static class RequestValidator
     /// True for the translator: a difference between the types searched that FHIR allows, but that would make the text
     /// mean something else on some of them, is an error (R111).
     /// </param>
+    /// <param name="forQuery">True when the output is a FHIR query. A breakdown is then an error, as no query can ask it.</param>
     internal static IReadOnlyList<(Message Message, MessageSource Source)> ValidateWithSources(
-        SearchRequest request, FhirDefinitions definitions, bool strict = false)
+        SearchRequest request, FhirDefinitions definitions, bool strict = false, bool forQuery = true)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(definitions);
@@ -38,10 +39,10 @@ internal static class RequestValidator
             throw new ArgumentException($"The request is {request.Version} but the definitions are {definitions.Version}.", nameof(definitions));
         }
 
-        return new Checker(request, definitions, strict).Run().AsReadOnly();
+        return new Checker(request, definitions, strict, forQuery).Run().AsReadOnly();
     }
 
-    private sealed class Checker(SearchRequest request, FhirDefinitions definitions, bool strict)
+    private sealed class Checker(SearchRequest request, FhirDefinitions definitions, bool strict, bool forQuery)
     {
         private readonly List<(Message Message, MessageSource Source)> _messages = [];
         private readonly VersionRules _rules = definitions.Rules;
@@ -661,6 +662,11 @@ internal static class RequestValidator
 
         private void CheckOptions(ResultOptions options)
         {
+            if (forQuery && options.Breakdown is not null)
+            {
+                Error(MessageCodes.BreakdownNeedsSql, "A FHIR query cannot count or average by group. SQL output can answer this.");
+            }
+
             foreach (var key in options.Sort)
             {
                 CheckSortKey(key);

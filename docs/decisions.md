@@ -382,6 +382,8 @@ open.
   Timing column that is present counts as a value for `:missing`.
 - **R230** With no dataset the CLI and the Demo write bare table names such as `Patient`, for a job that sets a
   default dataset. They never put in a placeholder dataset.
+- **R231** A request with a breakdown has no FHIR query. `Translate` refuses it with `breakdown-needs-sql`. The model
+  is `Breakdown` with groups, measures and a top N. A measure can name a unit.
 
 ## Tests
 

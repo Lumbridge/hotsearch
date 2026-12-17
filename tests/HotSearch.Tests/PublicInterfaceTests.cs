@@ -14,6 +14,11 @@ public class PublicInterfaceTests
         [
             "HotSearch.AllTypesScope",
             "HotSearch.BooleanValue",
+            "HotSearch.Breakdown",
+            "HotSearch.DatePart",
+            "HotSearch.Grouping",
+            "HotSearch.Measure",
+            "HotSearch.MeasureKind",
             "HotSearch.ChainStep",
             "HotSearch.CompartmentScope",
             "HotSearch.CompositeValue",

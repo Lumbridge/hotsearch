@@ -44,4 +44,7 @@ public sealed record ResultOptions
 
     /// <summary>The <c>_pretty</c> value.</summary>
     public bool? Pretty { get; init; }
+
+    /// <summary>The breakdown to compute, or null when the request has none. Only SQL output can answer one.</summary>
+    public Breakdown? Breakdown { get; init; }
 }
