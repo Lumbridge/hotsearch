@@ -23,14 +23,20 @@ namespace HotSearch.BigQuery.Writing;
 /// stored value on a bound compares as it should. An INT64 above 2^53 loses its last digits in the comparison.
 /// </para>
 /// <para>
-/// A stored value is one point. <c>sa</c> is <c>gt</c> and <c>eb</c> is <c>lt</c> there. <c>ne</c> needs a value. It is
-/// written as the two sides of the range. A NULL gives no match. A Range target has a low and a high end. A missing
-/// end is open. A Range with neither has no value. The prefixes follow <see cref="DateSql"/>'s rules for a Period.
+/// A stored value is one point. <c>gt</c>, <c>ge</c>, <c>lt</c> and <c>le</c> compare it with the number as written.
+/// <c>sa</c> is <c>gt</c> and <c>eb</c> is <c>lt</c> there. <c>eq</c> and <c>ne</c> use the range of the precision.
+/// <c>ne</c> needs a value. It is written as the two sides of the range. A NULL gives no match. A Range target has a
+/// low and a high end. A missing end is open. A Range with neither has no value.
+/// </para>
+/// <para>
+/// A Quantity with a <c>comparator</c> is a range with one open end. The SQL has a branch for each comparator. A
+/// comparator that is not one of the four matches nothing. A SimpleQuantity has no comparator column and is a point.
+/// A Range target follows the same rules as that open range.
 /// </para>
 /// <para>
 /// The unit part of a quantity: a system and a code compare <c>system</c> and <c>code</c>. A code alone compares
 /// <c>code</c> or <c>unit</c>. A number alone matches any unit. Nothing is converted. Money compares the unit with
-/// <c>currency</c>. A Quantity's stored comparator is not read. A stored <c>&lt;5</c> is compared as 5.
+/// <c>currency</c>. Money has no comparator.
 /// </para>
 /// </remarks>
 internal static partial class NumberSql
@@ -48,25 +54,47 @@ internal static partial class NumberSql
     private enum Op
     {
         AtLeast,
+        Above,
         Below,
         AtMost,
     }
 
-    // From and To are the search range [From, To). Lo and Hi are the bounds of ap, both inclusive.
+    // From and To are the search range [From, To). Value is the number itself. Lo and Hi are the bounds of ap, both
+    // inclusive.
     private enum Bound
     {
         From,
         To,
+        Value,
         Lo,
         Hi,
     }
 
+    // The stored comparator of a Quantity: none or one of the four that FHIR has.
+    private enum Comparator
+    {
+        None,
+        Less,
+        LessOrEqual,
+        GreaterOrEqual,
+        Greater,
+    }
+
+    // A rule is its terms joined with AND or OR. It can also be a test that the stored value is there or one that never
+    // matches.
+    private enum Special
+    {
+        None,
+        HasValue,
+        Never,
+    }
+
     private readonly record struct Term(Side Side, Op Op, Bound Bound);
 
-    private sealed record Rule(Term[] Terms, bool All);
+    private sealed record Rule(Term[] Terms, bool All, Special Special = Special.None);
 
-    /// <summary>A search value: its range, the ap bounds and its unit part.</summary>
-    internal sealed record SearchNumber(Prefix Prefix, decimal From, decimal To, decimal Lo, decimal Hi, string? System, string? Code);
+    /// <summary>A search value: its range, the number, the ap bounds and its unit part.</summary>
+    internal sealed record SearchNumber(Prefix Prefix, decimal From, decimal To, decimal Value, decimal Lo, decimal Hi, string? System, string? Code);
 
     /// <summary>Writes the condition for one column path.</summary>
     /// <returns>False after adding an error.</returns>
@@ -168,20 +196,20 @@ internal static partial class NumberSql
         }
 
         var prefix = read.Prefix ?? Prefix.Eq;
-        if (Bounds(read.Text, prefix) is not var (from, to, lo, hi))
+        if (Bounds(read.Text, prefix) is not var (from, to, number, lo, hi))
         {
             problem = "It is a number that SQL cannot hold here.";
             return null;
         }
 
-        return new SearchNumber(prefix, from, to, lo, hi, read.System, read.Code);
+        return new SearchNumber(prefix, from, to, number, lo, hi, read.System, read.Code);
     }
 
     private static string? Empty(string? text) => string.IsNullOrEmpty(text) ? null : text;
 
     // The range [from, to) of the written number and the ap bounds. Null when the text is not a number or it does
     // not fit a decimal.
-    private static (decimal From, decimal To, decimal Lo, decimal Hi)? Bounds(string text, Prefix prefix)
+    private static (decimal From, decimal To, decimal Value, decimal Lo, decimal Hi)? Bounds(string text, Prefix prefix)
     {
         if (NumberPattern().Match(text) is not { Success: true } match)
         {
@@ -237,7 +265,7 @@ internal static partial class NumberSql
             var tenth = prefix == Prefix.Ap ? number / 10 : 0;
             var a = prefix == Prefix.Ap ? number - tenth : 0;
             var b = prefix == Prefix.Ap ? number + tenth : 0;
-            return (checked(number - half), checked(number + half), Math.Min(a, b), Math.Max(a, b));
+            return (checked(number - half), checked(number + half), number, Math.Min(a, b), Math.Max(a, b));
         }
         catch (OverflowException)
         {
@@ -249,42 +277,24 @@ internal static partial class NumberSql
     private static void Value(WriterContext context, SqlText sql, string row, string field, Kind kind, SearchNumber search)
     {
         var range = kind == Kind.Range;
-        var rule = RuleOf(search.Prefix, point: !range);
+        var comparator = kind == Kind.Quantity && HasComparator(context, row, field);
         var unit = search.Code is not null;
-        var conjuncts = (rule.All ? rule.Terms.Length : 1) + (unit ? (range || (kind != Kind.Money && search.System is not null) ? 2 : 1) : 0);
+        var rule = range ? RangeRule(search.Prefix) : PointRule(search.Prefix, Comparator.None);
+        var numberParts = comparator || rule.Special != Special.None ? 1 : rule.All ? rule.Terms.Length : 1;
+        var conjuncts = numberParts + (unit ? (range || (kind != Kind.Money && search.System is not null) ? 2 : 1) : 0);
         if (conjuncts > 1)
         {
             sql.Sql("(");
         }
 
-        var group = !rule.All && rule.Terms.Length > 1;
-        if (group)
+        if (comparator)
         {
-            sql.Sql("(");
+            WithComparator(context, sql, row, field, search);
         }
-
-        for (var i = 0; i < rule.Terms.Length; i++)
+        else
         {
-            if (i > 0)
-            {
-                sql.Sql(rule.All ? " AND " : " OR ");
-            }
-
-            var term = rule.Terms[i];
-            var bound = BoundOf(search, term.Bound);
-            if (range)
-            {
-                RangeTerm(context, sql, row, field, term, bound);
-            }
-            else
-            {
-                Compare(sql, () => context.Column(sql, row, kind == Kind.Number ? field : PathWalk.Join(field, "value")), term.Op, bound);
-            }
-        }
-
-        if (group)
-        {
-            sql.Sql(")");
+            var stored = kind == Kind.Number ? field : PathWalk.Join(field, "value");
+            WriteRule(context, sql, row, field, stored, rule, search, range);
         }
 
         if (unit)
@@ -308,6 +318,78 @@ internal static partial class NumberSql
         }
 
         if (conjuncts > 1)
+        {
+            sql.Sql(")");
+        }
+    }
+
+    // True when the column has a comparator next to its value. A SimpleQuantity has none.
+    private static bool HasComparator(WriterContext context, string row, string field) =>
+        context.Layout.Shape(context.TableOf(row), context.FieldPath(row, PathWalk.Join(field, "comparator"))) is not null;
+
+    // One branch for each stored comparator. A comparator that is not one of the four matches nothing. A NULL is never a
+    // match: a branch that is NULL is not TRUE.
+    private static void WithComparator(WriterContext context, SqlText sql, string row, string field, SearchNumber search)
+    {
+        var comparator = PathWalk.Join(field, "comparator");
+        var stored = PathWalk.Join(field, "value");
+        sql.Sql("CASE WHEN ");
+        context.Column(sql, row, comparator).Sql(" IS NULL THEN ");
+        WriteRule(context, sql, row, field, stored, PointRule(search.Prefix, Comparator.None), search, range: false);
+        foreach (var (kind, text) in new[] { (Comparator.Less, "<"), (Comparator.LessOrEqual, "<="), (Comparator.GreaterOrEqual, ">="), (Comparator.Greater, ">") })
+        {
+            var branch = PointRule(search.Prefix, kind);
+            if (branch.Special == Special.Never)
+            {
+                continue;
+            }
+
+            sql.Sql(" WHEN ");
+            context.Column(sql, row, comparator).Sql(" = ").Value(text, SqlType.String).Sql(" THEN ");
+            WriteRule(context, sql, row, field, stored, branch, search, range: false);
+        }
+
+        sql.Sql(" ELSE FALSE END");
+    }
+
+    private static void WriteRule(WriterContext context, SqlText sql, string row, string field, string stored, Rule rule, SearchNumber search, bool range)
+    {
+        switch (rule.Special)
+        {
+            case Special.Never:
+                sql.Sql("FALSE");
+                return;
+            case Special.HasValue:
+                context.Column(sql, row, stored).Sql(" IS NOT NULL");
+                return;
+        }
+
+        var group = !rule.All && rule.Terms.Length > 1;
+        if (group)
+        {
+            sql.Sql("(");
+        }
+
+        for (var i = 0; i < rule.Terms.Length; i++)
+        {
+            if (i > 0)
+            {
+                sql.Sql(rule.All ? " AND " : " OR ");
+            }
+
+            var term = rule.Terms[i];
+            var bound = BoundOf(search, term.Bound);
+            if (range)
+            {
+                RangeTerm(context, sql, row, field, term, bound);
+            }
+            else
+            {
+                Compare(sql, () => context.Column(sql, row, stored), term.Op, bound);
+            }
+        }
+
+        if (group)
         {
             sql.Sql(")");
         }
@@ -349,7 +431,7 @@ internal static partial class NumberSql
     {
         var (own, other) = term.Side == Side.First ? ("low", "high") : ("high", "low");
         var ownField = PathWalk.Join(PathWalk.Join(field, own), "value");
-        var open = term.Side == Side.First ? term.Op != Op.AtLeast : term.Op == Op.AtLeast;
+        var open = term.Side == Side.First ? term.Op is Op.Below or Op.AtMost : term.Op is Op.AtLeast or Op.Above;
         if (open)
         {
             sql.Sql("(");
@@ -370,6 +452,7 @@ internal static partial class NumberSql
         sql.Sql(op switch
         {
             Op.AtLeast => " >= ",
+            Op.Above => " > ",
             Op.Below => " < ",
             _ => " <= ",
         });
@@ -380,34 +463,66 @@ internal static partial class NumberSql
     {
         Bound.From => search.From,
         Bound.To => search.To,
+        Bound.Value => search.Value,
         Bound.Lo => search.Lo,
         _ => search.Hi,
     };
 
-    // The prefixes on a stored range [first, last] and a search range [from, to). A stored single value is a range with
-    // the same first and last. There sa is gt and eb is lt. ge is first >= from and le is last < to.
-    private static Rule RuleOf(Prefix prefix, bool point) => (prefix, point) switch
-    {
-        (Prefix.Ge, true) => new([new(Side.First, Op.AtLeast, Bound.From)], All: true),
-        (Prefix.Le, true) => new([new(Side.Last, Op.Below, Bound.To)], All: true),
-        (Prefix.Sa, true) => RuleOf(Prefix.Gt, point: false),
-        (Prefix.Eb, true) => RuleOf(Prefix.Lt, point: false),
-        _ => RuleOf(prefix),
-    };
+    private static Rule Of(bool all, params Term[] terms) => new(terms, all);
 
-    private static Rule RuleOf(Prefix prefix) => prefix switch
-    {
-        Prefix.Eq => new([new(Side.First, Op.AtLeast, Bound.From), new(Side.Last, Op.Below, Bound.To)], All: true),
-        Prefix.Ne => new([new(Side.First, Op.Below, Bound.From), new(Side.Last, Op.AtLeast, Bound.To)], All: false),
-        Prefix.Gt => new([new(Side.Last, Op.AtLeast, Bound.To)], All: true),
-        Prefix.Lt => new([new(Side.First, Op.Below, Bound.From)], All: true),
-        Prefix.Ge => new([new(Side.First, Op.AtLeast, Bound.From), new(Side.Last, Op.AtLeast, Bound.To)], All: false),
-        Prefix.Le => new([new(Side.First, Op.Below, Bound.From), new(Side.Last, Op.Below, Bound.To)], All: false),
-        Prefix.Sa => new([new(Side.First, Op.AtLeast, Bound.To)], All: true),
-        Prefix.Eb => new([new(Side.Last, Op.Below, Bound.From)], All: true),
+    private static readonly Rule Has = new([], true, Special.HasValue);
+    private static readonly Rule Never = new([], true, Special.Never);
 
-        // ap: the range of plus or minus a tenth overlaps the stored range. Read lets no other prefix through.
-        _ => new([new(Side.First, Op.AtMost, Bound.Hi), new(Side.Last, Op.AtLeast, Bound.Lo)], All: true),
+    // The prefixes on a stored value. A value with no comparator is one point. A comparator makes it a range with one
+    // open end: < v is (-inf, v), <= v is (-inf, v], >= v is [v, inf) and > v is (v, inf). eq and ne use the range of
+    // the search value's precision. gt, ge, lt and le ask whether some stored value is greater than, at least, less
+    // than or at most the number. sa and eb ask it of every stored value. ap overlaps the number plus or minus a tenth.
+    // An open range is never inside the search range.
+    private static Rule PointRule(Prefix prefix, Comparator comparator)
+    {
+        var point = comparator == Comparator.None;
+        var below = comparator is Comparator.Less or Comparator.LessOrEqual;
+        var above = comparator is Comparator.Greater or Comparator.GreaterOrEqual;
+        return prefix switch
+        {
+            Prefix.Eq => point ? Of(true, new Term(Side.First, Op.AtLeast, Bound.From), new Term(Side.Last, Op.Below, Bound.To)) : Never,
+            Prefix.Ne => point ? Of(false, new Term(Side.First, Op.Below, Bound.From), new Term(Side.Last, Op.AtLeast, Bound.To)) : Has,
+            Prefix.Gt => below || point ? Of(true, new Term(Side.First, Op.Above, Bound.Value)) : Has,
+            Prefix.Ge => point || comparator == Comparator.LessOrEqual ? Of(true, new Term(Side.First, Op.AtLeast, Bound.Value))
+                : comparator == Comparator.Less ? Of(true, new Term(Side.First, Op.Above, Bound.Value)) : Has,
+            Prefix.Lt => above || point ? Of(true, new Term(Side.First, Op.Below, Bound.Value)) : Has,
+            Prefix.Le => point || comparator == Comparator.GreaterOrEqual ? Of(true, new Term(Side.First, Op.AtMost, Bound.Value))
+                : comparator == Comparator.Greater ? Of(true, new Term(Side.First, Op.Below, Bound.Value)) : Has,
+            Prefix.Sa => point || comparator == Comparator.GreaterOrEqual ? Of(true, new Term(Side.First, Op.Above, Bound.Value))
+                : comparator == Comparator.Greater ? Of(true, new Term(Side.First, Op.AtLeast, Bound.Value)) : Never,
+            Prefix.Eb => point || comparator == Comparator.LessOrEqual ? Of(true, new Term(Side.First, Op.Below, Bound.Value))
+                : comparator == Comparator.Less ? Of(true, new Term(Side.First, Op.AtMost, Bound.Value)) : Never,
+
+            // ap: the range of plus or minus a tenth overlaps the stored range. Read lets no other prefix through.
+            _ => comparator switch
+            {
+                Comparator.None => Of(true, new Term(Side.First, Op.AtMost, Bound.Hi), new Term(Side.Last, Op.AtLeast, Bound.Lo)),
+                Comparator.Less => Of(true, new Term(Side.First, Op.Above, Bound.Lo)),
+                Comparator.LessOrEqual => Of(true, new Term(Side.First, Op.AtLeast, Bound.Lo)),
+                Comparator.Greater => Of(true, new Term(Side.First, Op.Below, Bound.Hi)),
+                _ => Of(true, new Term(Side.First, Op.AtMost, Bound.Hi)),
+            },
+        };
+    }
+
+    // The same rules on a Range target [low, high], both ends inclusive. First is the low end and Last the high end. A
+    // missing end is open.
+    private static Rule RangeRule(Prefix prefix) => prefix switch
+    {
+        Prefix.Eq => Of(true, new Term(Side.First, Op.AtLeast, Bound.From), new Term(Side.Last, Op.Below, Bound.To)),
+        Prefix.Ne => Of(false, new Term(Side.First, Op.Below, Bound.From), new Term(Side.Last, Op.AtLeast, Bound.To)),
+        Prefix.Gt => Of(true, new Term(Side.Last, Op.Above, Bound.Value)),
+        Prefix.Ge => Of(true, new Term(Side.Last, Op.AtLeast, Bound.Value)),
+        Prefix.Lt => Of(true, new Term(Side.First, Op.Below, Bound.Value)),
+        Prefix.Le => Of(true, new Term(Side.First, Op.AtMost, Bound.Value)),
+        Prefix.Sa => Of(true, new Term(Side.First, Op.Above, Bound.Value)),
+        Prefix.Eb => Of(true, new Term(Side.Last, Op.Below, Bound.Value)),
+        _ => Of(true, new Term(Side.First, Op.AtMost, Bound.Hi), new Term(Side.Last, Op.AtLeast, Bound.Lo)),
     };
 
     private static string ModifierName(Modifier modifier) => modifier switch

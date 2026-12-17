@@ -60,12 +60,12 @@ public class NumberTests
     [InlineData("5.4", $"({Dec} >= 5.35 AND {Dec} < 5.45)")]
     [InlineData("eq5.4", $"({Dec} >= 5.35 AND {Dec} < 5.45)")]
     [InlineData("ne5.4", $"({Dec} < 5.35 OR {Dec} >= 5.45)")]
-    [InlineData("gt5.4", $"{Dec} >= 5.45")]
-    [InlineData("lt5.4", $"{Dec} < 5.35")]
-    [InlineData("ge5.4", $"{Dec} >= 5.35")]
-    [InlineData("le5.4", $"{Dec} < 5.45")]
-    [InlineData("sa5.4", $"{Dec} >= 5.45")]
-    [InlineData("eb5.4", $"{Dec} < 5.35")]
+    [InlineData("gt5.4", $"{Dec} > 5.4")]
+    [InlineData("lt5.4", $"{Dec} < 5.4")]
+    [InlineData("ge5.4", $"{Dec} >= 5.4")]
+    [InlineData("le5.4", $"{Dec} <= 5.4")]
+    [InlineData("sa5.4", $"{Dec} > 5.4")]
+    [InlineData("eb5.4", $"{Dec} < 5.4")]
     [InlineData("ap5.4", $"({Dec} <= 5.94 AND {Dec} >= 4.86)")]
     public void Every_prefix_on_a_plain_number(string value, string condition) =>
         Assert.Equal(condition, Decimal($"RiskAssessment?probability={value}"));
@@ -82,7 +82,11 @@ public class NumberTests
 
     [Fact]
     public void A_negative_value_with_a_prefix() =>
-        Assert.Equal($"{Dec} >= -5.45", Decimal("RiskAssessment?probability=ge-5.4"));
+        Assert.Equal($"{Dec} >= -5.4", Decimal("RiskAssessment?probability=ge-5.4"));
+
+    [Fact]
+    public void Gt_compares_with_the_value_itself() =>
+        Assert.Equal($"{Dec} > 100", Decimal("RiskAssessment?probability=gt100"));
 
     [Fact]
     public void An_integer_column_is_compared_with_the_same_bounds() =>
@@ -90,34 +94,103 @@ public class NumberTests
             "EXISTS (SELECT 1 FROM UNNEST(t.variant) AS c1 WHERE (c1.`end` >= 2.5 AND c1.`end` < 3.5))",
             Where("MolecularSequence?variant-end=3"));
 
+    private const string Cmp = "t.value.quantity.comparator";
+    private const string Val = "t.value.quantity.value";
+
+    [Fact]
+    public void A_quantity_with_no_comparator_is_a_point_and_any_other_matches_nothing_for_eq() =>
+        Assert.Equal(
+            $"(CASE WHEN {Cmp} IS NULL THEN {Val} >= 89.5 AND {Val} < 90.5 ELSE FALSE END)",
+            Where("Observation?value-quantity=90"));
+
+    [Fact]
+    public void Gt_reads_the_comparator() =>
+        Assert.Equal(
+            $"(CASE WHEN {Cmp} IS NULL THEN {Val} > 90 WHEN {Cmp} = '<' THEN {Val} > 90 WHEN {Cmp} = '<=' THEN {Val} > 90 "
+            + $"WHEN {Cmp} = '>=' THEN {Val} IS NOT NULL WHEN {Cmp} = '>' THEN {Val} IS NOT NULL ELSE FALSE END)",
+            Where("Observation?value-quantity=gt90"));
+
+    [Fact]
+    public void Lt_reads_the_comparator() =>
+        Assert.Equal(
+            $"(CASE WHEN {Cmp} IS NULL THEN {Val} < 90 WHEN {Cmp} = '<' THEN {Val} IS NOT NULL WHEN {Cmp} = '<=' THEN {Val} IS NOT NULL "
+            + $"WHEN {Cmp} = '>=' THEN {Val} < 90 WHEN {Cmp} = '>' THEN {Val} < 90 ELSE FALSE END)",
+            Where("Observation?value-quantity=lt90"));
+
+    [Fact]
+    public void Ap_reads_the_comparator() =>
+        Assert.Equal(
+            $"(CASE WHEN {Cmp} IS NULL THEN {Val} <= 99 AND {Val} >= 81 WHEN {Cmp} = '<' THEN {Val} > 81 WHEN {Cmp} = '<=' THEN {Val} >= 81 "
+            + $"WHEN {Cmp} = '>=' THEN {Val} <= 99 WHEN {Cmp} = '>' THEN {Val} < 99 ELSE FALSE END)",
+            Where("Observation?value-quantity=ap90"));
+
+    [Fact]
+    public void Ge_and_le_read_the_comparator()
+    {
+        Assert.Equal(
+            $"(CASE WHEN {Cmp} IS NULL THEN {Val} >= 90 WHEN {Cmp} = '<' THEN {Val} > 90 WHEN {Cmp} = '<=' THEN {Val} >= 90 "
+            + $"WHEN {Cmp} = '>=' THEN {Val} IS NOT NULL WHEN {Cmp} = '>' THEN {Val} IS NOT NULL ELSE FALSE END)",
+            Where("Observation?value-quantity=ge90"));
+        Assert.Equal(
+            $"(CASE WHEN {Cmp} IS NULL THEN {Val} <= 90 WHEN {Cmp} = '<' THEN {Val} IS NOT NULL WHEN {Cmp} = '<=' THEN {Val} IS NOT NULL "
+            + $"WHEN {Cmp} = '>=' THEN {Val} <= 90 WHEN {Cmp} = '>' THEN {Val} < 90 ELSE FALSE END)",
+            Where("Observation?value-quantity=le90"));
+    }
+
+    [Fact]
+    public void Sa_and_eb_need_every_stored_value_beyond_the_number()
+    {
+        Assert.Equal(
+            $"(CASE WHEN {Cmp} IS NULL THEN {Val} > 90 WHEN {Cmp} = '>=' THEN {Val} > 90 WHEN {Cmp} = '>' THEN {Val} >= 90 ELSE FALSE END)",
+            Where("Observation?value-quantity=sa90"));
+        Assert.Equal(
+            $"(CASE WHEN {Cmp} IS NULL THEN {Val} < 90 WHEN {Cmp} = '<' THEN {Val} <= 90 WHEN {Cmp} = '<=' THEN {Val} < 90 ELSE FALSE END)",
+            Where("Observation?value-quantity=eb90"));
+    }
+
+    [Fact]
+    public void Ne_matches_every_stored_value_that_is_not_inside_the_range() =>
+        Assert.Equal(
+            $"(CASE WHEN {Cmp} IS NULL THEN ({Val} < 89.5 OR {Val} >= 90.5) WHEN {Cmp} = '<' THEN {Val} IS NOT NULL WHEN {Cmp} = '<=' THEN {Val} IS NOT NULL "
+            + $"WHEN {Cmp} = '>=' THEN {Val} IS NOT NULL WHEN {Cmp} = '>' THEN {Val} IS NOT NULL ELSE FALSE END)",
+            Where("Observation?value-quantity=ne90"));
+
     [Fact]
     public void Several_values_are_ored() =>
         Assert.Equal(
-            "((t.quantity.value >= 2.5 AND t.quantity.value < 3.5) OR (t.quantity.value >= 6.5 AND t.quantity.value < 7.5))",
+            "(CASE WHEN t.quantity.comparator IS NULL THEN t.quantity.value >= 2.5 AND t.quantity.value < 3.5 ELSE FALSE END "
+            + "OR CASE WHEN t.quantity.comparator IS NULL THEN t.quantity.value >= 6.5 AND t.quantity.value < 7.5 ELSE FALSE END)",
             Where("ChargeItem?quantity=3,7"));
 
     [Fact]
-    public void The_whole_condition_is_exact_for_a_quantity_with_a_system() =>
+    public void The_unit_is_outside_the_comparator_cases() =>
         Assert.Equal(
-            "((t.value.quantity.value >= 5.35 AND t.value.quantity.value < 5.45 AND t.value.quantity.system = 'http://unitsofmeasure.org' AND t.value.quantity.code = 'mg'))",
+            $"((CASE WHEN {Cmp} IS NULL THEN {Val} >= 5.35 AND {Val} < 5.45 ELSE FALSE END AND t.value.quantity.system = 'http://unitsofmeasure.org' AND t.value.quantity.code = 'mg'))",
             Where("Observation?value-quantity=5.4|http://unitsofmeasure.org|mg"));
 
     [Fact]
-    public void Ne_with_a_unit_keeps_its_or_inside_brackets() =>
-        Assert.Equal(
-            "((t.length.value < 5.35 OR t.length.value >= 5.45) AND (t.length.code = 'd' OR t.length.unit = 'd'))",
+    public void A_unit_with_no_system_matches_code_or_unit_after_the_cases() =>
+        Assert.EndsWith(
+            "END AND (t.length.code = 'd' OR t.length.unit = 'd'))",
             Where("Encounter?length=ne5.4||d"));
 
     [Fact]
-    public void A_range_target_overlaps_the_search_range_and_is_open_at_a_missing_end()
+    public void A_range_target_follows_the_same_rules_with_open_ends()
     {
-        Assert.Equal($"({High} >= 5.45 OR ({High} IS NULL AND {Low} IS NOT NULL))", RangePart("RiskAssessment?probability=gt5.4"));
+        var open = $"({Low} IS NULL AND {High} IS NOT NULL)";
+        var openHigh = $"({High} IS NULL AND {Low} IS NOT NULL)";
+        Assert.Equal($"({High} > 5.4 OR {openHigh})", RangePart("RiskAssessment?probability=gt5.4"));
+        Assert.Equal($"({High} >= 5.4 OR {openHigh})", RangePart("RiskAssessment?probability=ge5.4"));
         Assert.Equal($"({Low} >= 5.35 AND {High} < 5.45)", RangePart("RiskAssessment?probability=5.4"));
-        Assert.Equal($"({Low} < 5.35 OR ({Low} IS NULL AND {High} IS NOT NULL))", RangePart("RiskAssessment?probability=lt5.4"));
-        Assert.Equal($"{Low} >= 5.45", RangePart("RiskAssessment?probability=sa5.4"));
-        Assert.Equal($"{High} < 5.35", RangePart("RiskAssessment?probability=eb5.4"));
+        Assert.Equal($"({Low} < 5.4 OR {open})", RangePart("RiskAssessment?probability=lt5.4"));
+        Assert.Equal($"({Low} <= 5.4 OR {open})", RangePart("RiskAssessment?probability=le5.4"));
+        Assert.Equal($"{Low} > 5.4", RangePart("RiskAssessment?probability=sa5.4"));
+        Assert.Equal($"{High} < 5.4", RangePart("RiskAssessment?probability=eb5.4"));
         Assert.Equal(
-            $"(({Low} <= 5.94 OR ({Low} IS NULL AND {High} IS NOT NULL)) AND ({High} >= 4.86 OR ({High} IS NULL AND {Low} IS NOT NULL)))",
+            $"(({Low} < 5.35 OR {open}) OR ({High} >= 5.45 OR {openHigh}))",
+            RangePart("RiskAssessment?probability=ne5.4"));
+        Assert.Equal(
+            $"(({Low} <= 5.94 OR {open}) AND ({High} >= 4.86 OR {openHigh}))",
             RangePart("RiskAssessment?probability=ap5.4"));
     }
 
