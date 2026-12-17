@@ -23,6 +23,7 @@ internal sealed class WriterContext
     private readonly Dictionary<string, (string Table, string FieldPath)> _rows = new(StringComparer.Ordinal);
     private readonly List<(string Table, string FieldPath)> _used = [];
     private readonly HashSet<(string Table, string FieldPath)> _usedSet = [];
+    private readonly Dictionary<(string, string), ParameterColumns> _extensionPaths = [];
     private readonly List<Message> _messages = [];
     private readonly HashSet<(Severity, string, string)> _messageSet = [];
     private int _tables = 1;
@@ -159,13 +160,34 @@ internal sealed class WriterContext
 
     /// <summary>
     /// The columns of a search parameter of a resource type. Null when none are known. It is the one place that finds
-    /// them. An extra parameter of the options has its own expression. The layout's columns are only for the
-    /// built-in one.
+    /// them. The layout has the columns of a built-in parameter. An extra parameter of the options has its own
+    /// expression. <see cref="ExtensionPaths"/> reads it for extension columns and adds the messages that it gives.
     /// </summary>
-    public ParameterColumns? Paths(string resourceType, string code) =>
-        Definition(resourceType, code) is { } definition && !_options.Translator.ExtraParameters.Contains(definition)
-            ? Layout.Parameter(resourceType, code)
-            : null;
+    public ParameterColumns? Paths(string resourceType, string code)
+    {
+        if (Definition(resourceType, code) is not { } definition)
+        {
+            return null;
+        }
+
+        if (!_options.Translator.ExtraParameters.Contains(definition))
+        {
+            return Layout.Parameter(resourceType, code);
+        }
+
+        if (!_extensionPaths.TryGetValue((resourceType, code), out var columns))
+        {
+            var messages = new List<Message>();
+            columns = ExtensionPaths.Resolve(definition, Columns, resourceType, Layout, messages);
+            _extensionPaths[(resourceType, code)] = columns;
+            foreach (var message in messages)
+            {
+                Add(message);
+            }
+        }
+
+        return columns;
+    }
 
     /// <summary>
     /// Adds a message, unless the same one is there already. A writer's message has position 0 and length 0. Its text

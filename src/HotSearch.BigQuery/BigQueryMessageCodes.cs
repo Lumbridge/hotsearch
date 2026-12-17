@@ -22,6 +22,13 @@ public static class BigQueryMessageCodes
     /// </summary>
     public const string UnknownValueField = "unknown-value-field";
 
+    /// <summary>
+    /// Warning: an extension column named with no column list. The name is the last segment of the URL. It assumes
+    /// that no other extension URL on that element ends the same way. Google names each of two such extensions after
+    /// its whole URL.
+    /// </summary>
+    public const string ExtensionNameAssumed = "extension-name-assumed";
+
     /// <summary>Note: <c>LIMIT</c> keeps only the first rows. FHIR's <c>_count</c> is a page size.</summary>
     public const string LimitNotPage = "limit-not-page";
 

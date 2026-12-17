@@ -275,6 +275,12 @@ internal sealed class RequestWriter
         }
 
         var columns = context.Paths(type, code);
+        if (columns is { Paths: null, Unresolved: null })
+        {
+            // The extension columns of the parameter gave their own error.
+            return false;
+        }
+
         if (columns?.Paths is not { Count: > 0 } paths)
         {
             return context.Error(BigQueryMessageCodes.NotInSql, columns?.Unresolved is { } part

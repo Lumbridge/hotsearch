@@ -323,9 +323,14 @@ internal static partial class NumberSql
         }
     }
 
-    // True when the column has a comparator next to its value. A SimpleQuantity has none.
-    private static bool HasComparator(WriterContext context, string row, string field) =>
-        context.Layout.Shape(context.TableOf(row), context.FieldPath(row, PathWalk.Join(field, "comparator"))) is not null;
+    // True when the column has a comparator next to its value. A SimpleQuantity has none. An extension column is not in
+    // the layout. The column list says whether its quantity has one.
+    private static bool HasComparator(WriterContext context, string row, string field)
+    {
+        var table = context.TableOf(row);
+        var comparator = context.FieldPath(row, PathWalk.Join(field, "comparator"));
+        return context.Layout.Shape(table, comparator) is not null || context.Columns?.Has(table, comparator) == true;
+    }
 
     // One branch for each stored comparator. A comparator that is not one of the four matches nothing. A NULL is never a
     // match: a branch that is NULL is not TRUE.
