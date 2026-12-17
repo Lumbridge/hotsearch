@@ -10,7 +10,7 @@ const string Usage = """
     All commands take --project <id> --location <region>.
 
       create-store --dataset <healthcare dataset> --store <fhir store>
-          Creates an R4 FHIR store. It fails if the store already exists.
+          Creates an R4 FHIR store with FHIRPath validation off. It fails if the store already exists.
       load --dataset <healthcare dataset> --store <fhir store> --bundle <file>
           Posts a transaction bundle to the store.
       export --dataset <healthcare dataset> --store <fhir store> --to <bigquery dataset>
@@ -148,6 +148,7 @@ internal sealed partial class Commands(Dictionary<string, string> options)
             ["version"] = "R4",
             ["enableUpdateCreate"] = true,
             ["disableReferentialIntegrity"] = true,
+            ["validationConfig"] = new Dictionary<string, object> { ["disableFhirpathValidation"] = true },
         });
         var (createStatus, created) = await Google.TrySendAsync(
             token, HttpMethod.Post, $"{Healthcare}/{StorePath}?fhirStoreId={Uri.EscapeDataString(Store)}", body);

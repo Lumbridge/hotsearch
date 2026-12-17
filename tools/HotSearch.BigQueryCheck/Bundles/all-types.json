@@ -240,7 +240,7 @@
       "resource": {
         "resourceType": "ChargeItemDefinition",
         "id": "min-chargeitemdefinition",
-        "url": "x",
+        "url": "http://example.org/fhir/ChargeItemDefinition/min",
         "status": "active"
       },
       "request": {
@@ -357,7 +357,7 @@
       "resource": {
         "resourceType": "CompartmentDefinition",
         "id": "min-compartmentdefinition",
-        "url": "x",
+        "url": "http://example.org/fhir/CompartmentDefinition/min",
         "name": "x",
         "status": "active",
         "code": "Device",
@@ -996,7 +996,7 @@
       "resource": {
         "resourceType": "ImplementationGuide",
         "id": "min-implementationguide",
-        "url": "x",
+        "url": "http://example.org/fhir/ImplementationGuide/min",
         "name": "x",
         "status": "active",
         "packageId": "x",
@@ -1797,7 +1797,7 @@
       "resource": {
         "resourceType": "SearchParameter",
         "id": "min-searchparameter",
-        "url": "x",
+        "url": "http://example.org/fhir/SearchParameter/min",
         "name": "x",
         "status": "active",
         "description": "x",
@@ -1867,7 +1867,7 @@
       "resource": {
         "resourceType": "StructureDefinition",
         "id": "min-structuredefinition",
-        "url": "x",
+        "url": "http://example.org/fhir/StructureDefinition/min",
         "name": "x",
         "status": "active",
         "kind": "complex-type",
@@ -1883,7 +1883,7 @@
       "resource": {
         "resourceType": "StructureMap",
         "id": "min-structuremap",
-        "url": "x",
+        "url": "http://example.org/fhir/StructureMap/min",
         "name": "x",
         "status": "active",
         "group": [
@@ -1918,7 +1918,7 @@
       "resource": {
         "resourceType": "Subscription",
         "id": "min-subscription",
-        "status": "active",
+        "status": "off",
         "reason": "x",
         "criteria": "x",
         "channel": {
@@ -2073,7 +2073,7 @@
       "resource": {
         "resourceType": "TestScript",
         "id": "min-testscript",
-        "url": "x",
+        "url": "http://example.org/fhir/TestScript/min",
         "name": "x",
         "status": "active"
       },

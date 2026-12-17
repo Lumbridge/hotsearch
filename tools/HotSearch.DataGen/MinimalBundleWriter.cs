@@ -72,7 +72,8 @@ internal static class MinimalBundleWriter
                 }
 
                 var baseName = element.Path[prefix.Length..];
-                var node = Value(structure, element, depth + 1, out var name);
+                var name = baseName;
+                var node = Override(structure, baseName, element) ?? Value(structure, element, depth + 1, out name);
                 if (node is null)
                 {
                     continue;
@@ -82,6 +83,13 @@ internal static class MinimalBundleWriter
                 target[key] = element.Repeats ? new JsonArray(node) : node;
             }
         }
+
+        // The store keeps canonical URLs unique across resource types. Cloud Healthcare API stores a Subscription only
+        // when it is off.
+        private static JsonNode? Override(StructureInfo structure, string baseName, ElementInfo element) =>
+            element.Path == structure.Type + ".url" && baseName == "url"
+                ? "http://example.org/fhir/" + structure.Type + "/min"
+                : element.Path == "Subscription.status" ? "off" : null;
 
         private JsonNode? Value(StructureInfo structure, ElementInfo element, int depth, out string choiceName)
         {
