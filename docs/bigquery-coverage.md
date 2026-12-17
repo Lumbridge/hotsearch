@@ -82,6 +82,10 @@ It never gives a query with the breakdown left out.
 - A quantity measure is also grouped by unit: the system, the code and the unit text as stored. Units are never
   merged. A sentence that names a unit, such as `average value in UCUM mm[Hg]`, keeps that unit and has no unit group.
 - A value that is not a single number is left out of a measure (`not-a-single-number`).
+- A parameter that can give several values for one record, such as `component-value-quantity`, is measured only on
+  the parts that a condition picks out. `with component code SNOMED 271649006` picks out the systolic part of a blood
+  pressure panel. With no such condition the sentence gives `measure-needs-part`. Only one condition may pick out the
+  parts. Join several codes with `or` in that condition.
 - `top 10` keeps the 10 groups with the largest first measure. When the measure is also grouped by unit the note
   `ranked-across-units` says that the units are ranked together.
 
@@ -97,6 +101,7 @@ maps the `ethnic-category` parameter of Patient to `Extension_UKCore_EthnicCateg
 | `cannot-group` | Error. A number, a quantity, a composite or a group named twice. |
 | `cannot-measure` | Error. Average, smallest or largest of a parameter that is not a number or a quantity. |
 | `not-with-breakdown` | Error. A sort, a page size, an include or several types with a breakdown. |
+| `measure-needs-part` | Error. A measure of a part with no condition that picks the part out. |
 | `group-date` | Note. The date used for `by month` and the other dates of the type. |
 | `counts-in-each-group` | Note. A record counts once in each of its groups. |
 | `reference-not-grouped` | Note. A reference to no record in the dataset is in the empty row. |
@@ -217,6 +222,32 @@ FROM (
     t.value.quantity.unit AS unit
   FROM `my-project.fhir_export.Observation` AS t
   WHERE EXISTS (SELECT 1 FROM UNNEST(t.code.coding) AS c1 WHERE c1.system = 'http://snomed.info/sct' AND c1.code = '271649006')
+) AS r
+GROUP BY 1, 2, 3, 4
+ORDER BY 1 ASC NULLS LAST, 2 ASC NULLS LAST, 3 ASC NULLS LAST, 4 ASC NULLS LAST
+```
+
+```sql
+-- average component value of observations with component code SNOMED 271649006 by month
+SELECT
+  r.date_month AS date_month,
+  r.unit_system AS unit_system,
+  r.unit_code AS unit_code,
+  r.unit AS unit,
+  AVG(r.value) AS average_component_value
+FROM (
+  SELECT DISTINCT
+    t.id AS id,
+    m1_part AS part,
+    COALESCE(IF(LENGTH(t.effective.dateTime) >= 7, SUBSTR(t.effective.dateTime, 1, 7), NULL), IF(LENGTH(t.effective.period.start) >= 7, SUBSTR(t.effective.period.start, 1, 7), NULL), FORMAT_TIMESTAMP('%Y-%m', t.effective.instant, 'UTC')) AS date_month,
+    IF(m1.value.quantity.comparator IS NULL, m1.value.quantity.value, NULL) AS value,
+    m1.value.quantity.system AS unit_system,
+    m1.value.quantity.code AS unit_code,
+    m1.value.quantity.unit AS unit
+  FROM `my-project.fhir_export.Observation` AS t
+  CROSS JOIN UNNEST(t.component) AS m1 WITH OFFSET AS m1_part
+  WHERE EXISTS (SELECT 1 FROM UNNEST(t.component) AS c1 WHERE EXISTS (SELECT 1 FROM UNNEST(c1.code.coding) AS c2 WHERE c2.system = 'http://snomed.info/sct' AND c2.code = '271649006'))
+    AND EXISTS (SELECT 1 FROM UNNEST(m1.code.coding) AS c3 WHERE c3.system = 'http://snomed.info/sct' AND c3.code = '271649006')
 ) AS r
 GROUP BY 1, 2, 3, 4
 ORDER BY 1 ASC NULLS LAST, 2 ASC NULLS LAST, 3 ASC NULLS LAST, 4 ASC NULLS LAST

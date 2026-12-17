@@ -91,6 +91,7 @@ WHERE t.subject.patientId IN (SELECT t2.id FROM `my-project.fhir_export.Patient`
                     <h2 id="by-groups-title">By groups</h2>
                     <p>Add <code>by</code> and a part of the record to count in groups. Date parts such as <code>by month</code> work too. The SQL has a <code>GROUP BY</code>. A record counts once in each group it belongs to.</p>
                     <p>A record with no value for the group is in a row of its own. Hotsearch says so in a note.</p>
+                    <p>An average, a smallest or a largest value works too. A measure of a part, such as one reading of a blood pressure panel, takes only the parts that a condition picks out.</p>
                 </div>
             </div>
             <div class="sheet">
@@ -112,6 +113,31 @@ FROM `my-project.fhir_export.Encounter` AS t
 WHERE (CASE LENGTH(t.period.start) WHEN 4 THEN SAFE.PARSE_DATE('%Y', t.period.start) WHEN 7 THEN SAFE.PARSE_DATE('%Y-%m', t.period.start) ELSE SAFE.PARSE_DATE('%Y-%m-%d', SUBSTR(t.period.start, 1, 10)) END &gt;= DATE '2024-01-01' AND CASE LENGTH(t.period.`end`) WHEN 4 THEN LAST_DAY(SAFE.PARSE_DATE('%Y', t.period.`end`), YEAR) WHEN 7 THEN LAST_DAY(SAFE.PARSE_DATE('%Y-%m', t.period.`end`), MONTH) ELSE SAFE.PARSE_DATE('%Y-%m-%d', SUBSTR(t.period.`end`, 1, 10)) END &lt; DATE '2025-01-01')
 GROUP BY 1
 ORDER BY 1 ASC NULLS LAST</code></pre></div>
+                </div>
+                <div class="row run">
+                    <div class="english"><pre class="printed"><code>average component value of observations with component code SNOMED 271649006 by month</code></pre></div>
+                    <div class="query"><span class="seam to-right" aria-hidden="true"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false"><path d="M4 12h15M13 6l6 6-6 6" /></svg></span><pre class="printed"><code>SELECT
+  r.date_month AS date_month,
+  r.unit_system AS unit_system,
+  r.unit_code AS unit_code,
+  r.unit AS unit,
+  AVG(r.value) AS average_component_value
+FROM (
+  SELECT DISTINCT
+    t.id AS id,
+    m1_part AS part,
+    COALESCE(IF(LENGTH(t.effective.dateTime) &gt;= 7, SUBSTR(t.effective.dateTime, 1, 7), NULL), IF(LENGTH(t.effective.period.start) &gt;= 7, SUBSTR(t.effective.period.start, 1, 7), NULL), FORMAT_TIMESTAMP('%Y-%m', t.effective.instant, 'UTC')) AS date_month,
+    IF(m1.value.quantity.comparator IS NULL, m1.value.quantity.value, NULL) AS value,
+    m1.value.quantity.system AS unit_system,
+    m1.value.quantity.code AS unit_code,
+    m1.value.quantity.unit AS unit
+  FROM `my-project.fhir_export.Observation` AS t
+  CROSS JOIN UNNEST(t.component) AS m1 WITH OFFSET AS m1_part
+  WHERE EXISTS (SELECT 1 FROM UNNEST(t.component) AS c1 WHERE EXISTS (SELECT 1 FROM UNNEST(c1.code.coding) AS c2 WHERE c2.system = 'http://snomed.info/sct' AND c2.code = '271649006'))
+    AND EXISTS (SELECT 1 FROM UNNEST(m1.code.coding) AS c3 WHERE c3.system = 'http://snomed.info/sct' AND c3.code = '271649006')
+) AS r
+GROUP BY 1, 2, 3, 4
+ORDER BY 1 ASC NULLS LAST, 2 ASC NULLS LAST, 3 ASC NULLS LAST, 4 ASC NULLS LAST</code></pre></div>
                 </div>
             </div>
         </section>
