@@ -1,0 +1,2 @@
+{ "mappings": [
+  { "resource": "Patient", "parameter": "ethnic-category", "type": "token", "column": "Extension_UKCore_EthnicCategory.value.codeableConcept" } ] }

@@ -17,10 +17,15 @@ const string Usage = """
           Creates the BigQuery dataset if missing. Exports with the ANALYTICS_V2 schema. Waits for the end.
       columns --to <bigquery dataset> --out <csv>
           Writes table_name,field_path,data_type for every column of the dataset.
-      dry-run --to <bigquery dataset> --queries <file>[,<file>...] [--out <tsv>]
-          Writes SQL for one criterion of every R4 search parameter and for each FHIR query in the files.
+      dry-run --to <bigquery dataset> --queries <file>[,<file>...] [--out <tsv>] [--mapping <file>]
+          Writes SQL for one criterion of every R4 search parameter and for each query in the files.
           Sends the readable SQL and the parameterized SQL of each as a free dry run. Lists every one that BigQuery
-          rejects. A line of a file is a FHIR query. A line that starts with # is ignored.
+          rejects. A line of a file is a FHIR query or an English sentence. A line that starts with # is ignored.
+          The mapping file holds column mappings, such as uk-core-mappings.json.
+      rows --to <bigquery dataset> --cases <file> [--mapping <file>]
+          Runs the readable SQL of each case and compares the rows with the expected rows. A case is an English
+          line. Then come the expected rows, one for each line (cells separated by a tab, NULL for a null). A blank
+          line ends it. Prints same or different for each case and the totals. It keeps nothing.
       compare --dataset <healthcare dataset> --store <fhir store> --to <bigquery dataset> --queries <file> [--out <tsv>]
           Runs each FHIR query of the file as a search on the store and as SQL on the export. Prints one line for each.
           It reports the resource ids that only one side finds. A _summary=count query compares the totals.
@@ -44,10 +49,17 @@ var required = args[0] switch
     "export" => ["project", "location", "dataset", "store", "to"],
     "columns" => ["project", "location", "to", "out"],
     "dry-run" => ["project", "location", "to", "queries"],
+    "rows" => ["project", "location", "to", "cases"],
     "compare" => ["project", "location", "dataset", "store", "to", "queries"],
     _ => null,
 };
-string[] optional = args[0] is "dry-run" or "compare" ? ["out"] : [];
+string[] optional = args[0] switch
+{
+    "dry-run" => ["out", "mapping"],
+    "compare" => ["out"],
+    "rows" => ["mapping"],
+    _ => [],
+};
 if (required is null)
 {
     Console.Error.WriteLine("Unknown command.");
@@ -87,6 +99,7 @@ try
         "load" => run.LoadAsync(),
         "export" => run.ExportAsync(),
         "dry-run" => run.DryRunAsync(),
+        "rows" => run.RowsAsync(),
         "compare" => run.CompareAsync(),
         _ => run.ColumnsAsync(),
     });

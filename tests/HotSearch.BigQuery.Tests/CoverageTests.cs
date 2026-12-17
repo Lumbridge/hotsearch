@@ -41,7 +41,7 @@ public class CoverageTests
         Assert.NotEmpty(examples);
         foreach (var (query, shown) in examples)
         {
-            var sql = Sql.Query(query).Sql;
+            var sql = (QueryLook.IsQuery(query) ? Sql.Query(query) : Sql.English(query, Coverage.ExampleOptions())).Sql;
             Assert.True(sql is not null, $"{query} has no SQL.");
             var written = sql!.Readable;
             var actual = shown.StartsWith("SELECT", StringComparison.Ordinal)
@@ -62,6 +62,13 @@ public class CoverageTests
 internal static class Coverage
 {
     public static string PagePath => Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../docs/bigquery-coverage.md"));
+
+    /// <summary>The mapping file of the check tool. An English example may use its mapping.</summary>
+    public static string MappingPath => Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../tools/HotSearch.BigQueryCheck/uk-core-mappings.json"));
+
+    /// <summary>The options of an English example: the dataset of the page and the UK Core mapping.</summary>
+    public static BigQueryOptions ExampleOptions() =>
+        new() { Dataset = Sql.Dataset, Mappings = ColumnMappings.Parse(File.ReadAllText(MappingPath)) };
 
     /// <summary>
     /// The names in the table of the page: rows that start with <c>| `Type.code` |</c>. A row <c>| `*.code` |</c>

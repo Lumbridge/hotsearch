@@ -1,0 +1,12 @@
+# Cases for the rows command, for the dataset of the one-record-of-each-type bundle (Bundles/all-types.json). The
+# format is the same as in breakdown-rows.txt.
+
+how many patients by gender
+NULL	1
+
+how many audit events by day
+2024-01-10	1
+
+how many slots by day
+2024-01-10	1
+

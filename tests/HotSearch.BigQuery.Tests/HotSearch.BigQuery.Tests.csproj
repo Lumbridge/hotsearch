@@ -16,6 +16,10 @@
     <None Include="Fixtures/*" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="../../src/Shared/QueryLook.cs" Link="QueryLook.cs" />
+    <Compile Include="../../tools/HotSearch.BigQueryCheck/Cases.cs" Link="Cases.cs" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="../../src/HotSearch.BigQuery/HotSearch.BigQuery.csproj" />
   </ItemGroup>
 </Project>

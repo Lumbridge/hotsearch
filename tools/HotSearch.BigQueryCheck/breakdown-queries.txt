@@ -1,0 +1,60 @@
+# English lines for dry-run: breakdowns. One per line. A line that starts with # is ignored.
+# The sentences of the design table
+how many patients by gender
+how many patients born after 1980 by gender and year of birth
+how many encounters in 2024 by month
+how many conditions with clinical status active by code
+average value of observations with code SNOMED 364075005 by month
+how many patients with a condition with code SNOMED 44054006 by gender
+how many observations by patient, top 10
+smallest and largest value of observations with code SNOMED 271649006 by patient
+how many patients by ethnic category
+average component value of observations with component code SNOMED 271649006 by month
+# Groups: token
+how many patients by active
+how many patients by language
+how many observations by status
+how many observations by SNOMED code
+how many conditions by category
+how many encounters by class
+how many patients by identifier
+# Groups: string
+how many patients by family name
+how many patients by address city
+# Groups: reference
+how many observations by subject
+how many encounters by practitioner
+how many conditions by encounter
+# Groups: uri
+how many value sets by url
+# Dates: each part
+how many patients by year of birth
+how many patients by month of birth
+how many patients by day of birth
+how many observations by month of date
+how many observations by year
+how many observations by day
+how many patients by birth date
+# Dates: a TIMESTAMP and a Period
+how many patients by month of last updated
+how many observations by day of last updated
+how many encounters by month of date
+how many encounters by year of date
+# Measures
+average value of observations with code SNOMED 271649006
+smallest value of observations with code SNOMED 271649006 by month
+largest value of observations with code SNOMED 271649006 by year
+smallest and largest value of observations with code SNOMED 364075005 by status
+# A named unit
+average value in UCUM mm[Hg] of observations with code SNOMED 271649006 by month
+average value in UCUM /min of observations with code SNOMED 364075005 by patient
+# Picked parts
+average component value of observations with component code SNOMED 271649006 by patient
+largest component value of observations with component code SNOMED 271649006 by year
+# Top N
+how many observations by status, top 3
+how many conditions by code, top 5
+average value of observations with code SNOMED 364075005 by patient, top 10
+# With a filter
+how many patients born after 1980 by gender
+how many encounters in 2024 by class and month

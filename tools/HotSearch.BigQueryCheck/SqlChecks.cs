@@ -20,7 +20,7 @@ internal sealed partial class Commands
         var skipped = new List<string>();
         foreach (var query in ParameterSamples().Concat(ReadQueries(options["queries"])))
         {
-            var translation = translator.TranslateQuery(query);
+            var translation = Translate(translator, query);
             if (translation.Sql is { } sql)
             {
                 items.Add(new Item(query, sql.Readable, sql.Parameterized, sql.Parameters));
@@ -94,6 +94,113 @@ internal sealed partial class Commands
         using (document)
         {
             return status is >= 200 and < 300 ? null : $"HTTP {status}: {Google.ErrorMessage(document)}";
+        }
+    }
+
+    // Runs the readable SQL of each case and compares its rows with the expected rows.
+    public async Task RowsAsync()
+    {
+        if (!File.Exists(options["cases"]))
+        {
+            throw new CheckException("The cases file was not found.");
+        }
+
+        var cases = Cases.Parse(File.ReadLines(options["cases"]));
+        var translator = Translator();
+        var token = await Google.TokenAsync();
+        int same = 0, different = 0;
+        foreach (var rowCase in cases)
+        {
+            string result;
+            var details = "";
+            try
+            {
+                var sql = Translate(translator, rowCase.English).Sql
+                    ?? throw new CheckException("The sentence has no SQL.");
+                var actual = await SqlTableAsync(token, sql.Readable);
+                var equal = Cases.Same(rowCase.Rows, actual);
+                result = equal ? "same" : "different";
+                if (!equal)
+                {
+                    details = $"expected [{Cases.Show(rowCase.Rows)}]; got [{Cases.Show(actual)}]";
+                }
+            }
+            catch (CheckException e)
+            {
+                result = "different";
+                details = e.Message;
+            }
+
+            if (result == "same")
+            {
+                same++;
+            }
+            else
+            {
+                different++;
+            }
+
+            Console.WriteLine($"{result,-9} {rowCase.English}  {details}");
+        }
+
+        Console.WriteLine($"{same} same. {different} different.");
+        if (different > 0)
+        {
+            throw new CheckException("Some cases gave other rows.");
+        }
+    }
+
+    // Runs the SQL. Every row, every cell as text. A null cell is null.
+    private async Task<List<string?[]>> SqlTableAsync(string token, string sql)
+    {
+        var projectId = Uri.EscapeDataString(Project);
+        var result = new List<string?[]>();
+        string? jobId = null;
+        string? pageToken = null;
+        var first = true;
+        while (true)
+        {
+            JsonDocument page;
+            if (first)
+            {
+                page = await Google.SendAsync(token, HttpMethod.Post, $"{BigQuery}/projects/{projectId}/queries", QueryBody(sql, [], false));
+                first = false;
+            }
+            else
+            {
+                var url = $"{BigQuery}/projects/{projectId}/queries/{Uri.EscapeDataString(jobId!)}"
+                    + $"?location={Uri.EscapeDataString(Location)}&maxResults={MaxRows}";
+                if (pageToken is not null)
+                {
+                    url += "&pageToken=" + Uri.EscapeDataString(pageToken);
+                }
+
+                page = await Google.SendAsync(token, HttpMethod.Get, url);
+            }
+
+            using (page)
+            {
+                var root = page.RootElement;
+                jobId ??= root.GetProperty("jobReference").GetProperty("jobId").GetString();
+                if (root.TryGetProperty("jobComplete", out var complete) && complete.ValueKind == JsonValueKind.False)
+                {
+                    pageToken = null;
+                    await Task.Delay(TimeSpan.FromSeconds(2));
+                    continue;
+                }
+
+                if (root.TryGetProperty("rows", out var rows))
+                {
+                    result.AddRange(rows.EnumerateArray().Select(r => r.GetProperty("f").EnumerateArray()
+                        .Select(c => c.GetProperty("v").ValueKind == JsonValueKind.Null ? null : c.GetProperty("v").GetString()).ToArray()));
+                }
+
+                pageToken = root.TryGetProperty("pageToken", out var next) ? next.GetString() : null;
+                if (pageToken is null)
+                {
+                    return result;
+                }
+            }
         }
     }
 
@@ -393,8 +500,18 @@ internal sealed partial class Commands
         return JsonSerializer.Serialize(body);
     }
 
-    private BigQueryTranslator Translator() =>
-        new(FhirVersion.R4, new BigQueryOptions { Dataset = $"{Project}.{Target}" });
+    // The options carry the column mappings of the --mapping file when there is one.
+    private BigQueryTranslator Translator()
+    {
+        var mappings = options.TryGetValue("mapping", out var file)
+            ? File.Exists(file) ? ColumnMappings.Parse(File.ReadAllText(file)) : throw new CheckException("The mapping file was not found.")
+            : null;
+        return new(FhirVersion.R4, new BigQueryOptions { Dataset = $"{Project}.{Target}", Mappings = mappings });
+    }
+
+    // A line is a FHIR query or English. QueryLook tells which.
+    private static BigQueryTranslation Translate(BigQueryTranslator translator, string line) =>
+        QueryLook.IsQuery(line) ? translator.TranslateQuery(line) : translator.Translate(line);
 
     private static IEnumerable<string> ReadQueries(string files) =>
         files.Split(',', StringSplitOptions.RemoveEmptyEntries).SelectMany(file =>

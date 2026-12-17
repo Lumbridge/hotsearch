@@ -54,6 +54,167 @@ FROM `my-project.fhir_export.Patient` AS t
 ORDER BY (SELECT MIN(c1.family) FROM UNNEST(t.name) AS c1) ASC NULLS LAST
 ```
 
+## Breakdowns
+
+A sentence such as `how many patients by gender` gives one `SELECT` with a `GROUP BY`. The sentence names the groups
+and the measures. The output is SQL only. The same sentence as a FHIR query gives the error `breakdown-needs-sql`.
+It never gives a query with the breakdown left out.
+
+- A breakdown needs a measure. `patients by gender` gives `breakdown-needs-measure` and suggests `how many patients
+  by gender`.
+- The measures are `how many`, `average`, `smallest`, `largest` and `smallest and largest`. The last four take a
+  number or a quantity parameter. A parameter of another type gives `cannot-measure`.
+- A group can be a token, a string, a date, a reference or a uri parameter. A number, a quantity or a composite gives
+  `cannot-group`. A group named twice gives it too.
+- A breakdown with a sort, a page size, an include or several resource types gives `not-with-breakdown`.
+- `by year`, `by month` and `by day` with no date named use the date that `newest first` would use. A type with
+  several dates gives a note, `group-date`, that names the date used and the others.
+- A date group is the date as written. A month is a calendar month. `2024-01-10T23:30:00-05:00` is in `2024-01` and
+  on the 10th. A date too short for the part, such as `1975` by month, is in the row where the group is empty
+  (`date-too-short`).
+- A Period is grouped by its start (`period-by-start`). A Timing is in the row where the group is empty
+  (`timing-not-grouped`). A TIMESTAMP column is grouped in UTC (`utc-dates`).
+- A record counts once in each of its groups. A parameter that can repeat, such as a code, gives a note,
+  `counts-in-each-group`. The counts can then add up to more than the records.
+- A record with no value is in one row where the group is `NULL`. Rows are sorted by the groups with that row last.
+- A reference group uses the ids of the records it refers to. Other references are in the empty row
+  (`reference-not-grouped`).
+- A quantity measure is also grouped by unit: the system, the code and the unit text as stored. Units are never
+  merged. A sentence that names a unit, such as `average value in UCUM mm[Hg]`, keeps that unit and has no unit group.
+- A value that is not a single number is left out of a measure (`not-a-single-number`).
+- `top 10` keeps the 10 groups with the largest first measure. When the measure is also grouped by unit the note
+  `ranked-across-units` says that the units are ranked together.
+
+The example for `by ethnic category` uses the mapping in `tools/HotSearch.BigQueryCheck/uk-core-mappings.json`. It
+maps the `ethnic-category` parameter of Patient to `Extension_UKCore_EthnicCategory.value.codeableConcept`.
+
+```sql
+-- how many patients by gender
+SELECT
+  t.gender AS gender,
+  COUNT(DISTINCT t.id) AS count
+FROM `my-project.fhir_export.Patient` AS t
+GROUP BY 1
+ORDER BY 1 ASC NULLS LAST
+```
+
+```sql
+-- how many patients born after 1980 by gender and year of birth
+SELECT
+  t.gender AS gender,
+  IF(LENGTH(t.birthDate) >= 4, SUBSTR(t.birthDate, 1, 4), NULL) AS birthdate_year,
+  COUNT(DISTINCT t.id) AS count
+FROM `my-project.fhir_export.Patient` AS t
+WHERE CASE LENGTH(t.birthDate) WHEN 4 THEN LAST_DAY(SAFE.PARSE_DATE('%Y', t.birthDate), YEAR) WHEN 7 THEN LAST_DAY(SAFE.PARSE_DATE('%Y-%m', t.birthDate), MONTH) ELSE SAFE.PARSE_DATE('%Y-%m-%d', SUBSTR(t.birthDate, 1, 10)) END >= DATE '1981-01-01'
+GROUP BY 1, 2
+ORDER BY 1 ASC NULLS LAST, 2 ASC NULLS LAST
+```
+
+```sql
+-- how many encounters in 2024 by month
+SELECT
+  IF(LENGTH(t.period.start) >= 7, SUBSTR(t.period.start, 1, 7), NULL) AS date_month,
+  COUNT(DISTINCT t.id) AS count
+FROM `my-project.fhir_export.Encounter` AS t
+WHERE (CASE LENGTH(t.period.start) WHEN 4 THEN SAFE.PARSE_DATE('%Y', t.period.start) WHEN 7 THEN SAFE.PARSE_DATE('%Y-%m', t.period.start) ELSE SAFE.PARSE_DATE('%Y-%m-%d', SUBSTR(t.period.start, 1, 10)) END >= DATE '2024-01-01' AND CASE LENGTH(t.period.`end`) WHEN 4 THEN LAST_DAY(SAFE.PARSE_DATE('%Y', t.period.`end`), YEAR) WHEN 7 THEN LAST_DAY(SAFE.PARSE_DATE('%Y-%m', t.period.`end`), MONTH) ELSE SAFE.PARSE_DATE('%Y-%m-%d', SUBSTR(t.period.`end`, 1, 10)) END < DATE '2025-01-01')
+GROUP BY 1
+ORDER BY 1 ASC NULLS LAST
+```
+
+```sql
+-- how many conditions with clinical status active by code
+SELECT
+  g1.system AS code_system,
+  g1.code AS code_code,
+  COUNT(DISTINCT t.id) AS count
+FROM `my-project.fhir_export.Condition` AS t
+LEFT JOIN UNNEST(ARRAY(SELECT AS STRUCT c1.system, c1.code FROM UNNEST(t.code.coding) AS c1 WHERE c1.system IS NOT NULL OR c1.code IS NOT NULL)) AS g1
+WHERE EXISTS (SELECT 1 FROM UNNEST(t.clinicalStatus.coding) AS c1 WHERE c1.code = 'active')
+GROUP BY 1, 2
+ORDER BY 1 ASC NULLS LAST, 2 ASC NULLS LAST
+```
+
+```sql
+-- average value of observations with code SNOMED 364075005 by month
+SELECT
+  r.date_month AS date_month,
+  r.unit_system AS unit_system,
+  r.unit_code AS unit_code,
+  r.unit AS unit,
+  AVG(r.value) AS average_value
+FROM (
+  SELECT DISTINCT
+    t.id AS id,
+    COALESCE(IF(LENGTH(t.effective.dateTime) >= 7, SUBSTR(t.effective.dateTime, 1, 7), NULL), IF(LENGTH(t.effective.period.start) >= 7, SUBSTR(t.effective.period.start, 1, 7), NULL), FORMAT_TIMESTAMP('%Y-%m', t.effective.instant, 'UTC')) AS date_month,
+    IF(t.value.quantity.comparator IS NULL, t.value.quantity.value, NULL) AS value,
+    t.value.quantity.system AS unit_system,
+    t.value.quantity.code AS unit_code,
+    t.value.quantity.unit AS unit
+  FROM `my-project.fhir_export.Observation` AS t
+  WHERE EXISTS (SELECT 1 FROM UNNEST(t.code.coding) AS c1 WHERE c1.system = 'http://snomed.info/sct' AND c1.code = '364075005')
+) AS r
+GROUP BY 1, 2, 3, 4
+ORDER BY 1 ASC NULLS LAST, 2 ASC NULLS LAST, 3 ASC NULLS LAST, 4 ASC NULLS LAST
+```
+
+```sql
+-- how many patients with a condition with code SNOMED 44054006 by gender
+SELECT
+  t.gender AS gender,
+  COUNT(DISTINCT t.id) AS count
+FROM `my-project.fhir_export.Patient` AS t
+WHERE t.id IN (SELECT t2.subject.patientId FROM `my-project.fhir_export.Condition` AS t2 WHERE t2.subject.patientId IS NOT NULL AND EXISTS (SELECT 1 FROM UNNEST(t2.code.coding) AS c1 WHERE c1.system = 'http://snomed.info/sct' AND c1.code = '44054006'))
+GROUP BY 1
+ORDER BY 1 ASC NULLS LAST
+```
+
+```sql
+-- how many observations by patient, top 10
+SELECT
+  t.subject.patientId AS patient,
+  COUNT(DISTINCT t.id) AS count
+FROM `my-project.fhir_export.Observation` AS t
+GROUP BY 1
+ORDER BY 2 DESC, 1 ASC NULLS LAST
+LIMIT 10
+```
+
+```sql
+-- smallest and largest value of observations with code SNOMED 271649006 by patient
+SELECT
+  r.patient AS patient,
+  r.unit_system AS unit_system,
+  r.unit_code AS unit_code,
+  r.unit AS unit,
+  MIN(r.value) AS smallest_value,
+  MAX(r.value) AS largest_value
+FROM (
+  SELECT DISTINCT
+    t.id AS id,
+    t.subject.patientId AS patient,
+    IF(t.value.quantity.comparator IS NULL, t.value.quantity.value, NULL) AS value,
+    t.value.quantity.system AS unit_system,
+    t.value.quantity.code AS unit_code,
+    t.value.quantity.unit AS unit
+  FROM `my-project.fhir_export.Observation` AS t
+  WHERE EXISTS (SELECT 1 FROM UNNEST(t.code.coding) AS c1 WHERE c1.system = 'http://snomed.info/sct' AND c1.code = '271649006')
+) AS r
+GROUP BY 1, 2, 3, 4
+ORDER BY 1 ASC NULLS LAST, 2 ASC NULLS LAST, 3 ASC NULLS LAST, 4 ASC NULLS LAST
+```
+
+```sql
+-- how many patients by ethnic category
+SELECT
+  g1.system AS ethnic_category_system,
+  g1.code AS ethnic_category_code,
+  COUNT(DISTINCT t.id) AS count
+FROM `my-project.fhir_export.Patient` AS t
+LEFT JOIN UNNEST(ARRAY(SELECT AS STRUCT c2.system, c2.code FROM UNNEST(t.Extension_UKCore_EthnicCategory) AS c1, UNNEST(c1.value.codeableConcept.coding) AS c2 WHERE c2.system IS NOT NULL OR c2.code IS NOT NULL)) AS g1
+GROUP BY 1, 2
+ORDER BY 1 ASC NULLS LAST, 2 ASC NULLS LAST
+```
+
 ## Search parameter types
 
 ### Token

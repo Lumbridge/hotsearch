@@ -7,6 +7,9 @@
     <EmbeddedResource Include="../../src/HotSearch.BigQuery/Data/r4.json" LogicalName="r4-layout.json" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="../../src/Shared/QueryLook.cs" Link="QueryLook.cs" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="../../src/HotSearch.BigQuery/HotSearch.BigQuery.csproj" />
   </ItemGroup>
 </Project>

@@ -1,0 +1,67 @@
+# Cases for the rows command, for the dataset of the UK Core bundle (Bundles/uk-core.json) with the mapping
+# uk-core-mappings.json. A case is an English line. Then come the expected rows, one for each line (tab-separated, NULL
+# for a null). A blank line ends it. A line that starts with # is ignored.
+
+how many patients by gender
+female	1
+
+how many patients by year of birth
+1975	1
+
+how many patients by active
+NULL	1
+
+how many patients by identifier
+https://fhir.nhs.uk/Id/nhs-number	9000000009	1
+
+how many patients by ethnic category
+https://fhir.hl7.org.uk/CodeSystem/UKCore-EthnicCategoryEngland	A	1
+
+how many observations by status
+final	4
+
+how many observations by SNOMED code
+271649006	1
+364075005	2
+75367002	1
+
+how many observations by category
+NULL	NULL	4
+
+how many observations by patient
+uk-pat-1	3
+NULL	1
+
+how many observations by patient, top 10
+uk-pat-1	3
+NULL	1
+
+how many observations by day
+2024-01-10	3
+2024-01-11	1
+
+how many observations by month
+2024-01	4
+
+how many encounters in 2024 by month
+2024-01	1
+
+how many encounters by month of date
+2024-01	1
+
+how many encounters by type
+NULL	NULL	1
+
+average value of observations with code SNOMED 364075005 by day
+2024-01-10	http://unitsofmeasure.org	/min	beats/minute	72
+2024-01-11	http://unitsofmeasure.org	/min	beats/minute	64
+
+average value of observations with code SNOMED 364075005 by month
+2024-01	http://unitsofmeasure.org	/min	beats/minute	68
+
+smallest and largest value of observations with code SNOMED 271649006 by patient
+uk-pat-1	http://unitsofmeasure.org	mm[Hg]	mmHg	128	128
+
+average component value of observations with component code SNOMED 271649006 by month
+2024-01	http://unitsofmeasure.org	mm[Hg]	mmHg	128
+
