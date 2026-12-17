@@ -229,7 +229,7 @@ By parameter type:
 | string | Starts with, ignoring case and accents, as the specification says. `:exact` is equality. `:contains` is a substring match, with `%`, `_` and `\` escaped |
 | date | The stored value as a range by its precision, compared with the search range by the specification's prefix rules. See the date rules below |
 | number, quantity | Ranges from the precision of the written value, as the specification says: `5.4` means 5.35 up to 5.45. A unit with no system matches `code` or `unit`. `ap` is plus or minus 10% |
-| reference | The typed id, such as `subject.patientId`, for a typed or relative reference. An absolute URL uses `reference`, where Google keeps it as written (check 3). A `Reference(Any)` element has only `resourceId`. How Google fills it and `type` for a relative reference is not checked yet. Until it is, a reference search on such an element is a `not-in-sql` error **(call)**. `:identifier` uses the reference's `identifier` |
+| reference | The typed id, such as `subject.patientId`, for a typed or relative reference. An absolute URL to another server uses `reference`. A `Reference(Any)` element is a `not-in-sql` error until it is checked **(call)**. See Google's layout. `:identifier` uses the reference's `identifier` |
 | uri | Equality. `:below` and `:above` are prefix tests |
 | composite | Both parts on the same element, inside one `EXISTS` |
 | `:missing` | `IS NULL` or an empty array |
@@ -260,19 +260,21 @@ A test export of synthetic R4 resources (`ANALYTICS_V2`, recursion depth 2) show
 - A Reference has `reference`, `type`, `display` and `identifier`. It also has a typed id field for each target
   type of the element: `Observation.subject` has `patientId`, `groupId`, `deviceId` and `locationId`. When a
   reference is parsed into a typed id, `reference` is NULL. `reference` keeps only what was not parsed, such as
-  `#med1` or an absolute URL. Joins use the typed ids. A `Reference(Any)` element, such as `Observation.focus`, has
-  one `resourceId` field in place of typed ids.
+  `#med1` or an absolute URL to another server. Joins use the typed ids. Whether Google parses an absolute URL on
+  the store's own base into a typed id is not checked. A `Reference(Any)` element, such as `Observation.focus`, has
+  one `resourceId` field in place of typed ids. How Google fills `resourceId` and `type` for a relative reference
+  there is not checked yet.
 - There is no `extension` column. Each extension is a column named after the last segment of its URL, with `-`
   changed to `_`. Its type is `ARRAY<STRUCT<value STRUCT<...>>>`, holding only the value types and fields that
   the data used. A nested extension becomes a nested array named by its URL, such as `ombCategory` inside a race
   extension. An extension on a primitive goes in a column named after the element with a leading underscore:
   `_birthDate.patient_birthTime.value.dateTime`. An extension on a complex element is a field of that element's
   struct: `identifier.Extension_UKCore_NHSNumberVerificationStatus`.
-- When two extension URLs on one element end with the same segment, each column is named after its whole URL
+- When two extension URLs on one element end with the same segment, each column was seen named after its whole URL
   without the scheme, with `.`, `/` and `-` changed to `_`: `http://example.org/a/shared-name` becomes
-  `example_org_a_shared_name`. They are never merged.
-- An extension whose name is the name of a core element of the same struct, such as one ending in `gender` on a
-  Patient, is not exported at all.
+  `example_org_a_shared_name`. They were not merged. Ports, `_`, query strings and `https` were not tried.
+- For an extension ending in `gender` on a Patient, no column exists for it. Whether Google drops it or merges it
+  into the core field is not known. Nested structs were not tried.
 - An extension's `valueInteger` is stored as FLOAT64.
 - `contained` is `ARRAY<STRING>` of JSON. It exists only when records had contained resources.
 - Every table has a `commitTimestamp` TIMESTAMP column, even after a batch export.
@@ -320,7 +322,7 @@ Google keeps two extensions whose URLs end the same way apart by naming each aft
 extension's column name depends on which other extensions the data holds. With a column list, Hotsearch uses
 whichever of the two names the list has. With no column list, it uses the short name, with a warning that the name
 assumes no other extension URL on that element ends the same way **(call)**. An extension whose short name is a
-core element's name is not in the export. A parameter on one is a `not-in-sql` error **(call)**.
+core element's name had no column (seen for `gender` on Patient). A parameter on one is a `not-in-sql` error **(call)**.
 
 ### Mappings
 
@@ -478,12 +480,12 @@ time.
    structs hold only the fields the data used (a coding had `code`, `display` and `system`).
 2. **Clashes.** Two extension URLs whose last segments are the same. An extension whose last segment is the name
    of a core element, such as `gender`.
-   **Done 2026-12-17.** The two are kept apart, each named after its whole URL. The `gender` extension is left out
-   of the export. See [Google's layout](#googles-layout).
+   **Done 2026-12-17.** The two were kept apart, each named after its whole URL. The `gender` extension had no
+   column. See [Google's layout](#googles-layout).
 3. **Every R4 resource type.** One synthetic record of each type. Its column list is committed as the fixture
    that the generated layout is tested against. It holds names and types only. This also shows how
    `Reference(Any)` elements and absolute URL references are stored.
-   **Done 2026-12-17.** All 146 types exported. An absolute URL stays in `reference` with the typed ids NULL. A
+   **Done 2026-12-17.** All 146 types exported. An absolute URL to another server stays in `reference` with the typed ids NULL. One on the store's own base is not checked. A
    `Reference(Any)` element has `display`, `identifier`, `reference`, `resourceId` and `type`. How a relative
    reference fills `resourceId` and `type` there needs a record with one, which this export did not have.
 4. **Streaming.** A stream from the test store, with an update and a delete. This shows the table and view
