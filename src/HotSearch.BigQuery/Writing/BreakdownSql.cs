@@ -43,7 +43,8 @@ namespace HotSearch.BigQuery.Writing;
 /// A measure of a part, such as a component of an observation, joins the parts after the table as <c>m1</c> (R241).
 /// The inner query then has one row for each record, picked part and group. The position of the part is in its
 /// <c>SELECT DISTINCT</c>. The conditions that pick out the parts are written again on <c>m1</c> after the WHERE of the
-/// request. A count next to that measure counts only the records with a picked part.
+/// request. A count next to that measure counts only the records with a picked part. A group on the measured part has
+/// no SQL.
 /// </para>
 /// </remarks>
 internal static class BreakdownSql
@@ -62,12 +63,15 @@ internal static class BreakdownSql
         var names = new OutputNames();
         var groups = new List<Column>();
         var joins = new List<(GroupSql.Group Group, string Alias)>();
+        var read = new List<GroupSql.Group>();
         foreach (var grouping in breakdown.Groups)
         {
             if (GroupSql.Read(context, row, grouping) is not { } group)
             {
                 continue;
             }
+
+            read.Add(group);
 
             string? join = null;
             if (group.Form == GroupSql.Form.Join)
@@ -91,7 +95,8 @@ internal static class BreakdownSql
             context.Error(BigQueryMessageCodes.NotInSql, "A measure of a kind that is not known has no SQL.");
         }
 
-        if (!unknown && measures.Count > 0 && MeasureSql.Read(context, row, measures, request.Criteria) is { } measured)
+        if (!unknown && measures.Count > 0 && MeasureSql.Read(context, row, measures, request.Criteria) is { } measured
+            && MeasureSql.TryCheckGroups(context, measured, read))
         {
             WriteMeasures(context, request, type, row, breakdown, measured, groups, joins, names, sql);
         }

@@ -251,7 +251,7 @@ public class MeasureTests
             + "    IF(m1.value.quantity.comparator IS NULL, m1.value.quantity.value, NULL) AS value,\n"
             + "    m1.value.quantity.system AS unit_system,\n    m1.value.quantity.code AS unit_code,\n    m1.value.quantity.unit AS unit\n"
             + "  FROM `my-project.fhir_export.Observation` AS t\n"
-            + "  JOIN UNNEST(t.component) AS m1 WITH OFFSET AS m1_part\n  WHERE ",
+            + "  CROSS JOIN UNNEST(t.component) AS m1 WITH OFFSET AS m1_part\n  WHERE ",
             readable);
         Assert.EndsWith(
             InnerWhere("observations with component code SNOMED 271649006")
@@ -274,7 +274,7 @@ public class MeasureTests
             + "    IF(m1.value.quantity.comparator IS NULL, m1.value.quantity.value, NULL) AS value,\n"
             + "    m1.value.quantity.system AS unit_system,\n    m1.value.quantity.code AS unit_code,\n    m1.value.quantity.unit AS unit\n"
             + "  FROM `my-project.fhir_export.Observation` AS t\n"
-            + "  JOIN UNNEST(t.component) AS m1 WITH OFFSET AS m1_part\n"
+            + "  CROSS JOIN UNNEST(t.component) AS m1 WITH OFFSET AS m1_part\n"
             + "  WHERE EXISTS (SELECT 1 FROM UNNEST(t.component) AS c1 WHERE EXISTS (SELECT 1 FROM UNNEST(c1.code.coding) AS c2 WHERE c2.system = 'http://snomed.info/sct' AND c2.code = '271649006'))\n"
             + "    AND EXISTS (SELECT 1 FROM UNNEST(m1.code.coding) AS c3 WHERE c3.system = 'http://snomed.info/sct' AND c3.code = '271649006')\n"
             + ") AS r\nGROUP BY 1, 2, 3\nORDER BY 1 ASC NULLS LAST, 2 ASC NULLS LAST, 3 ASC NULLS LAST",
@@ -289,7 +289,7 @@ public class MeasureTests
     {
         var readable = Success("average component value of observations with component code SNOMED 271649006 and component value over 100").Sql!.Readable;
 
-        Assert.Contains("\n  JOIN UNNEST(t.component) AS m1 WITH OFFSET AS m1_part\n", readable, StringComparison.Ordinal);
+        Assert.Contains("\n  CROSS JOIN UNNEST(t.component) AS m1 WITH OFFSET AS m1_part\n", readable, StringComparison.Ordinal);
         Assert.EndsWith(
             InnerWhere("observations with component code SNOMED 271649006 and component value over 100")
             + "\n    AND EXISTS (SELECT 1 FROM UNNEST(m1.code.coding) AS c3 WHERE c3.system = 'http://snomed.info/sct' AND c3.code = '271649006')"
@@ -349,6 +349,34 @@ public class MeasureTests
         Assert.Null(result.Sql);
         var error = Assert.Single(result.Messages, m => m.Severity == Severity.Error);
         Assert.Equal(BigQueryMessageCodes.MeasureNeedsPart, error.Code);
+    }
+
+    // A group by a parameter on the measured part would group each record by the codes of all its components. The
+    // value of the picked part would then be in the row of another component's code.
+    [Theory]
+    [InlineData("average component value of observations with component code SNOMED 271649006 by component code", "component-code")]
+    [InlineData("average component value of observations with component code SNOMED 271649006 by combo code", "combo-code")]
+    public void A_group_on_the_measured_part_is_not_in_sql(string text, string group)
+    {
+        var result = Sql.English(text);
+
+        Assert.Equal(Outcome.Failed, result.Outcome);
+        Assert.Null(result.Sql);
+        var error = Assert.Single(result.Messages, m => m.Severity == Severity.Error);
+        Assert.Equal(
+            (BigQueryMessageCodes.NotInSql, $"A group by {group} has no SQL. A group on the measured part of component-value-quantity is not in SQL."),
+            (error.Code, error.Text));
+        Assert.DoesNotContain("271649006", error.Text, StringComparison.Ordinal);
+    }
+
+    // A group on the record, such as its code, is not on the part.
+    [Fact]
+    public void A_group_on_the_record_keeps_a_picked_part()
+    {
+        var readable = Success("average component value of observations with component code SNOMED 271649006 by code").Sql!.Readable;
+
+        Assert.Contains("\n  CROSS JOIN UNNEST(t.component) AS m1 WITH OFFSET AS m1_part\n  LEFT JOIN UNNEST(", readable, StringComparison.Ordinal);
+        Assert.Contains("\n    t.id AS id,\n    m1_part AS part,\n    g1.system AS code_system,\n", readable, StringComparison.Ordinal);
     }
 
     // combo-value-quantity is the observation's own value or the value of a component. A record can have both.

@@ -28,11 +28,12 @@ namespace HotSearch.BigQuery.Writing;
 /// measured only on the parts that a condition on the same part picks out (R241). The part is the steps of the path up
 /// to its first repeating step, such as <c>component</c>. A condition picks out a part when it is a parameter with no
 /// chain, <c>_has</c> or modifier whose paths all start with those steps, such as <c>component-code</c>. The inner
-/// query joins the parts: <c>JOIN UNNEST(t.component) AS m1 WITH OFFSET AS m1_part</c>. The position <c>m1_part</c>
-/// is in its <c>SELECT DISTINCT</c>. Two picked parts with the same value then both count. The value and the unit are
-/// read below <c>m1</c>. Each picking condition is written again on <c>m1</c> with its paths below the part. It stays a
-/// condition on the record too. With no picking condition the measure is an error, <c>measure-needs-part</c>. Its
-/// message names a parameter on the part and never a value.
+/// query joins the parts: <c>CROSS JOIN UNNEST(t.component) AS m1 WITH OFFSET AS m1_part</c>. The position
+/// <c>m1_part</c> is in its <c>SELECT DISTINCT</c>. Two picked parts with the same value then both count. The value and
+/// the unit are read below <c>m1</c>. Each picking condition is written again on <c>m1</c> with its paths below the
+/// part. It stays a condition on the record too. With no picking condition the measure is an error,
+/// <c>measure-needs-part</c>. Its message names a parameter on the part and never a value. A group on the measured
+/// part, such as by component-code, has no SQL for now. It would group each record by the values of all its parts.
 /// </para>
 /// <para>
 /// A part with a repeating step below it can give several values. So can paths that are not one choice element. Paths
@@ -267,7 +268,7 @@ internal static class MeasureSql
             .FirstOrDefault()?.Code;
 
     // True when a path starts with the steps of a part.
-    private static bool On(ColumnPath path, List<ColumnStep> steps) =>
+    private static bool On(ColumnPath path, IReadOnlyList<ColumnStep> steps) =>
         path.Steps.Count >= steps.Count && path.Steps.Take(steps.Count).SequenceEqual(steps);
 
     /// <summary>Writes the value of a record or of a part: one number or NULL.</summary>
@@ -303,12 +304,32 @@ internal static class MeasureSql
         NumberSql.UnitCondition(sql, measured.Kind, measured.UnitSystem, measured.Unit!, brackets: false, field => WriteUnit(context, row, measured, field, sql));
 
     /// <summary>
-    /// Writes the join of the parts after the table: <c>JOIN UNNEST(t.component) AS m1 WITH OFFSET AS m1_part</c>. Call
-    /// it only when the measure has a part.
+    /// Checks that no group is on the measured part. Such a group would group each record by the values of all its
+    /// parts and not of the picked one. A group with one path on the part, such as combo-code, is on it too.
+    /// </summary>
+    /// <returns>False after adding an error.</returns>
+    internal static bool TryCheckGroups(WriterContext context, Measured measured, IReadOnlyList<GroupSql.Group> groups)
+    {
+        var off = true;
+        foreach (var group in groups)
+        {
+            if (measured.Part is { } part && group.Values.Any(v => On(v.Path, part.Steps)))
+            {
+                off = context.Error(BigQueryMessageCodes.NotInSql,
+                    $"A group by {group.Code} has no SQL. A group on the measured part of {measured.Code} is not in SQL.");
+            }
+        }
+
+        return off;
+    }
+
+    /// <summary>
+    /// Writes the join of the parts after the table, such as
+    /// <c>CROSS JOIN UNNEST(t.component) AS m1 WITH OFFSET AS m1_part</c>. Call it only when the measure has a part.
     /// </summary>
     internal static void WriteJoin(WriterContext context, string row, Measured measured, SqlText sql)
     {
-        sql.Sql("\nJOIN UNNEST(");
+        sql.Sql("\nCROSS JOIN UNNEST(");
         context.Column(sql, row, FieldOf(measured.Part!.Steps)).Sql($") AS {PartRow} WITH OFFSET AS {PartOffset}");
     }
 
