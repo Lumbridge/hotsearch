@@ -107,7 +107,7 @@ semi-joins, as in FHIR. The core's warning about it stays (core rule 4).
   public enum MeasureKind { Count, Average, Smallest, Largest }
   ```
 
-  Built: `Measure` also has `UnitSystem` and `Unit`, for a unit that the sentence names. They are null when it names
+  `Measure` also has `UnitSystem` and `Unit`, for a unit that the sentence names. They are null when it names
   none. A named unit with a system matches the system and the code. Without a system it matches the code or the unit
   text, as a quantity search does.
 
@@ -171,8 +171,8 @@ Rules:
    A sentence that names a unit, such as `average value in UCUM mm[Hg]`, keeps only that unit and has no unit
    group.
 8. `top N` keeps the N groups with the largest first measure, largest first. Without it, rows are sorted by the
-   group values, with empty values last. `top N` is written after the groups. `first N` with a breakdown is an error
-   that suggests `top N`. `top N` over a quantity measure with a group for each unit ranks across the units. A note
+   group values, with empty values last. `top N` is written after the groups. `first N` with a breakdown is an error.
+   It suggests `top N` when it comes after the groups. `top N` over a quantity measure with a group for each unit ranks across the units. A note
    says so (`ranked-across-units`).
 9. A record counts at most once in each group. A record with several values for a grouped parameter counts once
    in each of their groups. A note says so whenever the grouped parameter can repeat (`counts-in-each-group`). A
@@ -203,7 +203,7 @@ GROUP BY 1, 2
 ORDER BY 1 ASC NULLS LAST, 2 ASC NULLS LAST
 ```
 
-Built: `GROUP BY` and `ORDER BY` use the column positions. An output name then never meets a column of the table. A
+The SQL: `GROUP BY` and `ORDER BY` use the column positions. An output name then never meets a column of the table. A
 count is `COUNT(DISTINCT t.id)`. A measure takes one row for each record and group with an inner `SELECT DISTINCT`. It
 then groups those rows. A reference group uses typed ids. A reference that is not to a record is in the none row with
 the note `reference-not-grouped`. A canonical or uri reference path is grouped by the stored text.
@@ -468,8 +468,9 @@ New messages, with codes and wording left to the builder:
 
 - Error, core: a breakdown with FHIR output (`breakdown-needs-sql`).
 - Errors, core: a breakdown with no measure (`breakdown-needs-measure`), a parameter that cannot be grouped
-  (`cannot-group`) or measured (`cannot-measure`), and a sort, page size, include, other result option or several
-  types with a breakdown (`not-with-breakdown`).
+  (`cannot-group`) or measured (`cannot-measure`).
+- Error, core: a sort, page size, include, other result option or several types with a breakdown
+  (`not-with-breakdown`).
 - Note, core: `by month` with no date named used one of several dates of the type (`group-date`).
 - Error: a part of the request with no SQL (`not-in-sql`).
 - Error: a column that the column list does not have.

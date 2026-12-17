@@ -83,7 +83,7 @@ The sentence forms:
 - `in <unit>` after the parameter keeps one unit: `average value in mm[Hg] of observations`. With a system such as
   `UCUM mm[Hg]` the system and the code must match. Without a system the code or the unit text matches.
 - `top 10` after the groups keeps the 10 largest. It comes last: `how many conditions by SNOMED code, top 10`. A
-  `first 10` with a breakdown is an error that suggests `top 10`.
+  `first 10` with a breakdown is an error. It suggests `top 10` when it comes after the groups.
 
 A breakdown has one resource type. It has no sort, page size, include or other result option. A parameter that is a
 number or a quantity is measured and not grouped. `patients by gender` with no count or measure is an error that
