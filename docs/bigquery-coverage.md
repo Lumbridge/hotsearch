@@ -256,7 +256,8 @@ A search of every type in a compartment (`Patient/1/*`) has no SQL.
 ## Where Google's FHIR search differs
 
 The SQL finds what R4 says a search finds. The search of a Google FHIR store does not always do the same. The check
-tool runs a search on a store and the SQL on its export and compares the ids. These are the differences found.
+tool runs a search on a store and the readable SQL on its export and compares the ids. The parameterized SQL is
+only checked as a dry run. These are the differences found.
 Each one is a fact about Google's search. Where the SQL follows a design choice, the item says so.
 
 1. **Date prefixes.** Google supports `eq`, `ne`, `lt`, `le`, `gt` and `ge` on a date. It rejects `sa`, `eb` and `ap`
@@ -265,7 +266,9 @@ Each one is a fact about Google's search. Where the SQL follows a design choice,
 3. **`_summary=count`.** Google rejects it. A search with `_total=accurate` and `_count=1` gives the same total.
    The SQL gives the count.
 4. **Compartment search.** Google has no search by path such as `Patient/uk-pat-1/Observation`. It answers 404.
-   `Observation?patient=uk-pat-1` finds the same resources. The SQL writes the compartment as that condition.
+   The check tool searches once for each parameter that puts the type in the compartment. For Observation that is
+   `subject` and `performer`. It joins the ids. The SQL writes the compartment as those
+   conditions joined with OR.
 5. **Time zones.** Google compares a date with a stored date-time in UTC. `Observation?date=2024-01-10` does not
    find a value stored as `2024-01-10T23:30:00-05:00`. `date=2024-01-11` does. The SQL compares a search with no
    time against the stored date as written. It finds that value for `2024-01-10`. This is a design choice. See

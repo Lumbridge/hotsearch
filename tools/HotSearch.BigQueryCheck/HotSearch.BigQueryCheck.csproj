@@ -4,6 +4,9 @@
     <IsPackable>false</IsPackable>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="../../src/HotSearch.BigQuery/Data/r4.json" LogicalName="r4-layout.json" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="../../src/HotSearch.BigQuery/HotSearch.BigQuery.csproj" />
   </ItemGroup>
 </Project>

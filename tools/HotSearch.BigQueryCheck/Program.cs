@@ -24,6 +24,8 @@ const string Usage = """
       compare --dataset <healthcare dataset> --store <fhir store> --to <bigquery dataset> --queries <file> [--out <tsv>]
           Runs each FHIR query of the file as a search on the store and as SQL on the export. Prints one line for each.
           It reports the resource ids that only one side finds. A _summary=count query compares the totals.
+          Only the readable SQL is run. The parameterized SQL is checked by dry-run only.
+          A compartment path is searched as one search for each parameter of the compartment. The ids are joined.
 
     Sign in first with: gcloud auth login
     """;

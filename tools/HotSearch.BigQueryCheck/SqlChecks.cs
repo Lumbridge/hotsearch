@@ -192,24 +192,64 @@ internal sealed partial class Commands
     }
 
     // One FHIR search. A count query gives the total as the only item. With _count only the first page is read.
+    // Google's store has no compartment search by path. Patient/id/Type is searched once for each parameter that puts
+    // the type in the Patient compartment: Type?code=Patient/id. The ids are joined. This is what the SQL of a
+    // compartment writes. A count of a compartment is the number of distinct ids. With _count each search reads its
+    // first page only.
     private async Task<List<string>> FhirSearchAsync(string token, string query, bool count)
     {
         var split = query.IndexOf('?', StringComparison.Ordinal);
         var path = split < 0 ? query : query[..split];
         var pairs = split < 0 ? [] : query[(split + 1)..].Split('&', StringSplitOptions.RemoveEmptyEntries);
-
-        // Google's store has no compartment search by path. Patient/id/Type is searched as Type?patient=id.
         var parts = path.Split('/');
-        if (parts.Length == 3 && parts[0] == "Patient")
+        if (parts.Length == 1)
         {
-            path = parts[2];
-            pairs = ["patient=" + parts[1], .. pairs];
+            return await FhirSearchAsync(token, path, pairs, count, query.Contains("_count=", StringComparison.Ordinal));
         }
-        else if (parts.Length > 1)
+
+        if (parts.Length != 3 || parts[0] != "Patient")
         {
             throw new CheckException("This tool cannot search that compartment on the store.");
         }
 
+        var codes = CompartmentCodes(parts[0], parts[2]);
+        if (codes.Count == 0)
+        {
+            throw new CheckException("The type is not in that compartment.");
+        }
+
+        var rest = pairs.Where(p => p != "_summary=count").ToArray();
+        var firstPageOnly = query.Contains("_count=", StringComparison.Ordinal);
+        var ids = new List<string>();
+        foreach (var code in codes)
+        {
+            var own = code == "{def}" ? "_id=" + parts[1] : code + "=" + parts[0] + "/" + parts[1];
+            foreach (var id in await FhirSearchAsync(token, parts[2], [own, .. rest], false, firstPageOnly))
+            {
+                if (!ids.Contains(id))
+                {
+                    ids.Add(id);
+                }
+            }
+        }
+
+        return count ? [ids.Count.ToString(System.Globalization.CultureInfo.InvariantCulture)] : ids;
+    }
+
+    // The parameters that put a type in a compartment, from the layout file of the library (embedded in this tool).
+    private static List<string> CompartmentCodes(string compartment, string type)
+    {
+        using var stream = typeof(Commands).Assembly.GetManifestResourceStream("r4-layout.json")
+            ?? throw new CheckException("The layout file is missing from the tool.");
+        using var layout = JsonDocument.Parse(stream);
+        return layout.RootElement.GetProperty("compartments").TryGetProperty(compartment, out var members)
+            && members.TryGetProperty(type, out var codes)
+            ? [.. codes.EnumerateArray().Select(c => c.GetString()!)]
+            : [];
+    }
+
+    private async Task<List<string>> FhirSearchAsync(string token, string path, string[] pairs, bool count, bool firstPageOnly)
+    {
         // Google's store does not support _summary=count. A page of one with an accurate total gives the same number.
         if (count)
         {
@@ -222,7 +262,7 @@ internal sealed partial class Commands
             return eq < 0 ? Uri.EscapeDataString(p) : Uri.EscapeDataString(p[..eq]) + "=" + Uri.EscapeDataString(p[(eq + 1)..]);
         }));
         var url = $"{Healthcare}/{StorePath}/{Uri.EscapeDataString(Store)}/fhir/{path}" + (encoded.Length > 0 ? "?" + encoded : "");
-        var firstPageOnly = count || query.Contains("_count=", StringComparison.Ordinal);
+        firstPageOnly |= count;
         var ids = new List<string>();
         while (url is not null)
         {
