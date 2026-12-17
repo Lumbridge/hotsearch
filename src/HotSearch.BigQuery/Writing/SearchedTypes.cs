@@ -16,7 +16,7 @@ internal enum TypeSearch
 }
 
 /// <summary>
-/// The one place that says which types of a choice a parameter type searches. The writers keep the types that they
+/// The one place that says which types of a choice a parameter type searches (R229). The writers keep the types that they
 /// write. <c>:missing</c> and the left-out warning read this class. A path of a type that FHIR does not search is
 /// dropped with no message. Only a type that FHIR searches and SQL cannot gets a warning. <c>:missing</c> counts a
 /// path of either of the two searched kinds and never the third.

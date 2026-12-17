@@ -216,10 +216,14 @@ table name stands alone, for a job that sets a default dataset **(call)**.
 | `_id`, `_lastUpdated`, `_tag`, `_profile`, `_security`, `_source` | The `id` and `meta` columns |
 
 These are errors, with a new code `not-in-sql`, because SQL on Google's tables cannot give them or because they
-need terminology **(call)**: `_include` and `_revinclude` on records, `_contained`, `_containedType`, `_summary` other than
-`count`, `_content`, `_text`, `_list`, `_query`, `near`, `_graph`, `_score`, and `:in`, `:not-in`, `:above` and
-`:below` on tokens. `_total`, `_format` and `_pretty` do not change the match. They are left out of the SQL, with
-a note. So are `_include` and `_revinclude` on a count, which brings in nothing.
+need terminology **(call)**: `_include` and `_revinclude` on records, `_contained`, `_containedType`, `_summary`
+other than `count`, `_content`, `_text`, `_list`, `_query`, `near`, `_graph`, `_score`, and `:in`, `:not-in`,
+`:above` and `:below` on tokens. `_total`, `_format` and `_pretty` do not change the match. They are left out of
+the SQL, with a note. So are `_include` and `_revinclude` on a count, which brings in nothing.
+
+A column path of a type that FHIR does not search for the parameter's type is left out with no message, such as a
+string, an Age or a Range for a date. A path of a type that FHIR searches and SQL cannot, such as a Timing for a date,
+is left out with a warning **(call)**.
 
 By parameter type:
 
@@ -232,7 +236,7 @@ By parameter type:
 | reference | The typed id, such as `subject.patientId`, for a typed or relative reference. An absolute URL to another server uses `reference`. A `Reference(Any)` element is a `not-in-sql` error until it is checked **(call)**. See Google's layout. `:identifier` uses the reference's `identifier` |
 | uri | Equality. `:below` and `:above` work on path segments: `http://a/b` is below `http://a` and `http://ab` is not |
 | composite | Both parts on the same element, inside one `EXISTS` |
-| `:missing` | `IS NULL` or an empty array. On a reference narrowed to some types, an absolute URL to an allowed type counts as a value |
+| `:missing` | `IS NULL` or an empty array. Only the paths of the types that FHIR searches for the parameter count. A Timing column counts for a date. A `string` for a date does not. On a reference narrowed to some types, an absolute URL to an allowed type counts as a value |
 
 Date rules:
 
@@ -320,8 +324,9 @@ error that asks for the column list or a mapping **(call)**.
 
 Google keeps two extensions whose URLs end the same way apart by naming each after its whole URL (check 2). So an
 extension's column name depends on which other extensions the data holds. With a column list, Hotsearch uses
-whichever of the two names the list has. With no column list, it uses the short name, with the warning `extension-name-assumed`. The warning says that the name assumes
-no other extension URL on that element ends the same way **(call)**. An extension whose short name is a
+whichever of the two names the list has. With no column list, it uses the short name, with the warning
+`extension-name-assumed`. The warning says that the name assumes no other extension URL on that element ends the
+same way **(call)**. An extension whose short name is a
 core element's name had no column (seen for `gender` on Patient). A parameter on one is a `not-in-sql` error **(call)**.
 
 ### Mappings
@@ -453,8 +458,8 @@ New messages, with codes and wording left to the builder:
 - Error: an extension parameter whose value field is not known (no value type in the expression and no column
   list).
 - Error: a measure on a parameter with several values for one record, with no condition that picks out a part.
-- Warning (`extension-name-assumed`): an extension column named with no column list, whose name assumes that no other extension URL on that
-  element ends the same way.
+- Warning (`extension-name-assumed`): an extension column named with no column list, whose name assumes that no
+  other extension URL on that element ends the same way.
 - Note: a record with several values counts in each of their groups.
 - Note: dates too short for the grouping went in the none row.
 - Note: periods are grouped by when they start.
@@ -485,9 +490,10 @@ time.
 3. **Every R4 resource type.** One synthetic record of each type. Its column list is committed as the fixture
    that the generated layout is tested against. It holds names and types only. This also shows how
    `Reference(Any)` elements and absolute URL references are stored.
-   **Done 2026-12-17.** All 146 types exported. An absolute URL to another server stays in `reference` with the typed ids NULL. One on the store's own base is not checked. A
-   `Reference(Any)` element has `display`, `identifier`, `reference`, `resourceId` and `type`. How a relative
-   reference fills `resourceId` and `type` there needs a record with one, which this export did not have.
+   **Done 2026-12-17.** All 146 types exported. An absolute URL to another server stays in `reference` with the
+   typed ids NULL. One on the store's own base is not checked. A `Reference(Any)` element has `display`,
+   `identifier`, `reference`, `resourceId` and `type`. How a relative reference fills `resourceId` and `type` there
+   needs a record with one, which this export did not have.
 4. **Streaming.** A stream from the test store, with an update and a delete. This shows the table and view
    names, history rows and deletes.
 5. **STU3 and R5.** One test export of each, before that version ships.

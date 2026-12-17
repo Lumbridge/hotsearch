@@ -147,7 +147,7 @@ internal sealed class WriterContext
     public int UsedMark() => _used.Count;
 
     /// <summary>
-    /// Forgets the columns used after the mark. A writer calls it with the text it takes out, so that
+    /// Forgets the columns used after the mark. A writer calls it with the text it takes out. Then
     /// <see cref="UsedColumns"/> lists only the columns of the SQL that is kept.
     /// </summary>
     public void ResetUsed(int mark)

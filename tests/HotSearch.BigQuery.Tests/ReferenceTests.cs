@@ -40,7 +40,7 @@ public class ReferenceTests
         Assert.Contains("t.subject.identifier.system = 'https://fhir.nhs.uk/Id/nhs-number'",
             Sql.Query("Observation?subject:identifier=https://fhir.nhs.uk/Id/nhs-number|9000000009").Sql!.Readable);
 
-    // Ruling AE: every link is an uncorrelated semi-join.
+    // Every link is an uncorrelated semi-join.
     [Fact]
     public void A_chain_joins_on_the_typed_id() =>
         Assert.Contains("WHERE t.subject.patientId IN (SELECT t2.id FROM `my-project.fhir_export.Patient` AS t2 WHERE ",
@@ -61,7 +61,7 @@ public class ReferenceTests
         Assert.Contains(".patientId = '23'", text[(text.IndexOf("performer", StringComparison.Ordinal))..]);
     }
 
-    // Ruling E: this sentence has two readings in the core, a reference and a _has. "encounters with a condition" has
+    // This sentence has two readings in the core, a reference and a _has. "encounters with a condition" has
     // three. The next test pins those.
     [Fact]
     public void Each_reading_gets_its_own_sql()
@@ -135,7 +135,7 @@ public class ReferenceTests
             "EXISTS (SELECT 1 FROM UNNEST(t.focus) AS c1 WHERE c1.identifier.system = 'https://fhir.nhs.uk/Id/nhs-number' AND c1.identifier.value = '9000000009')",
             Where("Observation?focus:identifier=https://fhir.nhs.uk/Id/nhs-number|9000000009"));
 
-    // Ruling AC. patient on Observation is subject.where(resolve() is Patient). A subject that is a Group with the same
+    // The patient parameter on Observation is subject.where(resolve() is Patient). A subject that is a Group with the same
     // identifier must not match. The type names are parameters, like the other values from the layout.
     [Fact]
     public void An_identifier_on_a_narrowed_reference_also_needs_an_allowed_type()
@@ -246,7 +246,7 @@ public class ReferenceTests
     private static string OrganizationName(string row, int c, string value) =>
         $"({StartsWith($"{row}.name", value)} OR EXISTS (SELECT 1 FROM UNNEST({row}.alias) AS c{c} WHERE {StartsWith($"c{c}", value)}))";
 
-    // Ruling AD. BigQuery refuses another table inside a correlated subquery when it cannot de-correlate it. A table
+    // BigQuery refuses another table inside a correlated subquery when it cannot de-correlate it. A table
     // inside an UNNEST of the outer row is such a case once the rest nests arrays, such as given inside name. A chain
     // through a repeating reference is a semi-join on the row's id. It refers to nothing outside.
     [Fact]

@@ -17,8 +17,8 @@ public sealed class ColumnList
 
     /// <summary>
     /// Reads a list. It is CSV with the header <c>table_name,field_path,data_type</c> as the BigQuery console saves
-    /// it, or a JSON array of objects with those three keys. Text that starts with <c>[</c> is JSON. Any other text
-    /// is CSV. A field of the CSV can be in double quotes. It can then hold commas and doubled quotes.
+    /// it. It can also be a JSON array of objects with those three keys. Text that starts with <c>[</c> is JSON. Any
+    /// other text is CSV. A field of the CSV can be in double quotes. It can then hold commas and doubled quotes.
     /// </summary>
     /// <param name="text">The text of the file.</param>
     /// <returns>The list.</returns>

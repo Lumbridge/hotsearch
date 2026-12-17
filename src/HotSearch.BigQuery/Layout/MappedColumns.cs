@@ -267,8 +267,8 @@ internal static partial class MappedColumns
         return new ColumnPath([.. steps], fhirType, []);
     }
 
-    // The fields that the writers read below a struct of each FHIR type, and whether each is an ARRAY. A star means
-    // that it is. The writers read all of them whatever the search is, so a struct that lacks one makes SQL that
+    // The fields that the writers read below a struct of each FHIR type. Each says whether it is an ARRAY. A star
+    // means that it is. The writers read all of them whatever the search is. A struct that lacks one makes SQL that
     // BigQuery rejects. Sources: TokenSql (Concept, TextOfConcept, SystemAndCode, the Identifier type), StringSql
     // (HumanNameParts, AddressParts), DateSql.PeriodTerm and NumberSql (Unit; the comparator is optional).
     private static readonly Dictionary<string, string[]> ReadFields = new(StringComparer.Ordinal)

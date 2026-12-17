@@ -92,6 +92,7 @@ internal static class SqlCommand
         {
             var bigQuery = new BigQueryOptions
             {
+                // With no dataset the table names stand alone (R230).
                 Dataset = options.Dataset,
                 Mappings = options.Mapping is null ? null : ColumnMappings.Parse(ReadFile(options.Mapping)),
                 Columns = options.Columns is null ? null : ColumnList.Parse(ReadFile(options.Columns)),

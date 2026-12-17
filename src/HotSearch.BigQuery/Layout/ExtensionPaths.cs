@@ -12,8 +12,8 @@ namespace HotSearch.BigQuery;
 /// </summary>
 /// <remarks>
 /// The expressions read are <c>extension('url')</c> and <c>extension.where(url = 'url')</c>, one level or more,
-/// from the resource or from an element that the layout has. Then comes <c>.value</c> with an optional
-/// <c>as X</c>, <c>.as(X)</c> or <c>.ofType(X)</c>, or nothing. A <c>|</c> joins expressions. Any other expression
+/// from the resource or from an element that the layout has. Then comes <c>.value</c> with an optional cast:
+/// <c>as X</c>, <c>.as(X)</c> or <c>.ofType(X)</c>. A <c>|</c> joins expressions. Any other expression
 /// has no columns.
 /// </remarks>
 internal static partial class ExtensionPaths

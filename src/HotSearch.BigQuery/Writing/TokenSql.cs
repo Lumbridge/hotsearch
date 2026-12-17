@@ -86,7 +86,7 @@ internal static class TokenSql
         var writer = new Writer(context, path.Type, mode, criterion.Values, sql, ignoreCase: path.Type == "string" && !exactId);
 
         // An EXISTS on its own is TRUE or FALSE. Any other form can be NULL for a record with no value. A step
-        // condition outside an UNNEST is written before the EXISTS, so the text is no longer one term.
+        // condition outside an UNNEST is written before the EXISTS. The text is then no longer one term.
         var never = steps.Any(s => s.Repeats) || (path.Type == "CodeableConcept" && mode != Mode.Text && steps.All(s => s.Where is null));
         if (mode == Mode.Not)
         {

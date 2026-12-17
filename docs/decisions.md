@@ -375,6 +375,13 @@ open.
   `http://ab`.
 - **R228** An extension column named with no column list uses the short name and a warning, `extension-name-assumed`.
   Google names two extensions with the same ending after their whole URLs.
+- **R229** A column path of a type that FHIR does not search for the parameter's type is left out with no message. A
+  string, an Age or a Range is not searched for a date. A Quantity, a Range or a Reference is not searched for a
+  token. An Attachment is not searched for a reference. `:missing` counts the same paths as the search does. A type
+  that FHIR searches and SQL cannot, such as a Timing for a date, gets a `part-not-searched` warning in a search. A
+  Timing column that is present counts as a value for `:missing`.
+- **R230** With no dataset the CLI and the Demo write bare table names such as `Patient`, for a job that sets a
+  default dataset. They never put in a placeholder dataset.
 
 ## Tests
 
