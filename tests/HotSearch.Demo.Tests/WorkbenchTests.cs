@@ -261,4 +261,62 @@ public class WorkbenchTests
         Assert.Equal("Observation", With("observations in the record of patient 123").Result.ResourceType);
         Assert.Null(With("everything in the record of patient 123").Result.ResourceType);
     }
+
+    [Fact]
+    public void The_sql_form_shows_sql()
+    {
+        var bench = new Workbench { Form = QueryForm.Sql, Dataset = "my-project.fhir_export", Text = "how many patients" };
+        Assert.Equal("SELECT COUNT(*) AS count\nFROM `my-project.fhir_export.Patient` AS t", bench.Result.Query);
+    }
+
+    [Fact]
+    public void A_bad_mapping_file_is_shown_not_thrown()
+    {
+        var bench = new Workbench { Form = QueryForm.Sql, MappingsJson = "[1]", Text = "how many patients" };
+        Assert.NotNull(bench.SetupProblem);
+        Assert.Null(bench.Result.Query);
+    }
+
+    [Fact]
+    public void The_sql_form_without_a_dataset_uses_the_placeholder()
+    {
+        var bench = new Workbench { Form = QueryForm.Sql, Text = "how many patients" };
+        Assert.Null(bench.SetupProblem);
+        Assert.Contains("`my-project.fhir_export.Patient`", bench.Result.Query);
+    }
+
+    [Fact]
+    public void A_bad_dataset_is_shown_not_thrown()
+    {
+        var bench = new Workbench { Form = QueryForm.Sql, Dataset = "x`;DROP", Text = "how many patients" };
+        Assert.NotNull(bench.SetupProblem);
+        Assert.Equal(ResultKind.Failed, bench.Result.Kind);
+        Assert.DoesNotContain("how many", bench.SetupProblem, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Fixing_the_mapping_file_brings_the_sql_back()
+    {
+        var bench = new Workbench { Form = QueryForm.Sql, MappingsJson = "[1]", Text = "how many patients" };
+        Assert.Null(bench.Result.Query);
+        bench.MappingsJson = "";
+        Assert.Null(bench.SetupProblem);
+        Assert.NotNull(bench.Result.Query);
+    }
+
+    [Fact]
+    public void A_query_gives_sql_with_its_english()
+    {
+        var bench = new Workbench { Form = QueryForm.Sql, Text = "Patient?gender=male", Direction = Direction.ToEnglish };
+        Assert.Contains("WHERE t.gender = 'male'", bench.Result.Query);
+        Assert.NotNull(bench.Result.English);
+    }
+
+    [Fact]
+    public void The_sql_form_is_for_r4_only()
+    {
+        var bench = new Workbench { Form = QueryForm.Sql, Version = FhirVersion.R5, Text = "how many patients" };
+        Assert.Equal(ResultKind.Failed, bench.Result.Kind);
+        Assert.Null(bench.Result.Query);
+    }
 }

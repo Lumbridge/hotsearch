@@ -43,8 +43,12 @@ server, such as GitHub Pages, answers it with the tool. The same goes for `comma
   is a choice there too.
 - Keys: `/` goes to the box, `Esc` clears it, `Ctrl+Enter` copies the first result, `Alt+1` to `Alt+9` picks a
   meaning.
+- BigQuery SQL: "BigQuery SQL" in "Form of the query" writes the SQL for the tables that the Google Cloud Healthcare
+  API exports. It is for R4. The BigQuery panel has the dataset and two files: column mappings (JSON) and the column
+  list of the dataset. Each is loaded from a file or pasted. The page reads them in the browser and sends nothing. A file
+  that is not good is named in the panel and no SQL is shown until it is fixed.
 - Kept in the browser's local storage: the FHIR version, the form of the query, the Google choice, the server's address
-  and its capability statement. Never a text. Recent searches are in the page's memory only. They are gone when it is
+  and its capability statement, and the dataset, the column mappings and the column list. Never a text. Recent searches are in the page's memory only. They are gone when it is
   closed or reloaded.
 
 Make the static files:

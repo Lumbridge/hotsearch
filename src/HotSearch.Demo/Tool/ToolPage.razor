@@ -26,6 +26,8 @@
         </select>
         <button type="button" id="server-button" class="server-button" aria-expanded="@(_serverOpen ? "true" : "false")"
                 aria-controls="@(_serverOpen ? "server" : null)" @onclick="ToggleServer">Your server: @ServerLabel</button>
+        <button type="button" id="bigquery-button" class="server-button" aria-expanded="@(_sqlOpen ? "true" : "false")"
+                aria-controls="@(_sqlOpen ? "bigquery" : null)" @onclick="ToggleSql">BigQuery: @SqlLabel</button>
     </p>
 </header>
 
@@ -36,6 +38,14 @@
                  Google="_bench.CheckGoogle"
                  OnAddress="SetAddressAsync" OnStatement="LoadStatementAsync" OnGoogle="SetGoogleAsync" OnForget="ForgetAsync"
                  OnClose="CloseServer" />
+}
+
+@if (_sqlOpen)
+{
+    <BigQueryPanel Dataset="@_bench.Dataset" Placeholder="@Workbench.PlaceholderDataset" Mappings="@_bench.MappingsJson"
+                   Columns="@_bench.ColumnsText" Problem="@_bench.SetupProblem" KeptOnlyHere="_sqlOnlyHere"
+                   OnDataset="SetDatasetAsync" OnMappings="SetMappingsAsync" OnColumns="SetColumnsAsync"
+                   OnForget="ForgetSqlAsync" OnClose="CloseSql" />
 }
 
 <main>
@@ -81,6 +91,16 @@
         {
             @switch (result.Kind)
             {
+                case ResultKind.Done when _bench.Form == QueryForm.Sql:
+                    <p class="answer"><code class="query-text">@result.Query</code></p>
+                    <div class="actions">
+                        @CopyButton(CopyKind.Query, "Copy SQL", true)
+                    </div>
+                    @if (string.IsNullOrWhiteSpace(_bench.Dataset))
+                    {
+                        <p class="hint"><button type="button" class="link" @onclick="OpenSql">Add your dataset</button> to write its name in the SQL.</p>
+                    }
+                    break;
                 case ResultKind.Done when result.Search is not null:
                     <p class="answer"><QueryText Query="@(result.Query!)" /></p>
                     <div class="actions">
@@ -104,7 +124,7 @@
                     <p class="answer none">This can mean @result.Readings.Count things. Pick the one you mean below@(result.Readings.Count <= 9 ? $" or press Alt+1 to Alt+{result.Readings.Count}" : "").</p>
                     break;
                 case ResultKind.Failed:
-                    <p class="answer none">No query. The error says why.</p>
+                    <p class="answer none">@(_bench.Form == QueryForm.Sql ? "No SQL. The error says why." : "No query. The error says why.")</p>
                     break;
                 default:
                     <p class="answer none">Write on the left. The search shows here.</p>
@@ -126,6 +146,13 @@
                 @CopyButton(CopyKind.English, "Copy", true)
                 <button type="button" @onclick="() => UseEnglish(english)">Turn it into a query</button>
             </div>
+            @if (_bench.Form == QueryForm.Sql && result.Query is not null)
+            {
+                <p class="answer"><code class="query-text">@result.Query</code></p>
+                <div class="actions">
+                    @CopyButton(CopyKind.Query, "Copy SQL", false)
+                </div>
+            }
         }
         else
         {
@@ -153,7 +180,20 @@
             }
             <Messages Items="reading.Messages" OnFix="Use" />
         </div>
-        <div class="query"><Seam /><QueryText Query="@reading.Query" /></div>
+        <div class="query">
+            <Seam />
+            @if (_bench.Form == QueryForm.Sql)
+            {
+                @if (reading.Query.Length > 0)
+                {
+                    <code class="query-text">@reading.Query</code>
+                }
+            }
+            else
+            {
+                <QueryText Query="@reading.Query" />
+            }
+        </div>
     </div>
 }
 </div>
@@ -183,7 +223,7 @@
         [(ReadAs.Guess, "Auto"), (ReadAs.English, "English"), (ReadAs.Query, "Query")];
 
     private static readonly (QueryForm Form, string Name)[] Forms =
-        [(QueryForm.Readable, "Readable"), (QueryForm.Encoded, "Encoded"), (QueryForm.Post, "POST")];
+        [(QueryForm.Readable, "Readable"), (QueryForm.Encoded, "Encoded"), (QueryForm.Post, "POST"), (QueryForm.Sql, "BigQuery SQL")];
 
     private static readonly TimeSpan Pause = TimeSpan.FromMilliseconds(150);
 
@@ -206,6 +246,8 @@
     private ServerStatement? _statement;
     private string? _statementProblem;
     private bool _statementOnlyHere;
+    private bool _sqlOpen;
+    private bool _sqlOnlyHere;
 
     private string ServerLabel => (_address, _statement) switch
     {
@@ -213,6 +255,8 @@
         (null, { } statement) => statement.Name,
         ({ } address, _) => ServerAddress.Label(address),
     };
+
+    private string SqlLabel => string.IsNullOrWhiteSpace(_bench.Dataset) ? "default" : _bench.Dataset.Trim();
 
     /// <inheritdoc />
     public void Dispose()
@@ -254,6 +298,9 @@
             _bench.Form = form;
         }
 
+        _bench.Dataset = await _settings.GetAsync(Settings.Dataset) ?? "";
+        _bench.MappingsJson = await _settings.GetAsync(Settings.Mappings) ?? "";
+        _bench.ColumnsText = await _settings.GetAsync(Settings.Columns) ?? "";
         _bench.CheckGoogle = await _settings.GetAsync(Settings.Google) == "true";
         _address = ServerAddress.Normalize(await _settings.GetAsync(Settings.Address) ?? "");
         _addressText = _address ?? "";
@@ -481,6 +528,73 @@
         Change(() => _bench.Server = null);
         await _settings.SetAsync(Settings.Address, null);
         await _settings.SetAsync(Settings.Statement, null);
+    }
+
+    private async Task SetDatasetAsync(string text)
+    {
+        Change(() => _bench.Dataset = text);
+        _sqlOnlyHere = !await Keep(Settings.Dataset, _bench.Dataset);
+    }
+
+    private async Task SetMappingsAsync(string text)
+    {
+        Change(() => _bench.MappingsJson = text);
+        _sqlOnlyHere = !await Keep(Settings.Mappings, _bench.MappingsJson);
+    }
+
+    private async Task SetColumnsAsync(string text)
+    {
+        Change(() => _bench.ColumnsText = text);
+        _sqlOnlyHere = !await Keep(Settings.Columns, _bench.ColumnsText);
+    }
+
+    // An empty value is forgotten. A value that the browser cannot keep must not leave an older one to come back.
+    private async Task<bool> Keep(string key, string value)
+    {
+        if (value.Length == 0)
+        {
+            return await _settings.SetAsync(key, null);
+        }
+
+        if (await _settings.SetAsync(key, value))
+        {
+            return true;
+        }
+
+        await _settings.SetAsync(key, null);
+        return false;
+    }
+
+    private async Task ForgetSqlAsync()
+    {
+        Change(() =>
+        {
+            _bench.Dataset = "";
+            _bench.MappingsJson = "";
+            _bench.ColumnsText = "";
+        });
+        _sqlOnlyHere = false;
+        await _settings.SetAsync(Settings.Dataset, null);
+        await _settings.SetAsync(Settings.Mappings, null);
+        await _settings.SetAsync(Settings.Columns, null);
+    }
+
+    private void ToggleSql()
+    {
+        _sqlOpen = !_sqlOpen;
+        _focusNext = _sqlOpen ? "dataset" : null;
+    }
+
+    private void OpenSql()
+    {
+        _sqlOpen = true;
+        _focusNext = "dataset";
+    }
+
+    private void CloseSql()
+    {
+        _sqlOpen = false;
+        _focusNext = "bigquery-button";
     }
 
     private void ToggleServer()

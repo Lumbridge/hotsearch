@@ -37,6 +37,7 @@ public static class Copying
             return result.English is null ? null : CopyKind.English;
         }
 
-        return result.Search is null ? null : hasAddress ? CopyKind.Url : CopyKind.Query;
+        // SQL has no URL. A query written as SQL is copied as it is.
+        return result.Query is null ? null : result.Search is not null && hasAddress ? CopyKind.Url : CopyKind.Query;
     }
 }

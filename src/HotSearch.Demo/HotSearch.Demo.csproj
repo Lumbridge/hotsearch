@@ -13,5 +13,6 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../HotSearch/HotSearch.csproj" />
+    <ProjectReference Include="../HotSearch.BigQuery/HotSearch.BigQuery.csproj" />
   </ItemGroup>
 </Project>

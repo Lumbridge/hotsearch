@@ -68,7 +68,7 @@
     font-weight: 600;
 }
 
-.field input[type="url"], .field textarea {
+.field input[type="url"], .field input[type="text"], .field textarea {
     display: block;
     width: 100%;
     padding: .45rem .65rem;

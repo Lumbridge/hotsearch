@@ -1,3 +1,4 @@
+using HotSearch.BigQuery;
 using HotSearch.Servers;
 
 namespace HotSearch.Demo;
@@ -23,6 +24,9 @@ public enum QueryForm
 
     /// <summary>A POST: the path followed by the form body.</summary>
     Post,
+
+    /// <summary>BigQuery SQL for Google's FHIR export tables. R4 only.</summary>
+    Sql,
 }
 
 /// <summary>What the text gave.</summary>
@@ -96,8 +100,14 @@ public sealed class Workbench(TimeProvider? clock = null)
     /// </summary>
     public const int MaxTextLength = 500;
 
+    /// <summary>The dataset that the SQL uses when <see cref="Dataset"/> is empty.</summary>
+    public const string PlaceholderDataset = "my-project.fhir_export";
+
     private readonly Dictionary<FhirVersion, SearchTranslator> _translators = [];
     private Result? _result;
+    private BigQueryTranslator? _sqlTranslator;
+    private string? _setupProblem;
+    private bool _setupChecked;
 
     /// <summary>Which side the text is.</summary>
     public Direction Direction { get; set => Set(ref field, value); }
@@ -106,10 +116,32 @@ public sealed class Workbench(TimeProvider? clock = null)
     public string Text { get; set => Set(ref field, value); } = "";
 
     /// <summary>The FHIR version of the search.</summary>
-    public FhirVersion Version { get; set => Set(ref field, value); } = FhirVersion.R4;
+    public FhirVersion Version { get; set => SetSetup(ref field, value); } = FhirVersion.R4;
 
     /// <summary>How the query is written.</summary>
     public QueryForm Form { get; set => Set(ref field, value); }
+
+    /// <summary>The BigQuery dataset of the SQL, as project.dataset. Empty for <see cref="PlaceholderDataset"/>.</summary>
+    public string Dataset { get; set => SetSetup(ref field, value); } = "";
+
+    /// <summary>The JSON of the column mappings. Empty for none.</summary>
+    public string MappingsJson { get; set => SetSetup(ref field, value); } = "";
+
+    /// <summary>The text of the column list of the dataset. Empty for none.</summary>
+    public string ColumnsText { get; set => SetSetup(ref field, value); } = "";
+
+    /// <summary>
+    /// What is wrong with the dataset, the mappings or the column list, as the library says it. Null when they are good.
+    /// It never has the text of a request.
+    /// </summary>
+    public string? SetupProblem
+    {
+        get
+        {
+            EnsureSql();
+            return _setupProblem;
+        }
+    }
 
     /// <summary>True to check the query against the Google Cloud Healthcare API.</summary>
     public bool CheckGoogle { get; set => Set(ref field, value); }
@@ -188,6 +220,64 @@ public sealed class Workbench(TimeProvider? clock = null)
     private bool Works(string text) =>
         Direction == Direction.ToQuery ? Translator.Translate(text).Outcome != Outcome.Failed : Translator.Explain(text).Request is not null;
 
+    // The SQL translator is made again when what it is made from changes.
+    private void SetSetup<T>(ref T field, T value)
+    {
+        if (!EqualityComparer<T>.Default.Equals(field, value))
+        {
+            _setupChecked = false;
+        }
+
+        Set(ref field, value);
+    }
+
+    // Reads the files and makes the translator. A file that is not good leaves no translator and says why.
+    private void EnsureSql()
+    {
+        if (_setupChecked)
+        {
+            return;
+        }
+
+        _setupChecked = true;
+        _sqlTranslator = null;
+        _setupProblem = null;
+        try
+        {
+            var options = new BigQueryOptions
+            {
+                Dataset = string.IsNullOrWhiteSpace(Dataset) ? PlaceholderDataset : Dataset.Trim(),
+                Mappings = string.IsNullOrWhiteSpace(MappingsJson) ? null : ColumnMappings.Parse(MappingsJson),
+                Columns = string.IsNullOrWhiteSpace(ColumnsText) ? null : ColumnList.Parse(ColumnsText),
+                Translator = new TranslatorOptions { Clock = clock ?? TimeProvider.System, MaxTextLength = MaxTextLength },
+            };
+            _sqlTranslator = new BigQueryTranslator(Version, options);
+        }
+        catch (ArgumentException e)
+        {
+            _setupProblem = Reason(e);
+        }
+        catch (NotSupportedException)
+        {
+            // There is no SQL for this version. The result says so.
+        }
+    }
+
+    // The message of an exception with a parameter name ends with that name: "(Parameter 'options')". The reason is the
+    // sentence before it.
+    private static string Reason(ArgumentException e)
+    {
+        var text = e.Message;
+        if (e.ParamName is null)
+        {
+            return text;
+        }
+
+        var at = text.LastIndexOf(e.ParamName, StringComparison.Ordinal);
+        var end = at > 0 ? text.LastIndexOf('.', at - 1) : -1;
+        return end > 0 ? text[..(end + 1)] : text;
+    }
+
     private void Set<T>(ref T field, T value)
     {
         if (!EqualityComparer<T>.Default.Equals(field, value))
@@ -204,7 +294,53 @@ public sealed class Workbench(TimeProvider? clock = null)
             return new Result(ResultKind.Empty, null, null, [], [], [], false, []);
         }
 
+        if (Form == QueryForm.Sql)
+        {
+            return WriteSql();
+        }
+
         return Direction == Direction.ToQuery ? Translate() : Explain();
+    }
+
+    // The same result as for a query, with the SQL in the place of the query.
+    private Result WriteSql()
+    {
+        EnsureSql();
+        if (_sqlTranslator is null)
+        {
+            var text = _setupProblem ?? "BigQuery SQL is written for FHIR R4 only.";
+            var message = new Message(Severity.Error, "no-sql", text, 0, 0, []);
+            return new Result(ResultKind.Failed, null, null, [new ShownMessage(message, "", [])], [], Marks.Split(Text, []), false, []);
+        }
+
+        var toQuery = Direction == Direction.ToQuery;
+        var translation = toQuery ? _sqlTranslator.Translate(Text) : _sqlTranslator.TranslateQuery(Text.Trim());
+        var shown = toQuery ? translation.Messages : Moved(translation.Messages);
+        var marks = Marks.Split(Text, shown.Concat(translation.Readings.SelectMany(r => r.Messages)));
+        switch (translation.Outcome)
+        {
+            case Outcome.Success:
+                var request = translation.Request!;
+                var reading = translation.Readings[0];
+                var (isChecked, found) = Check(request, false);
+                var query = Query.QueryWriter.Write(request);
+                var english = toQuery ? (SaysTheSame(reading.English) ? null : reading.English) : reading.English;
+                return new Result(ResultKind.Done, translation.Sql!.Readable, english, Shown(shown), [], marks, isChecked, found)
+                {
+                    Other = toQuery ? (Reads(query.Readable, query) ? query.Readable : query.Encoded) : reading.English,
+                    ResourceType = TypeOf(request),
+                };
+
+            case Outcome.Ambiguous:
+                var readings = translation.Readings.Select(r => new ShownReading(r.English, r.Sql?.Readable ?? "", Shown(r.Messages)));
+                return new Result(ResultKind.Ambiguous, null, null, Shown(shown), [.. readings], marks, false, [])
+                {
+                    ResourceType = TypeOf(translation.Readings[0].Request),
+                };
+
+            default:
+                return new Result(ResultKind.Failed, null, null, Shown(shown), [], marks, false, []);
+        }
     }
 
     private Result Translate()

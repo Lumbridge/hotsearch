@@ -4,7 +4,7 @@ namespace HotSearch.Demo.Tool;
 
 /// <summary>
 /// What the tool keeps in this browser: the version, the form, the Google choice, the server's address and its capability
-/// statement. Never a text.
+/// statement, and the dataset, the column mappings and the column list of the SQL. Never a text.
 /// </summary>
 public sealed class Settings(IJSRuntime js)
 {
@@ -22,6 +22,15 @@ public sealed class Settings(IJSRuntime js)
 
     /// <summary>The server's capability statement.</summary>
     public const string Statement = "hotsearch.statement";
+
+    /// <summary>The BigQuery dataset of the SQL.</summary>
+    public const string Dataset = "hotsearch.dataset";
+
+    /// <summary>The JSON of the column mappings of the SQL.</summary>
+    public const string Mappings = "hotsearch.mappings";
+
+    /// <summary>The column list of the dataset.</summary>
+    public const string Columns = "hotsearch.columns";
 
     /// <summary>A kept value or null.</summary>
     public ValueTask<string?> GetAsync(string key) => js.InvokeAsync<string?>("hotsearch.kept", key);

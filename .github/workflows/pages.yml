@@ -7,6 +7,8 @@ on:
     branches: [main]
     paths:
       - src/HotSearch/**
+      - src/HotSearch.BigQuery/**
+      - src/Shared/**
       - src/HotSearch.Demo/**
       - tests/HotSearch.Demo.Tests/**
       - Directory.Build.props
