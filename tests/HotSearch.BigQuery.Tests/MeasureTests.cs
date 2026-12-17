@@ -348,7 +348,59 @@ public class MeasureTests
 
         Assert.Null(result.Sql);
         var error = Assert.Single(result.Messages, m => m.Severity == Severity.Error);
-        Assert.Equal(BigQueryMessageCodes.MeasureNeedsPart, error.Code);
+        Assert.Equal(
+            (BigQueryMessageCodes.MeasureNeedsPart,
+                "A record can have several values of component-value-quantity. A condition with a modifier picks out no part. "
+                + "Add a condition that picks out the part to measure, such as with component code."),
+            (error.Code, error.Text));
+    }
+
+    // Two conditions on the part would both have to hold on one component. A panel with a component of each code would
+    // then give no rows and no message.
+    [Fact]
+    public void Several_conditions_on_the_part_are_not_in_sql()
+    {
+        var result = Sql.English("average component value of observations with component code SNOMED 271649006 and with component code SNOMED 72313002");
+
+        Assert.Equal(Outcome.Failed, result.Outcome);
+        Assert.Null(result.Sql);
+        var error = Assert.Single(result.Messages, m => m.Severity == Severity.Error);
+        Assert.Equal(
+            (BigQueryMessageCodes.NotInSql,
+                "A measure of component-value-quantity has no SQL with several conditions on its parts. Only one condition may "
+                + "pick out the parts. To measure the parts with any of several codes, join the codes with \"or\" in one condition."),
+            (error.Code, error.Text));
+        Assert.Empty(error.Suggestions);
+    }
+
+    // The values of one condition are alternatives. Each part with any of them counts.
+    [Fact]
+    public void One_condition_with_or_picks_out_each_part()
+    {
+        var readable = Success("average component value of observations with component code SNOMED 271649006 or 72313002").Sql!.Readable;
+
+        Assert.Contains(
+            "\n    AND EXISTS (SELECT 1 FROM UNNEST(m1.code.coding) AS c3 WHERE (c3.system = 'http://snomed.info/sct' AND c3.code = '271649006'"
+            + " OR c3.system = 'http://snomed.info/sct' AND c3.code = '72313002'))\n) AS r\n",
+            readable,
+            StringComparison.Ordinal);
+    }
+
+    // A count next to a measure over parts counts the records with a picked part. A record with two picked parts counts
+    // once.
+    [Fact]
+    public void A_count_with_an_average_over_parts()
+    {
+        var breakdown = new Breakdown([], [new Measure(MeasureKind.Count, null), new Measure(MeasureKind.Average, "component-value-quantity")], null);
+
+        var result = Write("Observation", breakdown, new ParameterCriterion([], "component-code", null, [new TokenValue("http://snomed.info/sct", "271649006")]));
+
+        Assert.StartsWith(
+            "SELECT\n  r.unit_system AS unit_system,\n  r.unit_code AS unit_code,\n  r.unit AS unit,\n"
+            + "  COUNT(DISTINCT r.id) AS count,\n  AVG(r.value) AS average_component_value\n"
+            + "FROM (\n  SELECT DISTINCT\n    t.id AS id,\n    m1_part AS part,\n",
+            result.Sql!.Readable);
+        Assert.Contains("\n  CROSS JOIN UNNEST(t.component) AS m1 WITH OFFSET AS m1_part\n", result.Sql.Readable, StringComparison.Ordinal);
     }
 
     // A group by a parameter on the measured part would group each record by the codes of all its components. The
@@ -364,7 +416,7 @@ public class MeasureTests
         Assert.Null(result.Sql);
         var error = Assert.Single(result.Messages, m => m.Severity == Severity.Error);
         Assert.Equal(
-            (BigQueryMessageCodes.NotInSql, $"A group by {group} has no SQL. A group on the measured part of component-value-quantity is not in SQL."),
+            (BigQueryMessageCodes.NotInSql, $"A group by {group} on the measured part of component-value-quantity has no SQL. It would group by every part of a record."),
             (error.Code, error.Text));
         Assert.DoesNotContain("271649006", error.Text, StringComparison.Ordinal);
     }

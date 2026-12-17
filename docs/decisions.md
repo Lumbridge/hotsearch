@@ -421,7 +421,9 @@ open.
   condition picks out a part when it has no chain, `_has` or modifier and all its paths start with the steps of the
   part. A measure with no such condition is an error, `measure-needs-part`. Its message names a parameter on the part
   and no value. A parameter with values on the record and on its parts, such as `combo-value-quantity`, has no SQL as
-  a measure. A group on the measured part, such as by `component-code`, has no SQL.
+  a measure. A group on the measured part, such as by `component-code`, has no SQL. Two conditions on the part have no
+  SQL. They would both have to hold on one part. One condition with values joined by `or` picks out each part that has
+  any of them.
 
 ## Tests
 

@@ -42,7 +42,7 @@ namespace HotSearch.BigQuery.Writing;
 /// <para>
 /// A measure of a part, such as a component of an observation, joins the parts after the table as <c>m1</c> (R241).
 /// The inner query then has one row for each record, picked part and group. The position of the part is in its
-/// <c>SELECT DISTINCT</c>. The conditions that pick out the parts are written again on <c>m1</c> after the WHERE of the
+/// <c>SELECT DISTINCT</c>. The condition that picks out the parts is written again on <c>m1</c> after the WHERE of the
 /// request. A count next to that measure counts only the records with a picked part. A group on the measured part has
 /// no SQL.
 /// </para>
@@ -171,7 +171,7 @@ internal static class BreakdownSql
         var where = WriteFrom(context, request, type, row, measured, joins, sql);
         if (measured.Part is not null)
         {
-            MeasureSql.WritePicks(context, measured, where, sql);
+            MeasureSql.WritePick(context, measured, where, sql);
             where = true;
         }
 

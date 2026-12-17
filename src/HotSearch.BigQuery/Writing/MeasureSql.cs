@@ -30,10 +30,13 @@ namespace HotSearch.BigQuery.Writing;
 /// chain, <c>_has</c> or modifier whose paths all start with those steps, such as <c>component-code</c>. The inner
 /// query joins the parts: <c>CROSS JOIN UNNEST(t.component) AS m1 WITH OFFSET AS m1_part</c>. The position
 /// <c>m1_part</c> is in its <c>SELECT DISTINCT</c>. Two picked parts with the same value then both count. The value and
-/// the unit are read below <c>m1</c>. Each picking condition is written again on <c>m1</c> with its paths below the
+/// the unit are read below <c>m1</c>. The picking condition is written again on <c>m1</c> with its paths below the
 /// part. It stays a condition on the record too. With no picking condition the measure is an error,
-/// <c>measure-needs-part</c>. Its message names a parameter on the part and never a value. A group on the measured
-/// part, such as by component-code, has no SQL for now. It would group each record by the values of all its parts.
+/// <c>measure-needs-part</c>. Its message names a parameter on the part and never a value. A condition with a modifier
+/// picks out no part. Its message says so. Several conditions on the part have no SQL. They would all have to hold on
+/// one part. A panel with one component of each code would then give no rows. One condition with several values picks
+/// out each part that has any of them. A group on the measured part, such as by component-code, has no SQL for now. It
+/// would group each record by the values of all its parts.
 /// </para>
 /// <para>
 /// A part with a repeating step below it can give several values. So can paths that are not one choice element. Paths
@@ -53,7 +56,7 @@ internal static class MeasureSql
     private const string Iso4217 = "urn:iso:std:iso:4217";
     private const string QuantitySuffix = "-quantity";
 
-    /// <summary>A condition that picks out the parts to measure, with what writes it.</summary>
+    /// <summary>A condition on the parts to measure, with what writes it.</summary>
     /// <param name="Criterion">The condition, as it is on the record.</param>
     /// <param name="Type">The type of its parameter.</param>
     /// <param name="Paths">The paths of its parameter from the table. Each starts with the steps of the part.</param>
@@ -61,8 +64,8 @@ internal static class MeasureSql
 
     /// <summary>The parts of a record that a measure reads.</summary>
     /// <param name="Steps">The steps from the table row to each part. The last one repeats.</param>
-    /// <param name="Picks">The conditions that pick out the parts to measure. There is at least one.</param>
-    internal sealed record Part(IReadOnlyList<ColumnStep> Steps, IReadOnlyList<Pick> Picks);
+    /// <param name="Pick">The condition that picks out the parts to measure.</param>
+    internal sealed record Part(IReadOnlyList<ColumnStep> Steps, Pick Pick);
 
     /// <summary>The parameter of a breakdown's measures and the paths of its single numbers.</summary>
     /// <param name="Code">The parameter.</param>
@@ -210,16 +213,25 @@ internal static class MeasureSql
         Part? picked = null;
         if (steps is not null)
         {
-            var picks = Picks(context, type, steps, criteria);
+            var conditions = OnPart(context, type, steps, criteria);
+            var picks = conditions.Where(c => c.Criterion.Modifier is null).ToList();
             if (picks.Count == 0)
             {
+                var modified = conditions.Count > 0 ? " A condition with a modifier picks out no part." : string.Empty;
                 var other = Other(context, type, code, steps) is { } name ? $", such as with {name.Replace('-', ' ')}" : string.Empty;
                 context.Error(BigQueryMessageCodes.MeasureNeedsPart,
-                    $"A record can have several values of {code}. Add a condition that picks out the part to measure{other}.");
+                    $"A record can have several values of {code}.{modified} Add a condition that picks out the part to measure{other}.");
                 return null;
             }
 
-            picked = new Part(steps, picks);
+            // Several conditions would all have to hold on one part. Parts with one code each would give no rows.
+            if (picks.Count > 1)
+            {
+                return Fail(context, $"A measure of {code} has no SQL with several conditions on its parts. Only one condition may pick out the parts. "
+                    + "To measure the parts with any of several codes, join the codes with \"or\" in one condition.");
+            }
+
+            picked = new Part(steps, picks[0]);
             context.NamedAlias(PartRow, row, FieldOf(steps));
         }
 
@@ -238,23 +250,23 @@ internal static class MeasureSql
         return new Measured(code, kept, only, measure.UnitSystem, measure.Unit, picked);
     }
 
-    // The conditions that pick out a part: a parameter on the subject with no modifier whose paths all start with the
-    // steps of the part. A chain and a _has are on other records.
-    private static List<Pick> Picks(WriterContext context, string type, List<ColumnStep> steps, IReadOnlyList<Criterion> criteria)
+    // The conditions on a part: a parameter on the subject whose paths all start with the steps of the part. A chain
+    // and a _has are on other records. Only a condition with no modifier picks out the part.
+    private static List<Pick> OnPart(WriterContext context, string type, List<ColumnStep> steps, IReadOnlyList<Criterion> criteria)
     {
-        var picks = new List<Pick>();
+        var conditions = new List<Pick>();
         foreach (var criterion in criteria)
         {
-            if (criterion is ParameterCriterion { Steps.Count: 0, Modifier: null } parameter
+            if (criterion is ParameterCriterion { Steps.Count: 0 } parameter
                 && context.Definition(type, parameter.Code) is { Type: not ParameterType.Special } definition
                 && context.Paths(type, parameter.Code)?.Paths is { Count: > 0 } paths
                 && paths.All(p => On(p, steps)))
             {
-                picks.Add(new Pick(parameter, definition.Type, paths));
+                conditions.Add(new Pick(parameter, definition.Type, paths));
             }
         }
 
-        return picks;
+        return conditions;
     }
 
     // Another parameter of the type on the part, for the message of a measure with no condition on its part. A token
@@ -316,7 +328,7 @@ internal static class MeasureSql
             if (measured.Part is { } part && group.Values.Any(v => On(v.Path, part.Steps)))
             {
                 off = context.Error(BigQueryMessageCodes.NotInSql,
-                    $"A group by {group.Code} has no SQL. A group on the measured part of {measured.Code} is not in SQL.");
+                    $"A group by {group.Code} on the measured part of {measured.Code} has no SQL. It would group by every part of a record.");
             }
         }
 
@@ -334,26 +346,24 @@ internal static class MeasureSql
     }
 
     /// <summary>
-    /// Writes each condition that picks out a part again on the part, with its paths below the part. Each is one more
+    /// Writes the condition that picks out a part again on the part, with its paths below the part. It is one more
     /// condition of the WHERE. Call it only when the measure has a part.
     /// </summary>
     /// <param name="context">The context.</param>
     /// <param name="measured">The measured parameter.</param>
     /// <param name="where">True when the WHERE has a condition already.</param>
     /// <param name="sql">The text to write to.</param>
-    internal static void WritePicks(WriterContext context, Measured measured, bool where, SqlText sql)
+    internal static void WritePick(WriterContext context, Measured measured, bool where, SqlText sql)
     {
         var steps = measured.Part!.Steps.Count;
-        foreach (var (criterion, type, paths) in measured.Part.Picks)
-        {
-            // A composite finds its components by its own path. It walks below the part itself.
-            PathWriter write = type == ParameterType.Composite
-                ? (c, r, p, k, s) => CompositeSql.TryWrite(c, r, p, k, s, steps)
-                : (c, r, p, k, s) => RequestWriter.TryWritePath(c, r, PathWalk.Below(string.Empty, p, steps), type, k, s);
-            sql.Sql(where ? "\n  AND " : "\nWHERE ");
-            where = true;
-            RequestWriter.TryWritePaths(context, PartRow, paths, type, criterion, sql, write);
-        }
+        var (criterion, type, paths) = measured.Part.Pick;
+
+        // A composite finds its components by its own path. It walks below the part itself.
+        PathWriter write = type == ParameterType.Composite
+            ? (c, r, p, k, s) => CompositeSql.TryWrite(c, r, p, k, s, steps)
+            : (c, r, p, k, s) => RequestWriter.TryWritePath(c, r, PathWalk.Below(string.Empty, p, steps), type, k, s);
+        sql.Sql(where ? "\n  AND " : "\nWHERE ");
+        RequestWriter.TryWritePaths(context, PartRow, paths, type, criterion, sql, write);
     }
 
     // The steps of a path up to its first repeating step. Null when no step repeats.
