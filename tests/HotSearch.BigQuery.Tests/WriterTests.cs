@@ -84,6 +84,13 @@ public class WriterTests
             [new ParameterCriterion([new HasStep("Observation", "patient")], "status", null, [new TokenValue(null, "final")])], [], new ResultOptions()));
         Assert.Equal([("Observation", "subject.patientId"), ("Patient", "id"), ("Observation", "status")], has.UsedColumns);
 
+        // A chain through a repeating reference is a semi-join on the row's id. It reads the row's table again.
+        var semiJoin = writer.Write(new SearchRequest(FhirVersion.R4, new TypeScope("Observation"),
+            [new ParameterCriterion([new ChainStep("performer", "Practitioner")], "active", null, [new TokenValue(null, "true")])], [], new ResultOptions()));
+        Assert.Equal(
+            [("Observation", "id"), ("Observation", "performer"), ("Practitioner", "id"), ("Observation", "performer.practitionerId"), ("Practitioner", "active")],
+            semiJoin.UsedColumns);
+
         var compartment = writer.Write(new SearchRequest(FhirVersion.R4, new CompartmentScope("Encounter", "5", "Condition"), [], [], new ResultOptions()));
         Assert.Equal("SELECT t.*\nFROM `Condition` AS t\nWHERE t.encounter.encounterId = '5'", compartment.Sql!.Readable);
         Assert.Equal([("Condition", "encounter.encounterId")], compartment.UsedColumns);

@@ -10,12 +10,12 @@ namespace HotSearch.BigQuery.Writing;
 /// </summary>
 /// <remarks>
 /// <para>
-/// A chain is <c>EXISTS (SELECT 1 FROM &lt;target table&gt; AS tN WHERE tN.id = &lt;typed id&gt; AND &lt;rest&gt;)</c>.
-/// Each repeating step of the reference's path is an UNNEST in the same FROM, before the table:
-/// <c>EXISTS (SELECT 1 FROM UNNEST(t.performer) AS c1, &lt;target table&gt; AS t2 WHERE t2.id = c1.practitionerId AND
-/// &lt;rest&gt;)</c>. Step conditions go first in the WHERE. BigQuery refuses the other form, a table in a subquery inside
-/// an EXISTS on an UNNEST of the outer row. It cannot de-correlate it. A chain with no type through a reference that
-/// allows several types is an OR of one EXISTS for each type that has the next parameter. Types without it are skipped.
+/// A chain through a single reference is <c>EXISTS (SELECT 1 FROM &lt;target table&gt; AS tN WHERE tN.id = &lt;typed
+/// id&gt; AND &lt;rest&gt;)</c>. A chain through a reference whose path has a repeating step is a semi-join on the
+/// row's id: <c>t.id IN (SELECT t2.id FROM &lt;row's table&gt; AS t2, UNNEST(t2.performer) AS c1, &lt;target table&gt;
+/// AS t3 WHERE t3.id = c1.practitionerId AND &lt;rest&gt;)</c>. Each repeating step is an UNNEST in its FROM. Step
+/// conditions go first in its WHERE. A chain with no type through a reference that allows several types is an OR of
+/// one link for each type that has the next parameter. Types without it are skipped.
 /// </para>
 /// <para>
 /// A <c>_has</c> is <c>EXISTS (SELECT 1 FROM &lt;source table&gt; AS tN WHERE &lt;its typed id for this type&gt; =
@@ -65,6 +65,12 @@ internal static class Links
             return context.Error(BigQueryMessageCodes.NotInSql, $"{name} has no SQL. No type that it can refer to has {NextCode(rest)}.");
         }
 
+        // A semi-join on the id needs a table row. Chains start from one.
+        if (context.FieldPath(row, string.Empty).Length > 0 && links.Exists(l => l.Path.Steps.Any(s => s.Repeats)))
+        {
+            return context.Error(BigQueryMessageCodes.NotInSql, $"{name} has no SQL here.");
+        }
+
         var written = true;
         PathWalk.Alternatives(sql, links, link => written &= TryWriteLink(context, row, link.Path, link.Target, rest, sql));
         return written;
@@ -76,7 +82,22 @@ internal static class Links
     /// </summary>
     private static bool TryWriteLink(WriterContext context, string row, ColumnPath path, string target, ParameterCriterion rest, SqlText sql)
     {
-        sql.Sql("EXISTS (SELECT 1 FROM ");
+        if (path.Steps.Any(s => s.Repeats))
+        {
+            // BigQuery refuses another table inside a correlated UNNEST once the rest nests arrays, such as given inside
+            // name. It cannot de-correlate it. A semi-join on the row's id is correlated to nothing outside. The row is
+            // a table row: the search's own or one that a link joined.
+            var table = context.TableOf(row);
+            var self = context.NextTableAlias(table);
+            context.Column(sql, row, "id").Sql(" IN (SELECT ");
+            context.Column(sql, self, "id").Sql(" FROM ").Table(context.Dataset, table).Sql($" AS {self}, ");
+            row = self;
+        }
+        else
+        {
+            sql.Sql("EXISTS (SELECT 1 FROM ");
+        }
+
         var conditions = new List<(string Row, string Field, string Value)>();
         var field = string.Empty;
         foreach (var step in path.Steps)

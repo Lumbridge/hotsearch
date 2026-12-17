@@ -78,8 +78,8 @@ public class ReferenceTests
         Assert.Equal(Outcome.Ambiguous, result.Outcome);
         Assert.Equal(
             [
-                "EXISTS (SELECT 1 FROM UNNEST(t.diagnosis) AS c1, `my-project.fhir_export.Condition` AS t2 WHERE t2.id = c1.condition.conditionId AND t2.id IS NOT NULL)",
-                "EXISTS (SELECT 1 FROM UNNEST(t.reasonReference) AS c1, `my-project.fhir_export.Condition` AS t2 WHERE t2.id = c1.conditionId AND t2.id IS NOT NULL)",
+                "t.id IN (SELECT t2.id FROM `my-project.fhir_export.Encounter` AS t2, UNNEST(t2.diagnosis) AS c1, `my-project.fhir_export.Condition` AS t3 WHERE t3.id = c1.condition.conditionId AND t3.id IS NOT NULL)",
+                "t.id IN (SELECT t2.id FROM `my-project.fhir_export.Encounter` AS t2, UNNEST(t2.reasonReference) AS c1, `my-project.fhir_export.Condition` AS t3 WHERE t3.id = c1.conditionId AND t3.id IS NOT NULL)",
                 "EXISTS (SELECT 1 FROM `my-project.fhir_export.Condition` AS t2 WHERE t2.encounter.encounterId = t.id AND t2.id IS NOT NULL)",
             ],
             result.Readings.Select(r => r.Sql!.Readable[(r.Sql.Readable.IndexOf("\nWHERE ", StringComparison.Ordinal) + 7)..]));
@@ -164,9 +164,9 @@ public class ReferenceTests
         + " AND (t.subject.patientId IS NOT NULL OR IFNULL(t.subject.type IN ('Patient'), FALSE))")]
     [InlineData(
         "DiagnosticReport?result.patient:identifier=https://fhir.nhs.uk/Id/nhs-number|9000000009",
-        "EXISTS (SELECT 1 FROM UNNEST(t.result) AS c1, `my-project.fhir_export.Observation` AS t2 WHERE t2.id = c1.observationId"
-        + " AND t2.subject.identifier.system = 'https://fhir.nhs.uk/Id/nhs-number' AND t2.subject.identifier.value = '9000000009'"
-        + " AND (t2.subject.patientId IS NOT NULL OR IFNULL(t2.subject.type IN ('Patient'), FALSE)))")]
+        "t.id IN (SELECT t2.id FROM `my-project.fhir_export.DiagnosticReport` AS t2, UNNEST(t2.result) AS c1, `my-project.fhir_export.Observation` AS t3 WHERE t3.id = c1.observationId"
+        + " AND t3.subject.identifier.system = 'https://fhir.nhs.uk/Id/nhs-number' AND t3.subject.identifier.value = '9000000009'"
+        + " AND (t3.subject.patientId IS NOT NULL OR IFNULL(t3.subject.type IN ('Patient'), FALSE)))")]
     public void An_identifier_on_a_narrowed_reference_tests_the_type_on_the_same_element(string query, string expected) =>
         Assert.Equal(expected, Where(query));
 
@@ -220,28 +220,67 @@ public class ReferenceTests
     public void A_canonical_by_id_has_no_sql() =>
         Assert.StartsWith("questionnaire has no SQL", NoSql("QuestionnaireResponse?questionnaire=Questionnaire/phq-9").Text, StringComparison.Ordinal);
 
-    // BigQuery refuses a table inside a subquery on an UNNEST of the outer row. It cannot de-correlate it. The UNNEST
-    // and the table are joined with a comma in one FROM instead. The dry runs on a test export pass with this form.
+    // Ruling AD. BigQuery refuses another table inside an UNNEST of the outer row once the rest nests arrays, such as
+    // given inside name. It cannot de-correlate it. A chain through a repeating reference is a semi-join on the row's id
+    // instead. It is correlated to nothing outside. The dry runs on a test export pass with this form.
+    private static string StartsWith(string column, string value) =>
+        $"STARTS_WITH(LOWER(REGEXP_REPLACE(NORMALIZE({column}, NFD), r'\\pM', '')), LOWER(REGEXP_REPLACE(NORMALIZE('{value}', NFD), r'\\pM', '')))";
+
+    // name on a type whose name is a HumanName: text, family and each given, prefix and suffix. c is the first alias.
+    private static string HumanName(string row, int c, string value) =>
+        $"EXISTS (SELECT 1 FROM UNNEST({row}.name) AS c{c} WHERE ({StartsWith($"c{c}.text", value)} OR {StartsWith($"c{c}.family", value)}"
+        + $" OR EXISTS (SELECT 1 FROM UNNEST(c{c}.given) AS c{c + 1} WHERE {StartsWith($"c{c + 1}", value)})"
+        + $" OR EXISTS (SELECT 1 FROM UNNEST(c{c}.prefix) AS c{c + 2} WHERE {StartsWith($"c{c + 2}", value)})"
+        + $" OR EXISTS (SELECT 1 FROM UNNEST(c{c}.suffix) AS c{c + 3} WHERE {StartsWith($"c{c + 3}", value)})))";
+
+    // name on Organization: name and each alias.
+    private static string OrganizationName(string row, int c, string value) =>
+        $"({StartsWith($"{row}.name", value)} OR EXISTS (SELECT 1 FROM UNNEST({row}.alias) AS c{c} WHERE {StartsWith($"c{c}", value)}))";
+
     [Fact]
-    public void A_chain_through_a_repeating_reference_joins_the_unnest_and_the_table() =>
-        Assert.StartsWith(
-            "EXISTS (SELECT 1 FROM UNNEST(t.performer) AS c1, `my-project.fhir_export.Practitioner` AS t2 WHERE t2.id = c1.practitionerId AND ",
-            Where("Observation?performer:Practitioner.name=Jones"));
+    public void A_chain_through_a_repeating_reference_is_a_semi_join_on_the_row_id() =>
+        Assert.Equal(
+            "t.id IN (SELECT t2.id FROM `my-project.fhir_export.Observation` AS t2, UNNEST(t2.performer) AS c1, `my-project.fhir_export.Practitioner` AS t3"
+            + $" WHERE t3.id = c1.practitionerId AND {HumanName("t3", 2, "smith")})",
+            Where("Observation?performer:Practitioner.name=smith"));
+
+    [Fact]
+    public void A_chain_through_a_repeating_reference_to_several_types_is_one_semi_join_for_each() =>
+        Assert.Equal(
+            "(t.id IN (SELECT t2.id FROM `my-project.fhir_export.Observation` AS t2, UNNEST(t2.performer) AS c1, `my-project.fhir_export.Practitioner` AS t3"
+            + $" WHERE t3.id = c1.practitionerId AND {HumanName("t3", 2, "smith")})"
+            + " OR t.id IN (SELECT t4.id FROM `my-project.fhir_export.Observation` AS t4, UNNEST(t4.performer) AS c6, `my-project.fhir_export.Organization` AS t5"
+            + $" WHERE t5.id = c6.organizationId AND {OrganizationName("t5", 7, "smith")})"
+            + " OR t.id IN (SELECT t6.id FROM `my-project.fhir_export.Observation` AS t6, UNNEST(t6.performer) AS c8, `my-project.fhir_export.Patient` AS t7"
+            + $" WHERE t7.id = c8.patientId AND {HumanName("t7", 9, "smith")})"
+            + " OR t.id IN (SELECT t8.id FROM `my-project.fhir_export.Observation` AS t8, UNNEST(t8.performer) AS c13, `my-project.fhir_export.RelatedPerson` AS t9"
+            + $" WHERE t9.id = c13.relatedPersonId AND {HumanName("t9", 14, "smith")}))",
+            Where("Observation?performer.name=smith"));
+
+    [Fact]
+    public void A_chain_through_a_repeating_reference_inside_a_chain_joins_on_the_inner_row_id() =>
+        Assert.Equal(
+            "EXISTS (SELECT 1 FROM `my-project.fhir_export.Patient` AS t2 WHERE t2.id = t.subject.patientId AND"
+            + " (t2.id IN (SELECT t3.id FROM `my-project.fhir_export.Patient` AS t3, UNNEST(t3.generalPractitioner) AS c1, `my-project.fhir_export.Organization` AS t4"
+            + $" WHERE t4.id = c1.organizationId AND {OrganizationName("t4", 2, "jones")})"
+            + " OR t2.id IN (SELECT t5.id FROM `my-project.fhir_export.Patient` AS t5, UNNEST(t5.generalPractitioner) AS c3, `my-project.fhir_export.Practitioner` AS t6"
+            + $" WHERE t6.id = c3.practitionerId AND {HumanName("t6", 4, "jones")})))",
+            Where("Observation?patient.general-practitioner.name=jones"));
 
     [Theory]
     [InlineData(
         "Encounter?participant:Practitioner.active=true",
-        "EXISTS (SELECT 1 FROM UNNEST(t.participant) AS c1, `my-project.fhir_export.Practitioner` AS t2 WHERE t2.id = c1.individual.practitionerId AND t2.active = TRUE)")]
+        "t.id IN (SELECT t2.id FROM `my-project.fhir_export.Encounter` AS t2, UNNEST(t2.participant) AS c1, `my-project.fhir_export.Practitioner` AS t3 WHERE t3.id = c1.individual.practitionerId AND t3.active = TRUE)")]
     [InlineData(
         "Claim?encounter.status=finished",
-        "EXISTS (SELECT 1 FROM UNNEST(t.item) AS c1, UNNEST(c1.encounter) AS c2, `my-project.fhir_export.Encounter` AS t2 WHERE t2.id = c2.encounterId AND t2.status = 'finished')")]
+        "t.id IN (SELECT t2.id FROM `my-project.fhir_export.Claim` AS t2, UNNEST(t2.item) AS c1, UNNEST(c1.encounter) AS c2, `my-project.fhir_export.Encounter` AS t3 WHERE t3.id = c2.encounterId AND t3.status = 'finished')")]
     [InlineData(
         "Observation?patient.general-practitioner:Practitioner.active=true",
-        "EXISTS (SELECT 1 FROM `my-project.fhir_export.Patient` AS t2 WHERE t2.id = t.subject.patientId AND EXISTS (SELECT 1 FROM UNNEST(t2.generalPractitioner) AS c1, `my-project.fhir_export.Practitioner` AS t3 WHERE t3.id = c1.practitionerId AND t3.active = TRUE))")]
+        "EXISTS (SELECT 1 FROM `my-project.fhir_export.Patient` AS t2 WHERE t2.id = t.subject.patientId AND t2.id IN (SELECT t3.id FROM `my-project.fhir_export.Patient` AS t3, UNNEST(t3.generalPractitioner) AS c1, `my-project.fhir_export.Practitioner` AS t4 WHERE t4.id = c1.practitionerId AND t4.active = TRUE))")]
     [InlineData(
         "Patient?_has:Observation:patient:performer:Practitioner.active=true",
-        "EXISTS (SELECT 1 FROM `my-project.fhir_export.Observation` AS t2 WHERE t2.subject.patientId = t.id AND EXISTS (SELECT 1 FROM UNNEST(t2.performer) AS c1, `my-project.fhir_export.Practitioner` AS t3 WHERE t3.id = c1.practitionerId AND t3.active = TRUE))")]
-    public void Every_repeating_step_of_a_chain_is_an_unnest_in_the_from_of_the_table(string query, string expected) =>
+        "EXISTS (SELECT 1 FROM `my-project.fhir_export.Observation` AS t2 WHERE t2.subject.patientId = t.id AND t2.id IN (SELECT t3.id FROM `my-project.fhir_export.Observation` AS t3, UNNEST(t3.performer) AS c1, `my-project.fhir_export.Practitioner` AS t4 WHERE t4.id = c1.practitionerId AND t4.active = TRUE))")]
+    public void Every_repeating_step_of_a_chain_is_an_unnest_in_the_semi_join(string query, string expected) =>
         Assert.Equal(expected, Where(query));
 
     [Theory]
@@ -359,6 +398,6 @@ public class ReferenceTests
             "Patient/23/Observation?performer:Practitioner.identifier=https://fhir.nhs.uk/Id/sds-user-id|5"
             + "&_has:DiagnosticReport:result:code=http://snomed.info/sct|364075005&code=http://snomed.info/sct|364075005").Sql!.Readable;
         var aliases = Regex.Matches(text, @" AS ([tc][0-9]*)\b").Select(m => m.Groups[1].Value).ToList();
-        Assert.Equal(["t", "c1", "c2", "t2", "c3", "t3", "c4", "c5", "c6"], aliases);
+        Assert.Equal(["t", "c1", "t2", "c2", "t3", "c3", "t4", "c4", "c5", "c6"], aliases);
     }
 }
