@@ -20,6 +20,7 @@ internal sealed class WriterContext
     public const string MainRow = "t";
 
     private readonly BigQueryOptions _options;
+    private readonly IReadOnlyDictionary<(string Resource, string Code), ParameterColumns>? _mapped;
     private readonly Dictionary<string, (string Table, string FieldPath)> _rows = new(StringComparer.Ordinal);
     private readonly List<(string Table, string FieldPath)> _used = [];
     private readonly HashSet<(string Table, string FieldPath)> _usedSet = [];
@@ -35,8 +36,12 @@ internal sealed class WriterContext
     /// <param name="definitions">The definitions of that version with the options' extra parameters.</param>
     /// <param name="options">The options.</param>
     /// <param name="clock">The clock, for dates relative to today.</param>
-    public WriterContext(Layout layout, FhirDefinitions definitions, BigQueryOptions options, TimeProvider clock)
+    /// <param name="mapped">The columns of the mapped parameters by resource type and code. Null for none.</param>
+    public WriterContext(
+        Layout layout, FhirDefinitions definitions, BigQueryOptions options, TimeProvider clock,
+        IReadOnlyDictionary<(string Resource, string Code), ParameterColumns>? mapped = null)
     {
+        _mapped = mapped;
         Layout = layout;
         Definitions = definitions;
         _options = options;
@@ -161,13 +166,20 @@ internal sealed class WriterContext
     /// <summary>
     /// The columns of a search parameter of a resource type. Null when none are known. It is the one place that finds
     /// them. The layout has the columns of a built-in parameter. An extra parameter of the options has its own
-    /// expression. <see cref="ExtensionPaths"/> reads it for extension columns and adds the messages that it gives.
+    /// expression. <see cref="ExtensionPaths"/> reads it for extension columns and adds the messages that it gives. A
+    /// mapping of the options wins over both.
     /// </summary>
     public ParameterColumns? Paths(string resourceType, string code)
     {
         if (Definition(resourceType, code) is not { } definition)
         {
             return null;
+        }
+
+        // A mapping wins over the layout and over the extension columns.
+        if (_mapped is not null && _mapped.TryGetValue((resourceType, code), out var mapped))
+        {
+            return mapped;
         }
 
         if (!_options.Translator.ExtraParameters.Contains(definition))

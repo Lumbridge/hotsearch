@@ -20,7 +20,8 @@ public sealed class BigQueryTranslator
     /// <exception cref="NotSupportedException">There is no layout of Google's tables for the version yet.</exception>
     /// <exception cref="ArgumentException">
     /// One of these: the dataset is not a BigQuery dataset name; the translator options are null; the core's
-    /// <see cref="SearchTranslator"/> rejects them.
+    /// <see cref="SearchTranslator"/> rejects them; a mapping is not good. The message of a mapping starts
+    /// <c>Mapping n:</c> with n from 1. It names the resource, the parameter and the column. It never names a request.
     /// </exception>
     public BigQueryTranslator(FhirVersion version, BigQueryOptions? options = null)
     {
@@ -36,8 +37,15 @@ public sealed class BigQueryTranslator
                 "The dataset is not a BigQuery dataset name. Write it as project.dataset or as dataset.", nameof(options));
         }
 
-        _translator = new SearchTranslator(version, options.Translator);
-        _writer = new RequestWriter(Layout.For(version), options, options.Translator.Clock);
+        var layout = Layout.For(version);
+        var mapped = MappedColumns.Check(layout, options.Mappings, options.Columns, options.Translator.ExtraParameters);
+
+        // A parameter that only a mapping has is known to the English of this translator and to nothing else.
+        var translatorOptions = mapped.NewParameters.Count == 0
+            ? options.Translator
+            : options.Translator with { ExtraParameters = [.. options.Translator.ExtraParameters, .. mapped.NewParameters] };
+        _translator = new SearchTranslator(version, translatorOptions);
+        _writer = new RequestWriter(layout, options with { Translator = translatorOptions }, options.Translator.Clock, mapped.Columns);
     }
 
     /// <summary>Translates English into SQL, such as <c>how many patients</c>.</summary>

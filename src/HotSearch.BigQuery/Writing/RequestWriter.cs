@@ -40,13 +40,18 @@ internal sealed class RequestWriter
     private readonly BigQueryOptions _options;
     private readonly TimeProvider _clock;
     private readonly FhirDefinitions _definitions;
+    private readonly IReadOnlyDictionary<(string Resource, string Code), ParameterColumns>? _mapped;
 
     /// <summary>Makes a writer.</summary>
     /// <param name="layout">Google's tables for the FHIR version of the requests.</param>
     /// <param name="options">The options. The dataset must be checked already.</param>
     /// <param name="clock">The clock, for dates relative to today.</param>
-    public RequestWriter(Layout layout, BigQueryOptions options, TimeProvider clock)
+    /// <param name="mapped">The columns of the mapped parameters by resource type and code. Null for none.</param>
+    public RequestWriter(
+        Layout layout, BigQueryOptions options, TimeProvider clock,
+        IReadOnlyDictionary<(string Resource, string Code), ParameterColumns>? mapped = null)
     {
+        _mapped = mapped;
         // The extra parameters are copied so that the definitions and the contexts always see the same list.
         ParameterDefinition[] extra = [.. options.Translator.ExtraParameters];
         _layout = layout;
@@ -66,7 +71,7 @@ internal sealed class RequestWriter
             throw new ArgumentException("The request is for another FHIR version than the layout.", nameof(request));
         }
 
-        var context = new WriterContext(_layout, _definitions, _options, _clock);
+        var context = new WriterContext(_layout, _definitions, _options, _clock, _mapped);
         var sql = new SqlText();
         var count = request.Options.Summary == "count";
 

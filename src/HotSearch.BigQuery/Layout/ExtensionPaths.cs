@@ -24,11 +24,11 @@ internal static partial class ExtensionPaths
     // The value types that fit each kind of parameter.
     private static readonly Dictionary<ParameterType, string[]> Fits = new()
     {
-        [ParameterType.Token] = ["CodeableConcept", "Coding", "code", "string", "boolean", "Identifier", "ContactPoint", "uri"],
+        [ParameterType.Token] = ["CodeableConcept", "Coding", "code", "id", "string", "boolean", "Identifier", "ContactPoint", "uri"],
         [ParameterType.String] = ["string", "HumanName", "Address"],
         [ParameterType.Date] = ["date", "dateTime", "instant", "Period"],
-        [ParameterType.Number] = ["integer", "decimal"],
-        [ParameterType.Quantity] = ["Quantity"],
+        [ParameterType.Number] = ["integer", "positiveInt", "unsignedInt", "decimal"],
+        [ParameterType.Quantity] = ["Quantity", "Age", "Count", "Distance", "Duration", "Money", "Range"],
         [ParameterType.Uri] = ["uri", "canonical", "url"],
     };
 
@@ -89,6 +89,12 @@ internal static partial class ExtensionPaths
             ? new ParameterColumns(paths.DistinctBy(PathKey).ToArray(), null)
             : Unresolved("an expression that is not an extension of a known element");
     }
+
+    /// <summary>True when a value of the FHIR type can be searched with a parameter of the type.</summary>
+    internal static bool Fit(ParameterType type, string fhirType) => Fits.TryGetValue(type, out var fitting) && fitting.Contains(fhirType);
+
+    /// <summary>The FHIR type that a value field of an extension column names, such as Quantity for quantity. Null if none.</summary>
+    internal static string? ValueTypeOf(string field) => ValueTypes.GetValueOrDefault(field);
 
     private static ParameterColumns Unresolved(string reason) => new(null, reason);
 
