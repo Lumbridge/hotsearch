@@ -88,6 +88,25 @@ It never gives a query with the breakdown left out.
 The example for `by ethnic category` uses the mapping in `tools/HotSearch.BigQueryCheck/uk-core-mappings.json`. It
 maps the `ethnic-category` parameter of Patient to `Extension_UKCore_EthnicCategory.value.codeableConcept`.
 
+### Breakdown messages
+
+| Code | Meaning |
+|---|---|
+| `breakdown-needs-sql` | Error. A FHIR query cannot give a breakdown. Ask for SQL. |
+| `breakdown-needs-measure` | Error. Groups with no measure. Add `how many`. |
+| `cannot-group` | Error. A number, a quantity, a composite or a group named twice. |
+| `cannot-measure` | Error. Average, smallest or largest of a parameter that is not a number or a quantity. |
+| `not-with-breakdown` | Error. A sort, a page size, an include or several types with a breakdown. |
+| `group-date` | Note. The date used for `by month` and the other dates of the type. |
+| `counts-in-each-group` | Note. A record counts once in each of its groups. |
+| `reference-not-grouped` | Note. A reference to no record in the dataset is in the empty row. |
+| `date-too-short` | Note. A date too short for the part is in the empty row. |
+| `period-by-start` | Note. A Period is grouped by its start. |
+| `timing-not-grouped` | Note. A Timing is in the empty row. |
+| `utc-dates` | Note. A TIMESTAMP column is grouped in UTC. |
+| `not-a-single-number` | Note. A value that is not a single number is left out of a measure. |
+| `ranked-across-units` | Note. A top N ranks the units together. |
+
 ```sql
 -- how many patients by gender
 SELECT

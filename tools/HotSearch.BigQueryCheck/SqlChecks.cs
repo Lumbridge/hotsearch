@@ -106,6 +106,11 @@ internal sealed partial class Commands
         }
 
         var cases = Cases.Parse(File.ReadLines(options["cases"]));
+        if (cases.Count == 0)
+        {
+            throw new CheckException("The cases file has no cases: " + options["cases"]);
+        }
+
         var translator = Translator();
         var token = await Google.TokenAsync();
         int same = 0, different = 0;
@@ -125,10 +130,10 @@ internal sealed partial class Commands
                     details = $"expected [{Cases.Show(rowCase.Rows)}]; got [{Cases.Show(actual)}]";
                 }
             }
-            catch (CheckException e)
+            catch (Exception e) when (e is CheckException or JsonException or HttpRequestException or TaskCanceledException)
             {
                 result = "different";
-                details = e.Message;
+                details = e is CheckException ? e.Message : "Request failed: " + e.GetType().Name;
             }
 
             if (result == "same")

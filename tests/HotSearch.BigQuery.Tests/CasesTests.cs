@@ -51,6 +51,7 @@ public class CasesTests
     [InlineData("breakdown-rows-all-types.txt")]
     public void The_committed_case_files_have_rows_of_one_width_for_each_case(string file)
     {
+        // Reads the check tool's files.
         var path = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../tools/HotSearch.BigQueryCheck", file));
         var cases = Cases.Parse(File.ReadLines(path));
 

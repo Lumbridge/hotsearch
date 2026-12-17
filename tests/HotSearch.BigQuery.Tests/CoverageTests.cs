@@ -64,6 +64,7 @@ internal static class Coverage
     public static string PagePath => Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../docs/bigquery-coverage.md"));
 
     /// <summary>The mapping file of the check tool. An English example may use its mapping.</summary>
+    // Reads the check tool's file.
     public static string MappingPath => Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../tools/HotSearch.BigQueryCheck/uk-core-mappings.json"));
 
     /// <summary>The options of an English example: the dataset of the page and the UK Core mapping.</summary>
