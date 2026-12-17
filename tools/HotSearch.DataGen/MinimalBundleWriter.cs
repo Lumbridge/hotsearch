@@ -97,14 +97,14 @@ internal static class MinimalBundleWriter
             {
                 var reused = new JsonObject();
                 AddRequired(reused, structure, element.ContentReference, depth);
-                return NonEmpty(reused, element);
+                return NonEmpty(reused, element, structure, element.ContentReference, depth);
             }
 
             if (element.Types.Count == 0)
             {
                 var plain = new JsonObject();
                 AddRequired(plain, structure, element.Path, depth);
-                return NonEmpty(plain, element);
+                return NonEmpty(plain, element, structure, element.Path, depth);
             }
 
             var type = element.Types[0];
@@ -117,7 +117,7 @@ internal static class MinimalBundleWriter
             {
                 var backbone = new JsonObject();
                 AddRequired(backbone, structure, element.Path, depth);
-                return NonEmpty(backbone, element);
+                return NonEmpty(backbone, element, structure, element.Path, depth);
             }
 
             return TypedValue(type.Code, element, depth);
@@ -166,22 +166,51 @@ internal static class MinimalBundleWriter
             {
                 var value = new JsonObject();
                 AddRequired(value, complex, complex.Type, depth);
-                return NonEmpty(value, element);
+                return NonEmpty(value, element, complex, complex.Type, depth);
             }
 
             Notes.Add($"{element.Path}: type {code} has no rule, left out");
             return null;
         }
 
-        // FHIR JSON has no empty objects. An element id is the smallest content that is still valid.
-        private JsonObject NonEmpty(JsonObject value, ElementInfo element)
+        // An empty object is not valid FHIR (rule ele-1). The first primitive child gives the smallest valid content.
+        private JsonObject NonEmpty(JsonObject value, ElementInfo element, StructureInfo structure, string contextPath, int depth)
         {
-            if (value.Count == 0)
+            if (value.Count > 0)
             {
-                value["id"] = "x";
-                Notes.Add(element.Path + ": no required children, wrote an element id");
+                return value;
             }
 
+            var prefix = contextPath + ".";
+            foreach (var child in structure.Elements.Values)
+            {
+                if (!child.Path.StartsWith(prefix, StringComparison.Ordinal) || child.Path.IndexOf('.', prefix.Length) >= 0
+                    || child.Types.Count == 0)
+                {
+                    continue;
+                }
+
+                var baseName = child.Path[prefix.Length..];
+                var type = child.Types[0].Code;
+                if (baseName is "id" or "extension" || !char.IsLower(type[0]) || type == "xhtml")
+                {
+                    continue;
+                }
+
+                var node = TypedValue(type, child, depth + 1);
+                if (node is null)
+                {
+                    continue;
+                }
+
+                var key = baseName.EndsWith("[x]", StringComparison.Ordinal)
+                    ? baseName[..^3] + char.ToUpperInvariant(type[0]) + type[1..]
+                    : baseName;
+                value[key] = child.Repeats ? new JsonArray(node) : node;
+                return value;
+            }
+
+            Notes.Add(element.Path + ": no primitive child, left as an empty object");
             return value;
         }
 
