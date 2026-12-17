@@ -5,7 +5,7 @@ writes. This page lists each part of the R4 search page with the SQL it gives or
 last section lists every search parameter that has no SQL and says why.
 
 - The search page: https://hl7.org/fhir/R4/search.html
-- Examples use the dataset `my-project.fhir_export`. Each example is the readable SQL. The parameterized form has
+- Examples use the dataset `my-project.fhir_export`. Each example is the readable SQL. The comment line above it holds the query. An example that starts with `WHERE` shows the conditions only. The parameterized form has
   the same text with `@p1`, `@p2` and so on in place of the values.
 - A search that has no SQL gives an error with the code `not-in-sql`. The error names the parameter. It never
   repeats a value.
@@ -25,15 +25,16 @@ A reference has a typed id field for each type it can refer to, such as `subject
 | Request | SQL |
 |---|---|
 | Records of one type | ``SELECT t.* FROM `my-project.fhir_export.Patient` AS t`` with a `WHERE` for the conditions. |
-| `_summary=count` | `SELECT COUNT(*) AS count FROM ...`. A count leaves out `_sort`, `_count` and `_elements`. A note says so. |
+| `_summary=count` | `SELECT COUNT(*) AS count FROM ...`. A count leaves out `_sort`, `_count`, `_elements`, `_maxresults`, `_include` and `_revinclude`. A note says so for each. |
 | Count of several types | One row for each type: `SELECT 'Patient' AS type, COUNT(*) AS count ... UNION ALL SELECT 'Observation' AS type, COUNT(*) AS count ...`. |
 | Records of several types | Error. Only a count can be of several types. |
 | All types | Error. Which tables exist depends on the data. |
 | `_count=10` | `LIMIT 10`. A note says that `_count` is a page size in FHIR and that `LIMIT` keeps only the first rows. It is not a page. |
 | `_elements=name` | `SELECT t.id, t.name`. |
 | `_total`, `_format`, `_pretty` | Left out of the SQL. A note says so. |
-| `_include`, `_revinclude`, `_contained`, `_summary` other than `count` | Error. Search for the other resources on their own. |
-| `_graph` | Error. It is not in R4. |
+| `_include`, `_revinclude` in a record search | Error. Search for the included resources on their own. |
+| `_contained`, `_containedType` | Error. Google's tables keep contained resources as JSON text. |
+| `_summary` other than `count`, `_score`, `_graph` | Error. |
 
 ### Sort
 
@@ -47,6 +48,7 @@ A reference has a typed id field for each type it can refer to, such as `subject
 - Several keys give several `ORDER BY` terms in the order written.
 
 ```sql
+-- Patient?_sort=family
 SELECT t.*
 FROM `my-project.fhir_export.Patient` AS t
 ORDER BY (SELECT MIN(c1.family) FROM UNNEST(t.name) AS c1) ASC NULLS LAST
@@ -181,7 +183,7 @@ Both parts must hold on the same element. The SQL puts them in one `EXISTS`.
 
 ```sql
 -- Observation?code-value-quantity=http://snomed.info/sct|364075005$gt100
-WHERE EXISTS (SELECT 1 FROM UNNEST(t.code.coding) AS c1 WHERE c1.system = 'http://snomed.info/sct' AND c1.code = '364075005') AND CASE WHEN t.value.quantity.comparator IS NULL THEN t.value.quantity.value > 100 ... END
+WHERE EXISTS (SELECT 1 FROM UNNEST(t.code.coding) AS c1 WHERE c1.system = 'http://snomed.info/sct' AND c1.code = '364075005') AND CASE WHEN t.value.quantity.comparator IS NULL THEN t.value.quantity.value > 100 WHEN t.value.quantity.comparator = '<' THEN t.value.quantity.value > 100 WHEN t.value.quantity.comparator = '<=' THEN t.value.quantity.value > 100 WHEN t.value.quantity.comparator = '>=' THEN t.value.quantity.value IS NOT NULL WHEN t.value.quantity.comparator = '>' THEN t.value.quantity.value IS NOT NULL ELSE FALSE END
 ```
 
 - `Group?characteristic-value` with a coded value has no SQL. The path of the value includes a boolean path and
@@ -215,8 +217,8 @@ A chain and a `_has` are each an uncorrelated semi-join. The column is tested wi
 other table. BigQuery refuses another table inside a correlated subquery. So the SQL is not an `EXISTS`.
 
 ```sql
--- Observation?subject:Patient.name=smith (the name condition is shortened)
-WHERE t.subject.patientId IN (SELECT t2.id FROM `my-project.fhir_export.Patient` AS t2 WHERE EXISTS (SELECT 1 FROM UNNEST(t2.name) AS c1 WHERE ...))
+-- Observation?subject:Patient.gender=female
+WHERE t.subject.patientId IN (SELECT t2.id FROM `my-project.fhir_export.Patient` AS t2 WHERE t2.gender = 'female')
 ```
 
 ```sql
@@ -349,7 +351,7 @@ specification asks for. The parameter has no SQL.
 |---|---|
 | `Bundle.composition` | Google's tables have no column for `Bundle.entry[0].resource`. |
 | `Bundle.message` | Google's tables have no column for `Bundle.entry[0].resource`. |
-| `DocumentReference.relationship` | R4 gives the two parts expressions that do not fit their types. The reference part reads a code and the code part reads a reference. |
+| `DocumentReference.relationship` | R4's published definition swaps the expressions of its two parts. |
 | `InsurancePlan.name` | R4 gives the parameter no expression. It has no column to read. |
 | `Location.near` | A distance search needs geography functions. It has no SQL. |
 | `MolecularSequence.chromosome-variant-coordinate` | Google's tables have no column for `%resource.referenceSeq.chromosome`. |

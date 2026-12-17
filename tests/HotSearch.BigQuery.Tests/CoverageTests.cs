@@ -25,14 +25,30 @@ public class CoverageTests
                     continue;
                 }
 
-                var rows = R4.Rows(type).Select(r => r.FieldPath).ToHashSet(StringComparer.Ordinal);
                 Assert.All(result.UsedColumns, c => Assert.True(
-                    rows.Contains(c.FieldPath) || R4.Rows(c.Table).Any(r => r.FieldPath == c.FieldPath),
+                    R4.Rows(c.Table).Any(r => r.FieldPath == c.FieldPath),
                     $"{type}.{parameter.Code} uses {c.Table}.{c.FieldPath}, which is not a column."));
             }
         }
 
         Assert.Equal(listed, found);
+    }
+
+    [Fact]
+    public void Every_sql_example_on_the_page_is_what_the_translator_writes()
+    {
+        var examples = Coverage.Examples(Coverage.PagePath);
+        Assert.NotEmpty(examples);
+        foreach (var (query, shown) in examples)
+        {
+            var sql = Sql.Query(query).Sql;
+            Assert.True(sql is not null, $"{query} has no SQL.");
+            var written = sql!.Readable;
+            var actual = shown.StartsWith("SELECT", StringComparison.Ordinal)
+                ? written
+                : written[(written.IndexOf("\nWHERE ", StringComparison.Ordinal) + 1)..];
+            Assert.Equal(shown, actual);
+        }
     }
 
     [Fact]
@@ -78,6 +94,30 @@ internal static class Coverage
 
         names.Sort(StringComparer.Ordinal);
         return names;
+    }
+
+    /// <summary>
+    /// The SQL examples of the page. Each is a <c>sql</c> fence whose first line is <c>-- &lt;query&gt;</c>. The rest
+    /// is the readable SQL. It is either the whole statement (it starts with SELECT) or from the WHERE line on.
+    /// </summary>
+    public static IReadOnlyList<(string Query, string Sql)> Examples(string path)
+    {
+        var examples = new List<(string, string)>();
+        var lines = File.ReadAllLines(path);
+        for (var i = 0; i < lines.Length; i++)
+        {
+            if (lines[i] != "```sql")
+            {
+                continue;
+            }
+
+            Assert.StartsWith("-- ", lines[i + 1], StringComparison.Ordinal);
+            var end = Array.IndexOf(lines, "```", i + 1);
+            examples.Add((lines[i + 1][3..], string.Join("\n", lines[(i + 2)..end])));
+            i = end;
+        }
+
+        return examples;
     }
 
     /// <summary>One value that the writer accepts for the type of the parameter.</summary>
