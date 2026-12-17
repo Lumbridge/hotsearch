@@ -1,7 +1,8 @@
 using System.Text.Json;
 using HotSearch.DataGen;
 
-// Downloads the official definitions of each version into memory and writes one data file for each.
+// Downloads the official definitions of each version into memory and writes one data file for each. For R4 it also
+// writes Google's BigQuery layout to src/HotSearch.BigQuery/Data/r4.json.
 // Usage: dotnet run --project tools/HotSearch.DataGen -- --out src/HotSearch/Definitions/Data
 
 if (args.Length == 2 && args[0] == "--minimal-bundle")
@@ -60,9 +61,44 @@ foreach (var (version, file) in new[] { ("STU3", "stu3"), ("R4", "r4"), ("R5", "
     {
         Console.WriteLine("  not resolved: " + part);
     }
+
+    if (version == "R4")
+    {
+        WriteLayout(structures, data, outDirectory);
+    }
 }
 
 return 0;
+
+// Writes Google's BigQuery layout into HotSearch.BigQuery, in the repository that holds the output directory.
+static void WriteLayout(StructureIndex structures, SourceData data, string outDirectory)
+{
+    var root = new DirectoryInfo(Path.GetFullPath(outDirectory));
+    while (root is not null && !File.Exists(Path.Combine(root.FullName, "HotSearch.slnx")))
+    {
+        root = root.Parent;
+    }
+
+    if (root is null)
+    {
+        Console.WriteLine("R4: no layout written, because the output directory is not in the repository");
+        return;
+    }
+
+    var layout = new BigQueryLayoutWriter(structures);
+    var path = Path.Combine(root.FullName, "src", "HotSearch.BigQuery", "Data", "r4.json");
+    layout.Write(path, "R4", data.SearchParameters.RootElement, data.Compartments.Select(c => c.RootElement));
+    Console.WriteLine($"R4: BigQuery layout written, {layout.Unresolved.Count} parameters have no columns");
+    foreach (var parameter in layout.Unresolved)
+    {
+        Console.WriteLine("  no columns: " + parameter);
+    }
+
+    foreach (var note in layout.Notes)
+    {
+        Console.WriteLine("  note: " + note);
+    }
+}
 
 static List<string> RootElements(StructureInfo resource) =>
     resource.Elements.Keys

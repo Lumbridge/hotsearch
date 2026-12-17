@@ -2,17 +2,21 @@ using System.Text.Json;
 
 namespace HotSearch.DataGen;
 
-/// <summary>One element of a StructureDefinition snapshot.</summary>
+/// <summary>One element of a StructureDefinition snapshot. A prohibited element has max 0.</summary>
 internal sealed record ElementInfo(
     string Path,
     bool Repeats,
     IReadOnlyList<ElementType> Types,
     string? ContentReference,
     string? RequiredValueSet,
-    int Min);
+    int Min,
+    bool Prohibited);
 
-/// <summary>One allowed type of an element, with the target types of a reference.</summary>
-internal sealed record ElementType(string Code, IReadOnlyList<string> Targets);
+/// <summary>
+/// One allowed type of an element, with the target types of a reference and the profile that the value conforms to,
+/// such as SimpleQuantity.
+/// </summary>
+internal sealed record ElementType(string Code, IReadOnlyList<string> Targets, string? Profile = null);
 
 /// <summary>A resource or data type definition.</summary>
 internal sealed record StructureInfo(string Name, string Type, bool IsResource, bool IsAbstract, string? Base,
@@ -107,7 +111,7 @@ internal sealed class StructureIndex
             {
                 foreach (var t in typeArray.EnumerateArray())
                 {
-                    types.Add(new ElementType(TypeCode(t), Targets(t)));
+                    types.Add(new ElementType(TypeCode(t), Targets(t), Profile(t)));
                 }
             }
 
@@ -120,7 +124,8 @@ internal sealed class StructureIndex
             var min = e.TryGetProperty("min", out var minValue) && minValue.ValueKind == JsonValueKind.Number
                 ? minValue.GetInt32()
                 : 0;
-            elements.TryAdd(path, new ElementInfo(path, max != "1", types, contentReference, RequiredValueSet(e), min));
+            elements.TryAdd(path,
+                new ElementInfo(path, max != "1", types, contentReference, RequiredValueSet(e), min, max == "0"));
         }
 
         return elements;
@@ -168,6 +173,20 @@ internal sealed class StructureIndex
         }
 
         return targets;
+    }
+
+    private static string? Profile(JsonElement type)
+    {
+        // STU3 gives one string; R4 and R5 give an array.
+        if (!type.TryGetProperty("profile", out var profile))
+        {
+            return null;
+        }
+
+        var url = profile.ValueKind == JsonValueKind.String
+            ? profile.GetString()
+            : profile.EnumerateArray().Select(p => p.GetString()).FirstOrDefault();
+        return LastSegment(url);
     }
 
     private static string? RequiredValueSet(JsonElement element)

@@ -1,0 +1,768 @@
+using System.Text;
+using System.Text.Encodings.Web;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+
+namespace HotSearch.DataGen;
+
+/// <summary>One element as Google's BigQuery export has it: a column or a field of a struct.</summary>
+/// <param name="Name">The element name, without [x].</param>
+/// <param name="Types">The type codes. Empty for a backbone element.</param>
+/// <param name="Profiles">The profile that a type's values conform to, such as SimpleQuantity for Quantity.</param>
+/// <param name="Choice">True for a choice element, which is a struct with one field for each type.</param>
+/// <param name="Repeats">True when the column is an array.</param>
+/// <param name="Targets">For a Reference, the target types. "Resource" means any type.</param>
+/// <param name="Fields">For a backbone element, its own fields.</param>
+/// <param name="Ref">For an element that reuses another element's definition, that element's path below the resource.</param>
+internal sealed record LayoutField(string Name, IReadOnlyList<string> Types, IReadOnlyDictionary<string, string> Profiles,
+    bool Choice, bool Repeats, IReadOnlyList<string> Targets, SortedDictionary<string, LayoutField>? Fields, string? Ref);
+
+/// <summary>A step of a column path, with an optional condition on one of its fields.</summary>
+internal sealed record LayoutStep(string Name, bool Repeats, string? WherePath, string? WhereEquals);
+
+/// <summary>The columns that one part of a parameter's expression points at.</summary>
+internal sealed record LayoutPath(IReadOnlyList<LayoutStep> Steps, string Type, IReadOnlyList<string> Targets);
+
+/// <summary>
+/// Writes the layout of Google's BigQuery tables (Cloud Healthcare API, schema ANALYTICS_V2) for one version: the
+/// fields of each data type and resource type, the column paths of each search parameter and the parameters of each
+/// compartment. HotSearch.BigQuery embeds the file. It applies the rest of Google's rules when it reads it.
+/// </summary>
+internal sealed partial class BigQueryLayoutWriter
+{
+    /// <summary>The recursion depth of Google's export. A deeper export has more columns, which do no harm.</summary>
+    public const int Depth = 2;
+
+    private static readonly JsonWriterOptions LineOptions = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+    private static readonly IReadOnlyDictionary<string, string> NoProfiles = new Dictionary<string, string>();
+
+    private readonly StructureIndex _structures;
+    private readonly SortedDictionary<string, SortedDictionary<string, LayoutField>> _types = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, SortedDictionary<string, LayoutField>> _resources = new(StringComparer.Ordinal);
+
+    public BigQueryLayoutWriter(StructureIndex structures)
+    {
+        _structures = structures;
+        foreach (var resource in structures.Resources)
+        {
+            _resources[resource.Name] = Fields(resource, resource.Type, true);
+        }
+
+        // Each data type that a resource uses. Then each type that those types use.
+        var pending = new Queue<string>(_resources.Values.SelectMany(UsedTypes));
+        while (pending.TryDequeue(out var code))
+        {
+            if (_types.ContainsKey(code))
+            {
+                continue;
+            }
+
+            var structure = structures.Get(code) ?? throw new InvalidOperationException($"The type {code} is not defined.");
+            var fields = Fields(structure, structure.Type, false);
+            _types[code] = fields;
+            foreach (var used in UsedTypes(fields))
+            {
+                pending.Enqueue(used);
+            }
+        }
+    }
+
+    /// <summary>The parameters whose expression has no columns, as "Type.code: part", for the summary.</summary>
+    public List<string> Unresolved { get; } = [];
+
+    /// <summary>Targets that are not resource types and parameter paths with no typed id, for the summary.</summary>
+    public SortedSet<string> Notes { get; } = new(StringComparer.Ordinal);
+
+    public void Write(string path, string version, JsonElement searchParameters, IEnumerable<JsonElement> compartments)
+    {
+        var text = new StringBuilder();
+        text.Append("{\n\"version\": ").Append(Line(w => w.WriteStringValue(version))).Append(",\n");
+        text.Append("\"depth\": ").Append(Depth).Append(",\n");
+
+        text.Append("\"types\": {\n");
+        text.AppendJoin(",\n", _types.Select(t => Name(t.Key) + Line(w => WriteFields(w, t.Value))));
+        text.Append("\n},\n");
+
+        text.Append("\"resources\": {\n");
+        text.AppendJoin(",\n", _resources
+            .Where(r => _structures.Get(r.Key) is { IsAbstract: false })
+            .OrderBy(r => r.Key, StringComparer.Ordinal)
+            .Select(r => Block(r.Key, r.Value.Select(f => Name(f.Key) + Line(w => WriteField(w, f.Value))))));
+        text.Append("\n},\n");
+
+        text.Append("\"parameters\": {\n");
+        text.AppendJoin(",\n", Parameters(searchParameters)
+            .Select(r => Block(r.Key, r.Value.Select(p => Name(p.Key) + p.Value))));
+        text.Append("\n},\n");
+
+        text.Append("\"compartments\": {\n");
+        text.AppendJoin(",\n", Compartments(compartments)
+            .Select(c => Block(c.Key, c.Value.Select(m => Name(m.Key) + Line(w => WriteList(w, m.Value))))));
+        text.Append("\n}\n}\n");
+
+        var directory = Path.GetDirectoryName(Path.GetFullPath(path));
+        if (directory is not null)
+        {
+            Directory.CreateDirectory(directory);
+        }
+
+        File.WriteAllText(path, text.ToString(), new UTF8Encoding(false));
+    }
+
+    /// <summary>
+    /// The children of <paramref name="contextPath"/>. Google has no column for extensions, for the id of an element
+    /// or for a prohibited element, such as SimpleQuantity.comparator. Contained resources are a column only when
+    /// records have them.
+    /// </summary>
+    private SortedDictionary<string, LayoutField> Fields(StructureInfo structure, string contextPath, bool resourceRoot)
+    {
+        var fields = new SortedDictionary<string, LayoutField>(StringComparer.Ordinal);
+        var prefix = contextPath + ".";
+        foreach (var element in structure.Elements.Values)
+        {
+            if (!element.Path.StartsWith(prefix, StringComparison.Ordinal) || element.Path.IndexOf('.', prefix.Length) >= 0)
+            {
+                continue;
+            }
+
+            var name = element.Path[prefix.Length..];
+            var choice = name.EndsWith("[x]", StringComparison.Ordinal);
+            if (choice)
+            {
+                name = name[..^3];
+            }
+
+            if (name is "extension" or "modifierExtension" || (name == "id" && !resourceRoot)
+                || (resourceRoot && name == "contained") || element.Prohibited || IsLeftOut(structure, element))
+            {
+                continue;
+            }
+
+            if (element.ContentReference is { } reused)
+            {
+                // The element reuses the definition of another element, such as Questionnaire.item.item.
+                var below = reused[(reused.IndexOf('.', StringComparison.Ordinal) + 1)..];
+                fields[name] = new LayoutField(name, [], NoProfiles, false, element.Repeats, [], null, below);
+            }
+            else if (element.Types is [{ Code: "BackboneElement" or "Element" }])
+            {
+                var own = Fields(structure, element.Path, false);
+                fields[name] = new LayoutField(name, [], NoProfiles, false, element.Repeats, [], own, null);
+            }
+            else
+            {
+                // Google has no field named id below the root. So a choice of every type, such as
+                // Parameters.parameter.value[x], has no field for the type id.
+                var types = element.Types.Select(t => t.Code).Distinct().Where(t => !(choice && t == "id")).ToList();
+                if (types.Count == 0)
+                {
+                    throw new InvalidOperationException($"{element.Path} has no type.");
+                }
+
+                fields[name] = new LayoutField(
+                    name, types, Profiles(element), choice, element.Repeats, Targets(element), null, null);
+            }
+        }
+
+        return fields;
+    }
+
+    /// <summary>
+    /// Elements that Google's export leaves out although the definitions have them. The test export showed them and
+    /// no general rule explains them.
+    /// </summary>
+    private static bool IsLeftOut(StructureInfo structure, ElementInfo element) =>
+        // A Bundle has no column for the resources it holds: entry.resource and entry.response.outcome. Elsewhere a
+        // resource held in an element is a column, such as Parameters.parameter.resource.
+        structure.Name == "Bundle" && element.Types is [{ Code: "Resource" }];
+
+    /// <summary>
+    /// The profiles of the element's types that constrain a data type, such as SimpleQuantity. Google gives such a
+    /// value the profile's fields but names a choice field after the type: dose.quantity has no comparator.
+    /// </summary>
+    private Dictionary<string, string> Profiles(ElementInfo element)
+    {
+        var profiles = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var type in element.Types)
+        {
+            if (type.Profile is { } profile && profile != type.Code && _structures.Get(profile) is { IsResource: false } s
+                && s.Type == type.Code)
+            {
+                profiles[type.Code] = profile;
+            }
+        }
+
+        return profiles;
+    }
+
+    /// <summary>The target types of a Reference. A Reference to any type has "Resource".</summary>
+    private List<string> Targets(ElementInfo element)
+    {
+        var references = element.Types.Where(t => t.Code == "Reference").ToList();
+        if (references.Count == 0)
+        {
+            return [];
+        }
+
+        var targets = references.SelectMany(t => t.Targets).Distinct().ToList();
+        if (targets.Count == 0 || targets.Contains("Resource"))
+        {
+            return ["Resource"];
+        }
+
+        foreach (var target in targets.Where(t => _structures.Get(t) is not { IsResource: true }))
+        {
+            Notes.Add($"{element.Path}: the target {target} is not a resource type");
+        }
+
+        return targets;
+    }
+
+    private IEnumerable<string> UsedTypes(SortedDictionary<string, LayoutField> fields)
+    {
+        foreach (var field in fields.Values)
+        {
+            foreach (var code in field.Types.Where(IsComplex))
+            {
+                yield return field.Profiles.GetValueOrDefault(code) ?? code;
+            }
+
+            if (field.Fields is not null)
+            {
+                foreach (var code in UsedTypes(field.Fields))
+                {
+                    yield return code;
+                }
+            }
+        }
+    }
+
+    // Primitive type codes start with a small letter. A resource held in an element is not a data type.
+    private bool IsComplex(string code) => char.IsUpper(code[0]) && _structures.Get(code) is not { IsResource: true };
+
+    private SortedDictionary<string, SortedDictionary<string, string>> Parameters(JsonElement bundle)
+    {
+        var result = new SortedDictionary<string, SortedDictionary<string, string>>(StringComparer.Ordinal);
+        foreach (var sp in Json.Resources(bundle, "SearchParameter"))
+        {
+            var code = Json.String(sp, "code")!;
+            var declared = Json.Strings(sp, "target").ToHashSet(StringComparer.Ordinal);
+            foreach (var resource in Json.Strings(sp, "base"))
+            {
+                var parts = PartsFor(Json.String(sp, "expression"), resource);
+                if (parts.Count == 0)
+                {
+                    // A parameter with no expression, such as _content, has no columns and no entry.
+                    continue;
+                }
+
+                string entry;
+                var paths = new List<LayoutPath>();
+                string? unresolved = null;
+                foreach (var part in parts)
+                {
+                    var resolved = Resolve(part, resource);
+                    if (resolved is null)
+                    {
+                        unresolved = part;
+                        break;
+                    }
+
+                    paths.AddRange(resolved);
+                }
+
+                if (unresolved is not null)
+                {
+                    Unresolved.Add($"{resource}.{code}: {unresolved}");
+                    entry = Line(w =>
+                    {
+                        w.WriteStartObject();
+                        w.WriteString("unresolved", unresolved);
+                        w.WriteEndObject();
+                    });
+                }
+                else
+                {
+                    entry = Line(w => WritePaths(w, Narrow($"{resource}.{code}", paths, declared)));
+                }
+
+                if (!result.TryGetValue(resource, out var byCode))
+                {
+                    byCode = new SortedDictionary<string, string>(StringComparer.Ordinal);
+                    result[resource] = byCode;
+                }
+
+                byCode[code] = entry;
+            }
+        }
+
+        return result;
+    }
+
+    /// <summary>The parts of a union expression that belong to the resource, as the core's data file has them.</summary>
+    private List<string> PartsFor(string? expression, string resource)
+    {
+        if (string.IsNullOrWhiteSpace(expression))
+        {
+            return [];
+        }
+
+        var parts = PathResolver.SplitUnion(expression);
+        var own = parts.Where(p => PathResolver.RootName(p) == resource).ToList();
+        if (own.Count > 0)
+        {
+            return own;
+        }
+
+        return parts.Where(p => _structures.Get(PathResolver.RootName(p)) is { IsAbstract: true } s
+            && _structures.DerivesFrom(resource, s.Name)).ToList();
+    }
+
+    /// <summary>
+    /// A reference path keeps only the targets that the parameter declares, when it declares any. A Reference to any
+    /// type has only resourceId. Its path has no targets.
+    /// </summary>
+    private List<LayoutPath> Narrow(string parameter, List<LayoutPath> paths, HashSet<string> declared)
+    {
+        var narrowed = new List<LayoutPath>();
+        foreach (var path in paths)
+        {
+            var name = string.Join('.', path.Steps.Select(s => s.Name));
+            if (path.Targets.Contains("Resource"))
+            {
+                Notes.Add($"{parameter}: {name} refers to any type and has only resourceId");
+                narrowed.Add(path with { Targets = [] });
+            }
+            else if (path.Targets.Count > 0 && declared.Count > 0)
+            {
+                var targets = path.Targets.Where(declared.Contains).ToList();
+                if (targets.Count == 0)
+                {
+                    Notes.Add($"{parameter}: {name} has no typed id for the targets the parameter declares");
+                }
+
+                narrowed.Add(path with { Targets = targets });
+            }
+            else
+            {
+                narrowed.Add(path);
+            }
+        }
+
+        return narrowed.Distinct(PathComparer.Instance).ToList();
+    }
+
+    // A place reached while following an expression: the resource it started from, the steps so far, the type
+    // reached and the fields it has.
+    private sealed record Position(string Resource, List<LayoutStep> Steps, string Type, IReadOnlyList<string> Targets,
+        SortedDictionary<string, LayoutField>? Fields);
+
+    /// <summary>
+    /// Follows one part of an expression through the layout. It understands element names, as(Type), ofType(Type),
+    /// "as Type", where(resolve() is Type) and where(child = 'literal'). It returns null for anything else.
+    /// </summary>
+    private List<LayoutPath>? Resolve(string part, string resource) =>
+        Positions(part, resource)?.Select(p => new LayoutPath(p.Steps, p.Type, p.Targets)).ToList();
+
+    private List<Position>? Positions(string part, string resource)
+    {
+        var s = StripOuterBrackets(part.Trim());
+        var position = 0;
+        List<Position>? positions;
+        if (s.StartsWith('('))
+        {
+            // A bracketed group followed by more steps, such as (Observation.value as CodeableConcept).text.
+            var group = ReadBracketed(s, ref position);
+            positions = group is null ? null : Positions(group, resource);
+        }
+        else
+        {
+            var name = ReadName(s, ref position);
+            var known = _resources.TryGetValue(name, out var root) && _structures.DerivesFrom(resource, name);
+            positions = known ? [new Position(name, [], name, [], root!)] : null;
+        }
+
+        return positions is null ? null : Follow(s, position, positions);
+    }
+
+    private List<Position>? Follow(string s, int position, List<Position> positions)
+    {
+        while (true)
+        {
+            SkipSpaces(s, ref position);
+            if (position == s.Length)
+            {
+                return positions;
+            }
+
+            if (s[position] == '.')
+            {
+                position++;
+                var name = ReadName(s, ref position);
+                if (position < s.Length && s[position] == '(')
+                {
+                    var argument = ReadBracketed(s, ref position);
+                    positions = argument is null ? [] : name switch
+                    {
+                        "as" or "ofType" => OfType(positions, argument.Trim()),
+                        "where" => Where(positions, argument.Trim()),
+                        _ => [],
+                    };
+                }
+                else
+                {
+                    positions = Member(positions, name);
+                }
+            }
+            else if (s.AsSpan(position).StartsWith("as ", StringComparison.Ordinal))
+            {
+                position += 3;
+                SkipSpaces(s, ref position);
+                positions = OfType(positions, ReadName(s, ref position));
+            }
+            else
+            {
+                // An indexer, an operator or anything else has no column.
+                return null;
+            }
+
+            if (positions.Count == 0)
+            {
+                return null;
+            }
+        }
+    }
+
+    private List<Position> Member(List<Position> positions, string name)
+    {
+        var next = new List<Position>();
+        foreach (var at in positions)
+        {
+            if (at.Fields is null || !at.Fields.TryGetValue(name, out var field))
+            {
+                continue;
+            }
+
+            var steps = new List<LayoutStep>(at.Steps) { new(name, field.Repeats, null, null) };
+            if (field.Ref is not null)
+            {
+                next.Add(new Position(at.Resource, steps, "BackboneElement", [], FieldsAt(at.Resource, field.Ref)));
+            }
+            else if (field.Fields is not null)
+            {
+                next.Add(new Position(at.Resource, steps, "BackboneElement", [], field.Fields));
+            }
+            else if (field.Choice)
+            {
+                // A choice element is a struct with one field for each type, named in lower camel case.
+                next.AddRange(field.Types.Select(t => new Position(at.Resource,
+                    [.. steps, new LayoutStep(LowerCamel(t), false, null, null)], t, t == "Reference" ? field.Targets : [],
+                    FieldsOf(field.Profiles.GetValueOrDefault(t) ?? t))));
+            }
+            else
+            {
+                var type = field.Types.Single();
+                next.Add(new Position(at.Resource, steps, type, type == "Reference" ? field.Targets : [],
+                    FieldsOf(field.Profiles.GetValueOrDefault(type) ?? type)));
+            }
+        }
+
+        return next;
+    }
+
+    private SortedDictionary<string, LayoutField>? FieldsAt(string resource, string path)
+    {
+        var fields = _resources.GetValueOrDefault(resource);
+        foreach (var name in path.Split('.'))
+        {
+            fields = fields?.GetValueOrDefault(name)?.Fields;
+        }
+
+        return fields;
+    }
+
+    private SortedDictionary<string, LayoutField>? FieldsOf(string type) =>
+        IsComplex(type) ? _types.GetValueOrDefault(type) : null;
+
+    private static List<Position> OfType(List<Position> positions, string type) =>
+        positions.Where(p => string.Equals(p.Type, type, StringComparison.OrdinalIgnoreCase)).ToList();
+
+    private List<Position> Where(List<Position> positions, string condition)
+    {
+        var resolve = ResolveIs().Match(condition);
+        if (resolve.Success)
+        {
+            var target = resolve.Groups[1].Value;
+            if (_structures.Get(target) is not { IsResource: true })
+            {
+                return [];
+            }
+
+            // A Reference to any type has no typed id. It stays a Reference to any type. A Reference that cannot refer
+            // to the type never matches.
+            return positions.Any(p => p.Type != "Reference")
+                ? []
+                : positions
+                    .Where(p => p.Targets.Contains("Resource") || p.Targets.Contains(target))
+                    .Select(p => p.Targets.Contains("Resource") ? p : p with { Targets = [target] })
+                    .ToList();
+        }
+
+        var equals = ChildEquals().Match(condition);
+        if (!equals.Success)
+        {
+            return [];
+        }
+
+        var child = equals.Groups[1].Value;
+        var value = equals.Groups[2].Value;
+        var kept = new List<Position>();
+        foreach (var p in positions)
+        {
+            // The condition goes on the last step. The child must be one value of a primitive type.
+            if (p.Steps.Count == 0 || p.Steps[^1].WherePath is not null || p.Fields is null
+                || !p.Fields.TryGetValue(child, out var field)
+                || field is not { Choice: false, Repeats: false, Types: [var code] } || IsComplex(code))
+            {
+                return [];
+            }
+
+            kept.Add(p with { Steps = [.. p.Steps[..^1], p.Steps[^1] with { WherePath = child, WhereEquals = value }] });
+        }
+
+        return kept;
+    }
+
+    private static SortedDictionary<string, SortedDictionary<string, List<string>>> Compartments(
+        IEnumerable<JsonElement> definitions)
+    {
+        var result = new SortedDictionary<string, SortedDictionary<string, List<string>>>(StringComparer.Ordinal);
+        foreach (var definition in definitions)
+        {
+            var members = new SortedDictionary<string, List<string>>(StringComparer.Ordinal);
+            foreach (var resource in definition.GetProperty("resource").EnumerateArray())
+            {
+                var parameters = Json.Strings(resource, "param").ToList();
+                if (parameters.Count > 0)
+                {
+                    members[Json.String(resource, "code")!] = parameters;
+                }
+            }
+
+            result[Json.String(definition, "code")!] = members;
+        }
+
+        return result;
+    }
+
+    private static string LowerCamel(string name) => char.ToLowerInvariant(name[0]) + name[1..];
+
+    private static void WriteFields(Utf8JsonWriter w, SortedDictionary<string, LayoutField> fields)
+    {
+        w.WriteStartObject();
+        foreach (var (name, field) in fields)
+        {
+            w.WritePropertyName(name);
+            WriteField(w, field);
+        }
+
+        w.WriteEndObject();
+    }
+
+    private static void WriteField(Utf8JsonWriter w, LayoutField field)
+    {
+        w.WriteStartObject();
+        if (field.Choice)
+        {
+            w.WritePropertyName("type");
+            WriteList(w, field.Types);
+        }
+        else if (field.Types.Count == 1)
+        {
+            w.WriteString("type", field.Types[0]);
+        }
+
+        if (field.Profiles.Count > 0)
+        {
+            w.WriteStartObject("profiles");
+            foreach (var (type, profile) in field.Profiles.OrderBy(p => p.Key, StringComparer.Ordinal))
+            {
+                w.WriteString(type, profile);
+            }
+
+            w.WriteEndObject();
+        }
+
+        if (field.Repeats)
+        {
+            w.WriteBoolean("repeats", true);
+        }
+
+        if (field.Targets.Count > 0)
+        {
+            w.WritePropertyName("targets");
+            WriteList(w, field.Targets);
+        }
+
+        if (field.Fields is not null)
+        {
+            w.WritePropertyName("fields");
+            WriteFields(w, field.Fields);
+        }
+
+        if (field.Ref is not null)
+        {
+            w.WriteString("ref", field.Ref);
+        }
+
+        w.WriteEndObject();
+    }
+
+    private static void WritePaths(Utf8JsonWriter w, List<LayoutPath> paths)
+    {
+        w.WriteStartObject();
+        w.WriteStartArray("paths");
+        foreach (var path in paths)
+        {
+            w.WriteStartObject();
+            w.WriteStartArray("steps");
+            foreach (var step in path.Steps)
+            {
+                w.WriteStartObject();
+                w.WriteString("name", step.Name);
+                if (step.Repeats)
+                {
+                    w.WriteBoolean("repeats", true);
+                }
+
+                if (step.WherePath is not null)
+                {
+                    w.WriteStartObject("where");
+                    w.WriteString("path", step.WherePath);
+                    w.WriteString("equals", step.WhereEquals);
+                    w.WriteEndObject();
+                }
+
+                w.WriteEndObject();
+            }
+
+            w.WriteEndArray();
+            w.WriteString("type", path.Type);
+            if (path.Targets.Count > 0)
+            {
+                w.WritePropertyName("targets");
+                WriteList(w, path.Targets);
+            }
+
+            w.WriteEndObject();
+        }
+
+        w.WriteEndArray();
+        w.WriteEndObject();
+    }
+
+    private static void WriteList(Utf8JsonWriter w, IEnumerable<string> values)
+    {
+        w.WriteStartArray();
+        foreach (var v in values)
+        {
+            w.WriteStringValue(v);
+        }
+
+        w.WriteEndArray();
+    }
+
+    private static string Block(string name, IEnumerable<string> lines) =>
+        Name(name) + "{\n" + string.Join(",\n", lines) + "\n}";
+
+    private static string Name(string name) => Line(w => w.WriteStringValue(name)) + ": ";
+
+    private static string Line(Action<Utf8JsonWriter> write)
+    {
+        using var stream = new MemoryStream();
+        using (var writer = new Utf8JsonWriter(stream, LineOptions))
+        {
+            write(writer);
+        }
+
+        return Encoding.UTF8.GetString(stream.ToArray());
+    }
+
+    private static string StripOuterBrackets(string s)
+    {
+        while (s.Length > 1 && s[0] == '(')
+        {
+            var position = 0;
+            if (ReadBracketed(s, ref position) is null || position != s.Length)
+            {
+                break;
+            }
+
+            s = s[1..^1].Trim();
+        }
+
+        return s;
+    }
+
+    private static string? ReadBracketed(string s, ref int position)
+    {
+        var depth = 0;
+        var quoted = false;
+        for (var i = position; i < s.Length; i++)
+        {
+            var c = s[i];
+            if (c == '\'')
+            {
+                quoted = !quoted;
+            }
+            else if (!quoted && c == '(')
+            {
+                depth++;
+            }
+            else if (!quoted && c == ')' && --depth == 0)
+            {
+                var inner = s[(position + 1)..i];
+                position = i + 1;
+                return inner;
+            }
+        }
+
+        return null;
+    }
+
+    private static string ReadName(string s, ref int position)
+    {
+        var start = position;
+        while (position < s.Length && (char.IsLetterOrDigit(s[position]) || s[position] == '_'))
+        {
+            position++;
+        }
+
+        return s[start..position];
+    }
+
+    private static void SkipSpaces(string s, ref int position)
+    {
+        while (position < s.Length && s[position] == ' ')
+        {
+            position++;
+        }
+    }
+
+    [GeneratedRegex(@"^resolve\(\) is ([A-Za-z]+)$")]
+    private static partial Regex ResolveIs();
+
+    [GeneratedRegex(@"^([a-z][A-Za-z]*) ?= ?'([^']*)'$")]
+    private static partial Regex ChildEquals();
+
+    private sealed class PathComparer : IEqualityComparer<LayoutPath>
+    {
+        public static readonly PathComparer Instance = new();
+
+        public bool Equals(LayoutPath? x, LayoutPath? y) =>
+            x is not null && y is not null && x.Type == y.Type && x.Steps.SequenceEqual(y.Steps)
+            && x.Targets.SequenceEqual(y.Targets);
+
+        public int GetHashCode(LayoutPath obj) => HashCode.Combine(obj.Type, obj.Steps.Count);
+    }
+}
