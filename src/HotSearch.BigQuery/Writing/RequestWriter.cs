@@ -11,6 +11,12 @@ internal sealed record WriteResult(
     SqlQuery? Sql, IReadOnlyList<Message> Messages, IReadOnlyList<(string Table, string FieldPath)> UsedColumns);
 
 /// <summary>
+/// The shape of a parameter type's writer: <c>&lt;Kind&gt;Sql.TryWrite</c>. It writes the condition of one column path
+/// under a row. It returns false after adding an error.
+/// </summary>
+internal delegate bool PathWriter(WriterContext context, string row, ColumnPath path, ParameterCriterion criterion, SqlText sql);
+
+/// <summary>
 /// Turns a <see cref="SearchRequest"/> into one SELECT on Google's tables. Each parameter type has its writer in its
 /// own file. <see cref="TryWritePath"/> is the one place that picks it. Instances do not change and are safe to share
 /// between threads.
@@ -73,8 +79,8 @@ internal sealed class RequestWriter
     }
 
     /// <summary>
-    /// Writes a parameter criterion as a condition on a table row: the OR of its column paths. A path with a chain or
-    /// a _has has no SQL.
+    /// Writes a parameter criterion as a condition on a table row from its column paths. <c>:missing</c> is written
+    /// here from the shape of the paths. A path with a chain or a _has has no SQL.
     /// </summary>
     /// <returns>False after adding an error.</returns>
     internal static bool TryWriteCriterion(WriterContext context, string row, ParameterCriterion criterion, SqlText sql)
@@ -104,17 +110,24 @@ internal sealed class RequestWriter
                 : $"{code} has no SQL. It has no column in Google's tables.");
         }
 
+        if (criterion.Modifier == Modifier.Missing)
+        {
+            return MissingSql.TryWrite(context, row, paths, criterion, sql);
+        }
+
         return IsPlainId(criterion, paths)
             ? WriteId(context, row, criterion, sql)
-            : TryWritePaths(context, row, paths, definition.Type, criterion, sql);
+            : TryWritePaths(context, row, paths, criterion, sql, (c, r, p, k, s) => TryWritePath(c, r, p, definition.Type, k, s));
     }
 
     /// <summary>
-    /// The one place that picks the writer for a parameter type. Each writer has the same shape:
+    /// The one place that picks the writer for a parameter type. Each writer is a <see cref="PathWriter"/>:
     /// <c>static bool TryWrite(WriterContext context, string row, ColumnPath path, ParameterCriterion criterion,
-    /// SqlText sql)</c> in <c>Writing/&lt;Kind&gt;Sql.cs</c>. It writes one column path under the row. It returns false
-    /// after adding an error. It can call <see cref="WriterContext.LeaveOut"/> instead of writing a path that SQL
-    /// cannot search. A type with no writer has no SQL.
+    /// SqlText sql)</c> in <c>Writing/&lt;Kind&gt;Sql.cs</c>. It writes one column path under the row. The values are
+    /// alternatives: it writes their OR. Under <c>:not</c> it writes the NOT of that OR, never the OR of NOTs. A record
+    /// with no value at the path also passes the NOT. It never sees <c>:missing</c>. It returns false after adding an
+    /// error. It can call <see cref="WriterContext.LeaveOut"/> instead of writing a path that SQL cannot search. A type
+    /// with no writer has no SQL.
     /// </summary>
     internal static bool TryWritePath(
         WriterContext context, string row, ColumnPath path, ParameterType type, ParameterCriterion criterion, SqlText sql) =>
@@ -124,12 +137,16 @@ internal sealed class RequestWriter
         };
 
     /// <summary>
-    /// Writes each path by its type's writer, joined with OR. A path that the writer leaves out is taken out of the
-    /// text again.
+    /// Writes each path with <paramref name="write"/> and joins them. The paths are alternatives: OR. Under
+    /// <c>:not</c> each path's condition is a NOT already. They are joined with AND: no path matches. A path that
+    /// the writer leaves out is taken out of the text again with a warning. Under <c>:not</c> that is an error,
+    /// because the NOT needs every path.
     /// </summary>
-    private static bool TryWritePaths(
-        WriterContext context, string row, IReadOnlyList<ColumnPath> paths, ParameterType type, ParameterCriterion criterion, SqlText sql)
+    /// <returns>False after adding an error.</returns>
+    internal static bool TryWritePaths(
+        WriterContext context, string row, IReadOnlyList<ColumnPath> paths, ParameterCriterion criterion, SqlText sql, PathWriter write)
     {
+        var not = criterion.Modifier == Modifier.Not;
         if (paths.Count > 1)
         {
             sql.Sql("(");
@@ -139,26 +156,46 @@ internal sealed class RequestWriter
         var leftOut = new List<string>();
         foreach (var path in paths)
         {
-            var mark = sql.Mark();
+            var start = sql.Mark();
             if (written > 0)
             {
-                sql.Sql(" OR ");
+                sql.Sql(not ? " AND " : " OR ");
             }
 
-            if (!TryWritePath(context, row, path, type, criterion, sql))
+            var before = sql.Mark();
+            var wrote = write(context, row, path, criterion, sql);
+            var left = context.TakeLeftOut();
+
+            // A writer that fails must say why. Without an error the request would keep SQL that matches more.
+            if (!wrote)
             {
+                if (!context.HasErrors)
+                {
+                    context.Error(BigQueryMessageCodes.NotInSql, $"{criterion.Code} has no SQL.");
+                }
+
                 return false;
             }
 
-            if (context.TakeLeftOut())
+            if (left)
             {
-                sql.Reset(mark);
+                if (not)
+                {
+                    return context.Error(BigQueryMessageCodes.NotInSql, $"{criterion.Code}:not has no SQL. SQL cannot search its {path.Type} values.");
+                }
+
+                sql.Reset(start);
                 if (!leftOut.Contains(path.Type))
                 {
                     leftOut.Add(path.Type);
                 }
 
                 continue;
+            }
+
+            if (sql.Mark() == before)
+            {
+                return context.Error(BigQueryMessageCodes.NotInSql, $"{criterion.Code} has no SQL.");
             }
 
             written++;
@@ -263,7 +300,13 @@ internal sealed class RequestWriter
         switch (criterion)
         {
             case ParameterCriterion parameter:
-                TryWriteCriterion(context, row, parameter, sql);
+                // A writer that fails or writes nothing must say why. Without an error the SQL could match more.
+                var before = sql.Mark();
+                if ((!TryWriteCriterion(context, row, parameter, sql) || sql.Mark() == before) && !context.HasErrors)
+                {
+                    context.Error(BigQueryMessageCodes.NotInSql, $"{parameter.Code} has no SQL.");
+                }
+
                 break;
             case FilterCriterion:
                 context.Error(BigQueryMessageCodes.NotInSql, "_filter has no SQL.");

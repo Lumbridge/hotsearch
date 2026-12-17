@@ -64,6 +64,30 @@ public class TranslatorTests
     }
 
     [Fact]
+    public void Missing_on_a_choice_needs_every_type_to_be_empty()
+    {
+        // A choice sets one of its types. Only an AND of the four is "no date". The Timing counts too.
+        var result = Sql.Query("Observation?date:missing=true");
+        Assert.EndsWith(
+            "\nWHERE (t.effective.dateTime IS NULL AND t.effective.period IS NULL AND t.effective.timing IS NULL AND t.effective.instant IS NULL)",
+            result.Sql!.Readable);
+        Assert.DoesNotContain(result.Messages, m => m.Code == BigQueryMessageCodes.PartNotSearched);
+    }
+
+    [Theory]
+    [InlineData("Patient?gender:missing=false", "t.gender IS NOT NULL")]
+    [InlineData("Patient?gender:missing=true", "t.gender IS NULL")]
+    [InlineData("Patient?identifier:missing=true", "ARRAY_LENGTH(t.identifier) = 0")]
+    [InlineData("Patient?_tag:missing=true", "NOT EXISTS (SELECT 1 FROM UNNEST(t.meta.tag) AS c1)")]
+    [InlineData("Patient?family:missing=true", "NOT EXISTS (SELECT 1 FROM UNNEST(t.name) AS c1 WHERE c1.family IS NOT NULL)")]
+    [InlineData("Patient?phone:missing=true", "NOT EXISTS (SELECT 1 FROM UNNEST(t.telecom) AS c1 WHERE c1.system = 'phone')")]
+    [InlineData("Observation?date:missing=false",
+        "(t.effective.dateTime IS NOT NULL OR t.effective.period IS NOT NULL OR t.effective.timing IS NOT NULL OR t.effective.instant IS NOT NULL)")]
+    [InlineData("DocumentReference?identifier:missing=false", "(t.masterIdentifier IS NOT NULL OR ARRAY_LENGTH(t.identifier) > 0)")]
+    public void Missing_is_written_from_the_shape_of_each_path(string query, string expected) =>
+        Assert.EndsWith("\nWHERE " + expected, Sql.Query(query).Sql!.Readable);
+
+    [Fact]
     public void An_include_on_a_count_is_left_out_with_a_note()
     {
         var result = Sql.English("how many patients including their observations");

@@ -72,6 +72,84 @@ public class WriterTests
         Assert.Equal([("Patient", "id")], result.UsedColumns);
     }
 
+    [Theory]
+    [InlineData(null, "(a OR b)")]
+    [InlineData(Modifier.Not, "(a AND b)")]
+    public void Paths_are_alternatives_but_under_not_none_may_match(Modifier? modifier, string expected)
+    {
+        var (context, sql) = Start();
+        Assert.True(RequestWriter.TryWritePaths(context, "t", [Path("a"), Path("b")], Criterion(modifier), sql, Fake));
+        Assert.Equal(expected, sql.ToQuery().Readable);
+    }
+
+    [Fact]
+    public void A_path_left_out_is_taken_out_of_the_text_with_a_warning()
+    {
+        var (context, sql) = Start();
+        Assert.True(RequestWriter.TryWritePaths(context, "t", [Path("a"), Path("b", "Timing"), Path("c")], Criterion(null), sql, Fake));
+        Assert.Equal("(a OR c)", sql.ToQuery().Readable);
+        var message = Assert.Single(context.Messages);
+        Assert.Equal((Severity.Warning, BigQueryMessageCodes.PartNotSearched), (message.Severity, message.Code));
+        Assert.Contains("Timing", message.Text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_path_left_out_under_not_is_an_error()
+    {
+        var (context, sql) = Start();
+        Assert.False(RequestWriter.TryWritePaths(context, "t", [Path("a"), Path("b", "Timing")], Criterion(Modifier.Not), sql, Fake));
+        Assert.Equal(BigQueryMessageCodes.NotInSql, Assert.Single(context.Messages).Code);
+    }
+
+    [Fact]
+    public void When_every_path_is_left_out_there_is_no_sql()
+    {
+        var (context, sql) = Start();
+        Assert.False(RequestWriter.TryWritePaths(context, "t", [Path("b", "Timing")], Criterion(null), sql, Fake));
+        Assert.Equal(BigQueryMessageCodes.NotInSql, Assert.Single(context.Messages).Code);
+    }
+
+    [Fact]
+    public void A_writer_that_fails_without_an_error_still_leaves_the_request_without_sql()
+    {
+        var (context, sql) = Start();
+        Assert.False(RequestWriter.TryWritePaths(context, "t", [Path("a")], Criterion(null), sql, (_, _, _, _, _) => false));
+        Assert.True(context.HasErrors);
+        Assert.Equal("x has no SQL.", Assert.Single(context.Messages).Text);
+    }
+
+    [Fact]
+    public void A_writer_that_writes_nothing_leaves_the_request_without_sql()
+    {
+        var (context, sql) = Start();
+        Assert.False(RequestWriter.TryWritePaths(context, "t", [Path("a")], Criterion(null), sql, (_, _, _, _, _) => true));
+        Assert.True(context.HasErrors);
+        Assert.Equal(BigQueryMessageCodes.NotInSql, Assert.Single(context.Messages).Code);
+    }
+
     private static WriterContext Context() =>
         new(R4, FhirDefinitions.For(FhirVersion.R4), new BigQueryOptions(), FixedClock.Default);
+
+    private static (WriterContext Context, SqlText Sql) Start()
+    {
+        var context = Context();
+        context.MainTableAlias("Patient");
+        return (context, new SqlText());
+    }
+
+    private static ColumnPath Path(string name, string type = "string") => new([new ColumnStep(name, false, null)], type, []);
+
+    private static ParameterCriterion Criterion(Modifier? modifier) => new([], "x", modifier, [new TokenValue(null, "1")]);
+
+    // Writes the path's field name. A Timing path is left out.
+    private static bool Fake(WriterContext context, string row, ColumnPath path, ParameterCriterion criterion, SqlText sql)
+    {
+        if (path.Type == "Timing")
+        {
+            return context.LeaveOut();
+        }
+
+        sql.Sql(path.Steps[0].Name);
+        return true;
+    }
 }
