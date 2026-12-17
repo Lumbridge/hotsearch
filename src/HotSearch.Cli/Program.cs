@@ -30,7 +30,7 @@ public static class Program
           --mapping <file>    For sql: a JSON file of columns for search parameters.
           --columns <file>    For sql: a text file with the columns of the dataset. Every column the SQL uses is checked.
           --parameterized     For sql: prints the SQL with query parameters, a blank line and one line for each
-                              parameter: name TYPE value. A value with a new line is written as a JSON string.
+                              parameter: name TYPE value. Each value is written as JSON.
           --help              Shows this text.
           --version           Shows the version of hotsearch.
 
@@ -131,6 +131,13 @@ public static class Program
         {
             output.WriteLine($"hotsearch {ShownVersion()}");
             return 0;
+        }
+
+        if (!(options.Words.Count > 0 && options.Words[0] == "sql")
+            && (options.Parameterized ? "--parameterized" : options.Dataset is not null ? "--dataset"
+                : options.Mapping is not null ? "--mapping" : options.Columns is not null ? "--columns" : null) is { } sqlOption)
+        {
+            return Fail(error, $"{sqlOption} is for the sql command, such as: hotsearch sql \"how many patients\" {sqlOption}.");
         }
 
         if (options.Words.Count > 0 && Commands.TryGetValue(options.Words[0], out var command))

@@ -944,7 +944,7 @@ public sealed partial class CommandLineTests
         var result = Run(["sql", "Patient?gender=male", "--parameterized"]);
         Assert.Equal(0, result.Code);
         Assert.Contains("\n\n", result.Out);
-        Assert.Contains("p1 STRING male", result.OutLines);
+        Assert.Contains("p1 STRING \"male\"", result.OutLines);
         Assert.DoesNotContain("'male'", result.Out);
     }
 
@@ -983,4 +983,43 @@ public sealed partial class CommandLineTests
         Assert.Equal(1, result.Code);
         Assert.Equal("", result.Out);
     }
+
+    [Theory]
+    [InlineData("Patient?family=%22x%22", "p1 STRING \"\\\"x\\\"\"")]
+    [InlineData("Patient?family=x", "p1 STRING \"x\"")]
+    [InlineData("Patient?family=%20x", "p1 STRING \" x\"")]
+    public void Sql_parameterized_writes_every_value_as_json(string query, string line)
+    {
+        var result = Run(["sql", query, "--parameterized"]);
+        Assert.Equal(0, result.Code);
+        Assert.Contains(line, result.OutLines);
+    }
+
+    [Theory]
+    [InlineData("STRING", "", "\"\"")]
+    [InlineData("STRING", "\"x\"", "\"\\\"x\\\"\"")]
+    [InlineData("INT64", "12", "12")]
+    [InlineData("FLOAT64", "1.5", "1.5")]
+    [InlineData("BOOL", "true", "true")]
+    [InlineData("DATE", "2024-01-10", "\"2024-01-10\"")]
+    [InlineData("INT64", "x", "\"x\"")]
+    [InlineData("ARRAY<STRING>", "[\"a\",\"b\"]", "[\"a\",\"b\"]")]
+    public void A_parameter_value_is_one_json_value(string type, string value, string expected) =>
+        Assert.Equal(expected, SqlCommand.ParameterValue(new HotSearch.BigQuery.SqlParameter("p1", type, value)));
+
+    [Theory]
+    [InlineData("--parameterized")]
+    [InlineData("--dataset=x")]
+    public void A_sql_option_with_another_command_is_an_error(string option)
+    {
+        var args = option.Contains('=') ? new[] { "params", "Patient", option.Split('=')[0], option.Split('=')[1] } : ["params", "Patient", option];
+        var result = Run(args);
+        Assert.Equal(1, result.Code);
+        Assert.Equal("", result.Out);
+        Assert.Contains("sql", result.Err, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_sql_option_without_a_command_is_an_error() =>
+        Assert.Equal(1, Run(["patients named Smith", "--columns", "x.csv"]).Code);
 }

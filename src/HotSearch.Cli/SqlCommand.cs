@@ -134,17 +134,38 @@ internal static class SqlCommand
         }
     }
 
-    /// <summary>The value on one line: an array as a JSON array, and a value with a line break as a JSON string.</summary>
-    private static string ParameterValue(SqlParameter p)
+    /// <summary>
+    /// The value as one JSON value on the line. A number or a boolean is JSON. A list is a JSON array. Anything else is
+    /// a JSON string.
+    /// </summary>
+    internal static string ParameterValue(SqlParameter p)
     {
-        var isArray = p.Type.StartsWith("ARRAY", StringComparison.Ordinal);
-        if (isArray && p.Value.StartsWith('['))
+        var raw = p.Type switch
+        {
+            "INT64" or "FLOAT64" or "BOOL" => true,
+            _ => p.Type.StartsWith("ARRAY", StringComparison.Ordinal),
+        };
+        if (raw && IsJson(p.Value))
         {
             return p.Value;
         }
 
-        var multiLine = p.Value.Any(char.IsControl);
-        return isArray || multiLine ? JsonSerializer.Serialize(isArray ? (object)new[] { p.Value } : p.Value) : p.Value;
+        return JsonSerializer.Serialize(p.Value, JsonEncoding);
+    }
+
+    private static readonly JsonSerializerOptions JsonEncoding = new() { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+
+    private static bool IsJson(string text)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(text);
+            return !text.Any(char.IsControl);
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
     }
 
     private static int Fail(TextWriter error, string problem)
