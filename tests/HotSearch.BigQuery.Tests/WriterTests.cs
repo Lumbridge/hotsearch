@@ -78,11 +78,11 @@ public class WriterTests
         var writer = new RequestWriter(R4, new BigQueryOptions(), FixedClock.Default);
         var chain = writer.Write(new SearchRequest(FhirVersion.R4, new TypeScope("Observation"),
             [new ParameterCriterion([new ChainStep("patient", null)], "gender", null, [new TokenValue(null, "male")])], [], new ResultOptions()));
-        Assert.Equal([("Patient", "id"), ("Observation", "subject.patientId"), ("Patient", "gender")], chain.UsedColumns);
+        Assert.Equal([("Observation", "subject.patientId"), ("Patient", "id"), ("Patient", "gender")], chain.UsedColumns);
 
         var has = writer.Write(new SearchRequest(FhirVersion.R4, new TypeScope("Patient"),
             [new ParameterCriterion([new HasStep("Observation", "patient")], "status", null, [new TokenValue(null, "final")])], [], new ResultOptions()));
-        Assert.Equal([("Observation", "subject.patientId"), ("Patient", "id"), ("Observation", "status")], has.UsedColumns);
+        Assert.Equal([("Patient", "id"), ("Observation", "subject.patientId"), ("Observation", "status")], has.UsedColumns);
 
         // A chain through a repeating reference is a semi-join on the row's id. It reads the row's table again.
         var semiJoin = writer.Write(new SearchRequest(FhirVersion.R4, new TypeScope("Observation"),

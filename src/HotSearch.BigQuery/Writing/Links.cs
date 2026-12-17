@@ -4,23 +4,34 @@ using HotSearch.Definitions;
 namespace HotSearch.BigQuery.Writing;
 
 /// <summary>
-/// Writes chains, reverse chains (<c>_has</c>) and compartments. Each link to another table is an EXISTS on that
-/// table, joined on a typed id such as <c>subject.patientId</c>. The rest of the criterion is written on the new row by
-/// <see cref="RequestWriter.TryWriteCriterion"/>. Links nest that way.
+/// Writes chains, reverse chains (<c>_has</c>) and compartments. Each link to another table is a semi-join on a typed
+/// id such as <c>subject.patientId</c>: <c>&lt;column&gt; IN (SELECT ...)</c>. The rest of the criterion is written on
+/// the new row by <see cref="RequestWriter.TryWriteCriterion"/>. Links nest that way.
 /// </summary>
 /// <remarks>
 /// <para>
-/// A chain through a single reference is <c>EXISTS (SELECT 1 FROM &lt;target table&gt; AS tN WHERE tN.id = &lt;typed
-/// id&gt; AND &lt;rest&gt;)</c>. A chain through a reference whose path has a repeating step is a semi-join on the
-/// row's id: <c>t.id IN (SELECT t2.id FROM &lt;row's table&gt; AS t2, UNNEST(t2.performer) AS c1, &lt;target table&gt;
-/// AS t3 WHERE t3.id = c1.practitionerId AND &lt;rest&gt;)</c>. Each repeating step is an UNNEST in its FROM. Step
-/// conditions go first in its WHERE. A chain with no type through a reference that allows several types is an OR of
-/// one link for each type that has the next parameter. Types without it are skipped.
+/// Nothing inside a link refers to a row outside it. BigQuery refuses another table inside a correlated subquery when
+/// it cannot de-correlate it, such as a table inside an UNNEST of the outer row once the rest nests arrays. An
+/// uncorrelated link never meets that. Any nesting of links is then safe.
 /// </para>
 /// <para>
-/// A <c>_has</c> is <c>EXISTS (SELECT 1 FROM &lt;source table&gt; AS tN WHERE &lt;its typed id for this type&gt; =
-/// t.id AND &lt;rest&gt;)</c>. Paths of the source parameter that cannot refer to this type are skipped. Two
-/// <c>_has</c> criteria are two EXISTS, as in FHIR.
+/// A chain through a single reference is <c>t.subject.patientId IN (SELECT t2.id FROM &lt;target table&gt; AS t2 WHERE
+/// &lt;rest&gt;)</c>. Step conditions on its fields come first, outside. A chain through a reference whose path has a
+/// repeating step is a semi-join on the row's id: <c>t.id IN (SELECT t2.id FROM &lt;row's table&gt; AS t2,
+/// UNNEST(t2.performer) AS c1, &lt;target table&gt; AS t3 WHERE t3.id = c1.practitionerId AND &lt;rest&gt;)</c>. A
+/// chain with no type through a reference that allows several types is an OR of one link for each type that has the
+/// next parameter. Types without it are skipped.
+/// </para>
+/// <para>
+/// A <c>_has</c> selects the typed id for this type from the source table: <c>t.id IN (SELECT t2.subject.patientId
+/// FROM &lt;source table&gt; AS t2 WHERE t2.subject.patientId IS NOT NULL AND &lt;rest&gt;)</c>. A repeating source path
+/// selects from its UNNEST: <c>t.id IN (SELECT c1.patientId FROM &lt;source table&gt; AS t2, UNNEST(t2.performer) AS
+/// c1 WHERE c1.patientId IS NOT NULL AND &lt;rest&gt;)</c>. IS NOT NULL keeps a miss FALSE: a NULL in the list of an
+/// IN turns FALSE into NULL. Several source paths are an OR of one link each. Paths that cannot refer to this type are
+/// skipped. Two <c>_has</c> criteria are two links, as in FHIR.
+/// </para>
+/// <para>
+/// In each form every repeating step is an UNNEST in the FROM of the link. Step conditions go first in its WHERE.
 /// </para>
 /// <para>
 /// A link through a Reference to any type has no SQL. How Google stores such a reference is not checked. Nor does a
@@ -77,27 +88,49 @@ internal static class Links
     }
 
     /// <summary>
-    /// Writes one link of a chain: the UNNEST of each repeating step and the target table in one FROM. The step
-    /// conditions and the join on the typed id start the WHERE. The rest of the criterion follows on the new row.
+    /// Writes one link of a chain as a semi-join. Through a single reference it tests the typed id. Through a path with
+    /// a repeating step it tests the row's id. The rest of the criterion follows on the target row.
     /// </summary>
     private static bool TryWriteLink(WriterContext context, string row, ColumnPath path, string target, ParameterCriterion rest, SqlText sql)
     {
-        if (path.Steps.Any(s => s.Repeats))
+        string inner;
+        if (!path.Steps.Any(s => s.Repeats))
         {
-            // BigQuery refuses another table inside a correlated UNNEST once the rest nests arrays, such as given inside
-            // name. It cannot de-correlate it. A semi-join on the row's id is correlated to nothing outside. The row is
-            // a table row: the search's own or one that a link joined.
-            var table = context.TableOf(row);
-            var self = context.NextTableAlias(table);
-            context.Column(sql, row, "id").Sql(" IN (SELECT ");
-            context.Column(sql, self, "id").Sql(" FROM ").Table(context.Dataset, table).Sql($" AS {self}, ");
-            row = self;
+            var single = Walk(context, row, path);
+            WriteConditions(context, single, sql);
+            context.Column(sql, single.Row, PathWalk.Join(single.Field, ReferenceSql.TypedId(target))).Sql(" IN (SELECT ");
+            inner = context.NextTableAlias(target);
+            context.Column(sql, inner, "id").Sql(" FROM ").Table(context.Dataset, target).Sql($" AS {inner} WHERE ");
         }
         else
         {
-            sql.Sql("EXISTS (SELECT 1 FROM ");
+            // The row is a table row: the search's own or one that a link joined. Its table is read again.
+            var table = context.TableOf(row);
+            var self = context.NextTableAlias(table);
+            context.Column(sql, row, "id").Sql(" IN (SELECT ");
+            context.Column(sql, self, "id").Sql(" FROM ").Table(context.Dataset, table).Sql($" AS {self}");
+            var walk = Walk(context, self, path);
+            WriteUnnests(context, walk, sql);
+            inner = context.NextTableAlias(target);
+            sql.Sql(", ").Table(context.Dataset, target).Sql($" AS {inner} WHERE ");
+            WriteConditions(context, walk, sql);
+            context.Column(sql, inner, "id").Sql(" = ");
+            context.Column(sql, walk.Row, PathWalk.Join(walk.Field, ReferenceSql.TypedId(target))).Sql(" AND ");
         }
 
+        var written = TryWriteRest(context, inner, rest, sql);
+        sql.Sql(")");
+        return written;
+    }
+
+    // The UNNEST of each repeating step of a path from a row, the step conditions and the row and field at the end.
+    private sealed record PathRows(
+        List<(string Row, string Field, string Alias)> Unnests, List<(string Row, string Field, string Value)> Conditions, string Row, string Field);
+
+    // Takes the aliases of the UNNESTs. Nothing is written yet: a select list may name the last alias first.
+    private static PathRows Walk(WriterContext context, string row, ColumnPath path)
+    {
+        var unnests = new List<(string Row, string Field, string Alias)>();
         var conditions = new List<(string Row, string Field, string Value)>();
         var field = string.Empty;
         foreach (var step in path.Steps)
@@ -106,7 +139,7 @@ internal static class Links
             if (step.Repeats)
             {
                 var alias = context.NextUnnestAlias(row, field);
-                context.Column(sql.Sql("UNNEST("), row, field).Sql($") AS {alias}, ");
+                unnests.Add((row, field, alias));
                 (row, field) = (alias, string.Empty);
             }
 
@@ -117,18 +150,23 @@ internal static class Links
             }
         }
 
-        var inner = context.NextTableAlias(target);
-        sql.Table(context.Dataset, target).Sql($" AS {inner} WHERE ");
-        foreach (var condition in conditions)
-        {
-            context.Column(sql, condition.Row, condition.Field).Sql(" = ").Value(condition.Value, SqlType.String).Sql(" AND ");
-        }
+        return new(unnests, conditions, row, field);
+    }
 
-        context.Column(sql, inner, "id").Sql(" = ");
-        context.Column(sql, row, PathWalk.Join(field, ReferenceSql.TypedId(target))).Sql(" AND ");
-        var written = TryWriteRest(context, inner, rest, sql);
-        sql.Sql(")");
-        return written;
+    private static void WriteUnnests(WriterContext context, PathRows walk, SqlText sql)
+    {
+        foreach (var (row, field, alias) in walk.Unnests)
+        {
+            context.Column(sql.Sql(", UNNEST("), row, field).Sql($") AS {alias}");
+        }
+    }
+
+    private static void WriteConditions(WriterContext context, PathRows walk, SqlText sql)
+    {
+        foreach (var (row, field, value) in walk.Conditions)
+        {
+            context.Column(sql, row, field).Sql(" = ").Value(value, SqlType.String).Sql(" AND ");
+        }
     }
 
     /// <summary>
@@ -163,22 +201,22 @@ internal static class Links
             return context.Error(BigQueryMessageCodes.NotInSql, $"{name} has no SQL. {step.ReferenceCode} on {step.SourceType} cannot refer to {type}.");
         }
 
-        var inner = context.NextTableAlias(step.SourceType);
-        sql.Sql("EXISTS (SELECT 1 FROM ").Table(context.Dataset, step.SourceType).Sql($" AS {inner} WHERE ");
+        var written = true;
         PathWalk.Alternatives(sql, joins, path =>
-            PathWalk.Write(context, sql, inner, path.Steps, (leafRow, field) =>
-            {
-                context.Column(sql, leafRow, PathWalk.Join(field, ReferenceSql.TypedId(type))).Sql(" = ");
-                context.Column(sql, row, "id");
-            }));
-        sql.Sql(" AND ");
-        if (!TryWriteRest(context, inner, rest, sql))
         {
-            return false;
-        }
-
-        sql.Sql(")");
-        return true;
+            var inner = context.NextTableAlias(step.SourceType);
+            var walk = Walk(context, inner, path);
+            var id = PathWalk.Join(walk.Field, ReferenceSql.TypedId(type));
+            context.Column(sql, row, "id").Sql(" IN (SELECT ");
+            context.Column(sql, walk.Row, id).Sql(" FROM ").Table(context.Dataset, step.SourceType).Sql($" AS {inner}");
+            WriteUnnests(context, walk, sql);
+            sql.Sql(" WHERE ");
+            WriteConditions(context, walk, sql);
+            context.Column(sql, walk.Row, id).Sql(" IS NOT NULL AND ");
+            written &= TryWriteRest(context, inner, rest, sql);
+            sql.Sql(")");
+        });
+        return written;
     }
 
     /// <summary>

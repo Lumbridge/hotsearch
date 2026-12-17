@@ -40,9 +40,10 @@ public class ReferenceTests
         Assert.Contains("t.subject.identifier.system = 'https://fhir.nhs.uk/Id/nhs-number'",
             Sql.Query("Observation?subject:identifier=https://fhir.nhs.uk/Id/nhs-number|9000000009").Sql!.Readable);
 
+    // Ruling AE: every link is an uncorrelated semi-join. It supersedes the brief's EXISTS text.
     [Fact]
     public void A_chain_joins_on_the_typed_id() =>
-        Assert.Contains("EXISTS (SELECT 1 FROM `my-project.fhir_export.Patient` AS t2 WHERE t2.id = t.subject.patientId AND ",
+        Assert.Contains("WHERE t.subject.patientId IN (SELECT t2.id FROM `my-project.fhir_export.Patient` AS t2 WHERE ",
             Sql.Query("Observation?patient.family=Smith").Sql!.Readable);
 
     [Fact]
@@ -80,7 +81,7 @@ public class ReferenceTests
             [
                 "t.id IN (SELECT t2.id FROM `my-project.fhir_export.Encounter` AS t2, UNNEST(t2.diagnosis) AS c1, `my-project.fhir_export.Condition` AS t3 WHERE t3.id = c1.condition.conditionId AND t3.id IS NOT NULL)",
                 "t.id IN (SELECT t2.id FROM `my-project.fhir_export.Encounter` AS t2, UNNEST(t2.reasonReference) AS c1, `my-project.fhir_export.Condition` AS t3 WHERE t3.id = c1.conditionId AND t3.id IS NOT NULL)",
-                "EXISTS (SELECT 1 FROM `my-project.fhir_export.Condition` AS t2 WHERE t2.encounter.encounterId = t.id AND t2.id IS NOT NULL)",
+                "t.id IN (SELECT t2.encounter.encounterId FROM `my-project.fhir_export.Condition` AS t2 WHERE t2.encounter.encounterId IS NOT NULL AND t2.id IS NOT NULL)",
             ],
             result.Readings.Select(r => r.Sql!.Readable[(r.Sql.Readable.IndexOf("\nWHERE ", StringComparison.Ordinal) + 7)..]));
     }
@@ -260,7 +261,7 @@ public class ReferenceTests
     [Fact]
     public void A_chain_through_a_repeating_reference_inside_a_chain_joins_on_the_inner_row_id() =>
         Assert.Equal(
-            "EXISTS (SELECT 1 FROM `my-project.fhir_export.Patient` AS t2 WHERE t2.id = t.subject.patientId AND"
+            "t.subject.patientId IN (SELECT t2.id FROM `my-project.fhir_export.Patient` AS t2 WHERE"
             + " (t2.id IN (SELECT t3.id FROM `my-project.fhir_export.Patient` AS t3, UNNEST(t3.generalPractitioner) AS c1, `my-project.fhir_export.Organization` AS t4"
             + $" WHERE t4.id = c1.organizationId AND {OrganizationName("t4", 2, "jones")})"
             + " OR t2.id IN (SELECT t5.id FROM `my-project.fhir_export.Patient` AS t5, UNNEST(t5.generalPractitioner) AS c3, `my-project.fhir_export.Practitioner` AS t6"
@@ -276,35 +277,39 @@ public class ReferenceTests
         "t.id IN (SELECT t2.id FROM `my-project.fhir_export.Claim` AS t2, UNNEST(t2.item) AS c1, UNNEST(c1.encounter) AS c2, `my-project.fhir_export.Encounter` AS t3 WHERE t3.id = c2.encounterId AND t3.status = 'finished')")]
     [InlineData(
         "Observation?patient.general-practitioner:Practitioner.active=true",
-        "EXISTS (SELECT 1 FROM `my-project.fhir_export.Patient` AS t2 WHERE t2.id = t.subject.patientId AND t2.id IN (SELECT t3.id FROM `my-project.fhir_export.Patient` AS t3, UNNEST(t3.generalPractitioner) AS c1, `my-project.fhir_export.Practitioner` AS t4 WHERE t4.id = c1.practitionerId AND t4.active = TRUE))")]
+        "t.subject.patientId IN (SELECT t2.id FROM `my-project.fhir_export.Patient` AS t2 WHERE t2.id IN (SELECT t3.id FROM `my-project.fhir_export.Patient` AS t3, UNNEST(t3.generalPractitioner) AS c1, `my-project.fhir_export.Practitioner` AS t4 WHERE t4.id = c1.practitionerId AND t4.active = TRUE))")]
     [InlineData(
         "Patient?_has:Observation:patient:performer:Practitioner.active=true",
-        "EXISTS (SELECT 1 FROM `my-project.fhir_export.Observation` AS t2 WHERE t2.subject.patientId = t.id AND t2.id IN (SELECT t3.id FROM `my-project.fhir_export.Observation` AS t3, UNNEST(t3.performer) AS c1, `my-project.fhir_export.Practitioner` AS t4 WHERE t4.id = c1.practitionerId AND t4.active = TRUE))")]
+        "t.id IN (SELECT t2.subject.patientId FROM `my-project.fhir_export.Observation` AS t2 WHERE t2.subject.patientId IS NOT NULL AND t2.id IN (SELECT t3.id FROM `my-project.fhir_export.Observation` AS t3, UNNEST(t3.performer) AS c1, `my-project.fhir_export.Practitioner` AS t4 WHERE t4.id = c1.practitionerId AND t4.active = TRUE))")]
+    [InlineData(
+        "ImagingStudy?endpoint.status=active",
+        "(t.id IN (SELECT t2.id FROM `my-project.fhir_export.ImagingStudy` AS t2, UNNEST(t2.endpoint) AS c1, `my-project.fhir_export.Endpoint` AS t3 WHERE t3.id = c1.endpointId AND t3.status = 'active')"
+        + " OR t.id IN (SELECT t4.id FROM `my-project.fhir_export.ImagingStudy` AS t4, UNNEST(t4.series) AS c2, UNNEST(c2.endpoint) AS c3, `my-project.fhir_export.Endpoint` AS t5 WHERE t5.id = c3.endpointId AND t5.status = 'active'))")]
     public void Every_repeating_step_of_a_chain_is_an_unnest_in_the_semi_join(string query, string expected) =>
         Assert.Equal(expected, Where(query));
 
     [Theory]
     [InlineData(
         "Observation?patient.birthdate:missing=true",
-        "EXISTS (SELECT 1 FROM `my-project.fhir_export.Patient` AS t2 WHERE t2.id = t.subject.patientId AND t2.birthDate IS NULL)")]
+        "t.subject.patientId IN (SELECT t2.id FROM `my-project.fhir_export.Patient` AS t2 WHERE t2.birthDate IS NULL)")]
     [InlineData(
         "Observation?patient.gender:not=male",
-        "EXISTS (SELECT 1 FROM `my-project.fhir_export.Patient` AS t2 WHERE t2.id = t.subject.patientId AND NOT IFNULL(t2.gender = 'male', FALSE))")]
+        "t.subject.patientId IN (SELECT t2.id FROM `my-project.fhir_export.Patient` AS t2 WHERE NOT IFNULL(t2.gender = 'male', FALSE))")]
     public void Missing_and_not_inside_a_chain_are_written_on_the_linked_row(string query, string expected) =>
         Assert.Equal(expected, Where(query));
 
     [Fact]
     public void A_chain_of_two_links_nests() =>
         Assert.Equal(
-            "EXISTS (SELECT 1 FROM `my-project.fhir_export.Patient` AS t2 WHERE t2.id = t.subject.patientId AND EXISTS (SELECT 1 FROM `my-project.fhir_export.Organization` AS t3 WHERE t3.id = t2.managingOrganization.organizationId AND t3.active = TRUE))",
+            "t.subject.patientId IN (SELECT t2.id FROM `my-project.fhir_export.Patient` AS t2 WHERE t2.managingOrganization.organizationId IN (SELECT t3.id FROM `my-project.fhir_export.Organization` AS t3 WHERE t3.active = TRUE))",
             Where("Observation?patient.organization.active=true"));
 
     [Fact]
     public void A_chain_with_several_targets_and_no_type_tries_each_type_that_has_the_parameter()
     {
         var where = Where("Observation?subject.name=Smith");
-        Assert.StartsWith("(EXISTS (SELECT 1 FROM `my-project.fhir_export.Patient` AS t2 WHERE t2.id = t.subject.patientId AND ", where);
-        Assert.Contains(") OR EXISTS (SELECT 1 FROM `my-project.fhir_export.Location` AS t3 WHERE t3.id = t.subject.locationId AND ", where);
+        Assert.StartsWith("(t.subject.patientId IN (SELECT t2.id FROM `my-project.fhir_export.Patient` AS t2 WHERE ", where);
+        Assert.Contains(") OR t.subject.locationId IN (SELECT t3.id FROM `my-project.fhir_export.Location` AS t3 WHERE ", where);
         Assert.EndsWith("))", where);
 
         // Group and Device have no name parameter.
@@ -319,14 +324,36 @@ public class ReferenceTests
     [Fact]
     public void A_has_whose_path_has_several_targets_uses_the_typed_id_of_the_searched_type() =>
         Assert.Equal(
-            "EXISTS (SELECT 1 FROM `my-project.fhir_export.Observation` AS t2 WHERE t2.subject.patientId = t.id AND EXISTS (SELECT 1 FROM UNNEST(t2.code.coding) AS c1 WHERE c1.system = 'http://snomed.info/sct' AND c1.code = '364075005'))",
+            "t.id IN (SELECT t2.subject.patientId FROM `my-project.fhir_export.Observation` AS t2 WHERE t2.subject.patientId IS NOT NULL AND EXISTS (SELECT 1 FROM UNNEST(t2.code.coding) AS c1 WHERE c1.system = 'http://snomed.info/sct' AND c1.code = '364075005'))",
             Where("Patient?_has:Observation:subject:code=http://snomed.info/sct|364075005"));
 
     [Fact]
     public void A_has_inside_a_has_nests() =>
         Assert.Equal(
-            "EXISTS (SELECT 1 FROM `my-project.fhir_export.Observation` AS t2 WHERE t2.subject.patientId = t.id AND EXISTS (SELECT 1 FROM `my-project.fhir_export.DiagnosticReport` AS t3 WHERE EXISTS (SELECT 1 FROM UNNEST(t3.result) AS c1 WHERE c1.observationId = t2.id) AND t3.status = 'final'))",
+            "t.id IN (SELECT t2.subject.patientId FROM `my-project.fhir_export.Observation` AS t2 WHERE t2.subject.patientId IS NOT NULL AND t2.id IN (SELECT c1.observationId FROM `my-project.fhir_export.DiagnosticReport` AS t3, UNNEST(t3.result) AS c1 WHERE c1.observationId IS NOT NULL AND t3.status = 'final'))",
             Where("Patient?_has:Observation:patient:_has:DiagnosticReport:result:status=final"));
+
+    // A _has through a repeating source path selects the typed id from its UNNEST. Nothing in it refers to t.
+    [Fact]
+    public void A_has_through_a_repeating_reference_holding_a_chain_is_uncorrelated() =>
+        Assert.Equal(
+            "t.id IN (SELECT c1.patientId FROM `my-project.fhir_export.Observation` AS t2, UNNEST(t2.performer) AS c1 WHERE c1.patientId IS NOT NULL AND"
+            + " (t2.id IN (SELECT t3.id FROM `my-project.fhir_export.Observation` AS t3, UNNEST(t3.performer) AS c2, `my-project.fhir_export.Practitioner` AS t4"
+            + $" WHERE t4.id = c2.practitionerId AND {HumanName("t4", 3, "smith")})"
+            + " OR t2.id IN (SELECT t5.id FROM `my-project.fhir_export.Observation` AS t5, UNNEST(t5.performer) AS c7, `my-project.fhir_export.Organization` AS t6"
+            + $" WHERE t6.id = c7.organizationId AND {OrganizationName("t6", 8, "smith")})"
+            + " OR t2.id IN (SELECT t7.id FROM `my-project.fhir_export.Observation` AS t7, UNNEST(t7.performer) AS c9, `my-project.fhir_export.Patient` AS t8"
+            + $" WHERE t8.id = c9.patientId AND {HumanName("t8", 10, "smith")})"
+            + " OR t2.id IN (SELECT t9.id FROM `my-project.fhir_export.Observation` AS t9, UNNEST(t9.performer) AS c14, `my-project.fhir_export.RelatedPerson` AS t10"
+            + $" WHERE t10.id = c14.relatedPersonId AND {HumanName("t10", 15, "smith")})))",
+            Where("Patient?_has:Observation:performer:performer.name=smith"));
+
+    [Fact]
+    public void A_has_with_several_source_paths_is_one_semi_join_for_each() =>
+        Assert.Equal(
+            "(t.id IN (SELECT c1.endpointId FROM `my-project.fhir_export.ImagingStudy` AS t2, UNNEST(t2.endpoint) AS c1 WHERE c1.endpointId IS NOT NULL AND t2.status = 'available')"
+            + " OR t.id IN (SELECT c3.endpointId FROM `my-project.fhir_export.ImagingStudy` AS t3, UNNEST(t3.series) AS c2, UNNEST(c2.endpoint) AS c3 WHERE c3.endpointId IS NOT NULL AND t3.status = 'available'))",
+            Where("Endpoint?_has:ImagingStudy:endpoint:status=available"));
 
     [Fact]
     public void A_has_through_a_reference_to_any_type_has_no_sql() =>

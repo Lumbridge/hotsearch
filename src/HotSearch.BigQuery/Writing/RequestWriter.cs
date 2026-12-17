@@ -92,7 +92,7 @@ internal sealed class RequestWriter
 
     /// <summary>
     /// Writes a parameter criterion as a condition on a table row from its column paths. <c>:missing</c> is written
-    /// here from the shape of the paths. A chain or a _has goes to <see cref="Links"/>, which writes an EXISTS on a new
+    /// here from the shape of the paths. A chain or a _has goes to <see cref="Links"/>. It writes a semi-join on a new
     /// table row and calls this again with the remaining steps on that row.
     /// </summary>
     /// <returns>False after adding an error.</returns>
