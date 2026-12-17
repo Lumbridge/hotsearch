@@ -381,8 +381,9 @@ same resource each time it runs. The package README says to use `WRITE_TRUNCATE`
 
 - The output is always one `SELECT` statement.
 - Identifiers come only from the layout, the mappings, the column list and the dataset option, never from the
-  sentence. Each one is checked against BigQuery's naming rules and quoted with backticks. The dataset option and
-  mapping paths are checked when the options are built.
+  sentence. Each one is checked against BigQuery's naming rules. The table path is always quoted with backticks.
+  A field name is quoted only when it is a reserved word. The dataset option and mapping paths are checked when the
+  options are built.
 - Values appear only as literals in the readable form and as query parameters in the parameterized form. A string
   literal is in single quotes. `\` and `'` are escaped with a backslash. Control characters are written as
   `\uXXXX` escapes **(call)**.
