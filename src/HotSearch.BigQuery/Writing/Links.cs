@@ -11,9 +11,11 @@ namespace HotSearch.BigQuery.Writing;
 /// <remarks>
 /// <para>
 /// A chain is <c>EXISTS (SELECT 1 FROM &lt;target table&gt; AS tN WHERE tN.id = &lt;typed id&gt; AND &lt;rest&gt;)</c>.
-/// A reference that repeats is read with PathWalk first. The EXISTS on the table then sits inside the EXISTS of the
-/// UNNEST. A chain with no type through a reference that allows several types is an OR of one EXISTS for each type
-/// that has the next parameter. Types without it are skipped.
+/// Each repeating step of the reference's path is an UNNEST in the same FROM, before the table:
+/// <c>EXISTS (SELECT 1 FROM UNNEST(t.performer) AS c1, &lt;target table&gt; AS t2 WHERE t2.id = c1.practitionerId AND
+/// &lt;rest&gt;)</c>. Step conditions go first in the WHERE. BigQuery refuses the other form, a table in a subquery inside
+/// an EXISTS on an UNNEST of the outer row. It cannot de-correlate it. A chain with no type through a reference that
+/// allows several types is an OR of one EXISTS for each type that has the next parameter. Types without it are skipped.
 /// </para>
 /// <para>
 /// A <c>_has</c> is <c>EXISTS (SELECT 1 FROM &lt;source table&gt; AS tN WHERE &lt;its typed id for this type&gt; =
@@ -64,16 +66,47 @@ internal static class Links
         }
 
         var written = true;
-        PathWalk.Alternatives(sql, links, link =>
-            PathWalk.Write(context, sql, row, link.Path.Steps, (leafRow, field) =>
+        PathWalk.Alternatives(sql, links, link => written &= TryWriteLink(context, row, link.Path, link.Target, rest, sql));
+        return written;
+    }
+
+    /// <summary>
+    /// Writes one link of a chain: the UNNEST of each repeating step and the target table in one FROM. The step
+    /// conditions and the join on the typed id start the WHERE. The rest of the criterion follows on the new row.
+    /// </summary>
+    private static bool TryWriteLink(WriterContext context, string row, ColumnPath path, string target, ParameterCriterion rest, SqlText sql)
+    {
+        sql.Sql("EXISTS (SELECT 1 FROM ");
+        var conditions = new List<(string Row, string Field, string Value)>();
+        var field = string.Empty;
+        foreach (var step in path.Steps)
+        {
+            field = PathWalk.Join(field, step.Name);
+            if (step.Repeats)
             {
-                var inner = context.NextTableAlias(link.Target);
-                sql.Sql("EXISTS (SELECT 1 FROM ").Table(context.Dataset, link.Target).Sql($" AS {inner} WHERE ");
-                context.Column(sql, inner, "id").Sql(" = ");
-                context.Column(sql, leafRow, PathWalk.Join(field, ReferenceSql.TypedId(link.Target))).Sql(" AND ");
-                written &= TryWriteRest(context, inner, rest, sql);
-                sql.Sql(")");
-            }));
+                var alias = context.NextUnnestAlias(row, field);
+                context.Column(sql.Sql("UNNEST("), row, field).Sql($") AS {alias}, ");
+                (row, field) = (alias, string.Empty);
+            }
+
+            // A condition on a repeating step tests its element. One on a single step tests that field.
+            if (step.Where is { } where)
+            {
+                conditions.Add((row, PathWalk.Join(field, where.Path), where.EqualsValue));
+            }
+        }
+
+        var inner = context.NextTableAlias(target);
+        sql.Table(context.Dataset, target).Sql($" AS {inner} WHERE ");
+        foreach (var condition in conditions)
+        {
+            context.Column(sql, condition.Row, condition.Field).Sql(" = ").Value(condition.Value, SqlType.String).Sql(" AND ");
+        }
+
+        context.Column(sql, inner, "id").Sql(" = ");
+        context.Column(sql, row, PathWalk.Join(field, ReferenceSql.TypedId(target))).Sql(" AND ");
+        var written = TryWriteRest(context, inner, rest, sql);
+        sql.Sql(")");
         return written;
     }
 
@@ -186,6 +219,13 @@ internal static class Links
         if (leftOut.Count > 0)
         {
             context.Warning(BigQueryMessageCodes.PartNotSearched, $"{type} in the {compartment} compartment is searched without {names}. SQL cannot search {(leftOut.Count == 1 ? "it" : "them")}.");
+        }
+
+        // R4's Patient compartment has no {def}. Patient/23/Patient finds the patients that link to patient 23, not
+        // patient 23 itself.
+        if (type == compartment && !codes.Contains("{def}"))
+        {
+            context.Note(BigQueryMessageCodes.NotInOwnCompartment, $"{type} in the {compartment} compartment does not find the {type} that names the compartment. In R4 it is not in its own compartment.");
         }
 
         var written = true;

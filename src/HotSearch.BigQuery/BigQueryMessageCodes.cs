@@ -42,4 +42,17 @@ public static class BigQueryMessageCodes
     /// them. Its other columns are searched.
     /// </summary>
     public const string PartNotSearched = "part-not-searched";
+
+    /// <summary>
+    /// Note: a search by <c>:identifier</c> on a reference that allows only some types, such as
+    /// <c>patient:identifier</c> on Observation, finds a reference only when it says its type. A reference with an
+    /// identifier and no type is not found.
+    /// </summary>
+    public const string UntypedReference = "untyped-reference";
+
+    /// <summary>
+    /// Note: a compartment search for the compartment's own type, such as <c>Patient/23/Patient</c>, does not find the
+    /// compartment resource itself. In R4 that resource is not in its own compartment.
+    /// </summary>
+    public const string NotInOwnCompartment = "not-in-own-compartment";
 }

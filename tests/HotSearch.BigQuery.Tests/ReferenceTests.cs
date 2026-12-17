@@ -78,8 +78,8 @@ public class ReferenceTests
         Assert.Equal(Outcome.Ambiguous, result.Outcome);
         Assert.Equal(
             [
-                "EXISTS (SELECT 1 FROM UNNEST(t.diagnosis) AS c1 WHERE EXISTS (SELECT 1 FROM `my-project.fhir_export.Condition` AS t2 WHERE t2.id = c1.condition.conditionId AND t2.id IS NOT NULL))",
-                "EXISTS (SELECT 1 FROM UNNEST(t.reasonReference) AS c1 WHERE EXISTS (SELECT 1 FROM `my-project.fhir_export.Condition` AS t2 WHERE t2.id = c1.conditionId AND t2.id IS NOT NULL))",
+                "EXISTS (SELECT 1 FROM UNNEST(t.diagnosis) AS c1, `my-project.fhir_export.Condition` AS t2 WHERE t2.id = c1.condition.conditionId AND t2.id IS NOT NULL)",
+                "EXISTS (SELECT 1 FROM UNNEST(t.reasonReference) AS c1, `my-project.fhir_export.Condition` AS t2 WHERE t2.id = c1.conditionId AND t2.id IS NOT NULL)",
                 "EXISTS (SELECT 1 FROM `my-project.fhir_export.Condition` AS t2 WHERE t2.encounter.encounterId = t.id AND t2.id IS NOT NULL)",
             ],
             result.Readings.Select(r => r.Sql!.Readable[(r.Sql.Readable.IndexOf("\nWHERE ", StringComparison.Ordinal) + 7)..]));
@@ -134,6 +134,74 @@ public class ReferenceTests
             "EXISTS (SELECT 1 FROM UNNEST(t.focus) AS c1 WHERE c1.identifier.system = 'https://fhir.nhs.uk/Id/nhs-number' AND c1.identifier.value = '9000000009')",
             Where("Observation?focus:identifier=https://fhir.nhs.uk/Id/nhs-number|9000000009"));
 
+    // Ruling AC. patient on Observation is subject.where(resolve() is Patient). A subject that is a Group with the same
+    // identifier must not match. The type names are parameters, like the other values from the layout.
+    [Fact]
+    public void An_identifier_on_a_narrowed_reference_also_needs_an_allowed_type()
+    {
+        var result = Sql.Query("Observation?patient:identifier=https://fhir.nhs.uk/Id/nhs-number|9000000009");
+        Assert.EndsWith(
+            "WHERE t.subject.identifier.system = 'https://fhir.nhs.uk/Id/nhs-number' AND t.subject.identifier.value = '9000000009'"
+            + " AND (t.subject.patientId IS NOT NULL OR IFNULL(t.subject.type IN ('Patient'), FALSE))",
+            result.Sql!.Readable);
+        Assert.EndsWith("IFNULL(t.subject.type IN (@p3), FALSE))", result.Sql.Parameterized);
+        var note = Assert.Single(result.Messages, m => m.Code == BigQueryMessageCodes.UntypedReference);
+        Assert.Equal(Severity.Note, note.Severity);
+        Assert.StartsWith("patient:identifier ", note.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain("9000000009", note.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain("nhs", note.Text, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(
+        "Encounter?practitioner:identifier=https://fhir.nhs.uk/Id/sds-user-id|5",
+        "EXISTS (SELECT 1 FROM UNNEST(t.participant) AS c1 WHERE c1.individual.identifier.system = 'https://fhir.nhs.uk/Id/sds-user-id' AND c1.individual.identifier.value = '5'"
+        + " AND (c1.individual.practitionerId IS NOT NULL OR IFNULL(c1.individual.type IN ('Practitioner'), FALSE)))")]
+    [InlineData(
+        "Observation?patient:identifier=https://fhir.nhs.uk/Id/nhs-number|9000000009,https://fhir.nhs.uk/Id/nhs-number|9000000017",
+        "(t.subject.identifier.system = 'https://fhir.nhs.uk/Id/nhs-number' AND t.subject.identifier.value = '9000000009'"
+        + " OR t.subject.identifier.system = 'https://fhir.nhs.uk/Id/nhs-number' AND t.subject.identifier.value = '9000000017')"
+        + " AND (t.subject.patientId IS NOT NULL OR IFNULL(t.subject.type IN ('Patient'), FALSE))")]
+    [InlineData(
+        "DiagnosticReport?result.patient:identifier=https://fhir.nhs.uk/Id/nhs-number|9000000009",
+        "EXISTS (SELECT 1 FROM UNNEST(t.result) AS c1, `my-project.fhir_export.Observation` AS t2 WHERE t2.id = c1.observationId"
+        + " AND t2.subject.identifier.system = 'https://fhir.nhs.uk/Id/nhs-number' AND t2.subject.identifier.value = '9000000009'"
+        + " AND (t2.subject.patientId IS NOT NULL OR IFNULL(t2.subject.type IN ('Patient'), FALSE)))")]
+    public void An_identifier_on_a_narrowed_reference_tests_the_type_on_the_same_element(string query, string expected) =>
+        Assert.Equal(expected, Where(query));
+
+    [Fact]
+    public void An_identifier_on_a_reference_that_allows_every_type_of_its_column_has_no_type_test()
+    {
+        var result = Sql.Query("Observation?subject:identifier=https://fhir.nhs.uk/Id/nhs-number|9000000009");
+        Assert.EndsWith(
+            "WHERE t.subject.identifier.system = 'https://fhir.nhs.uk/Id/nhs-number' AND t.subject.identifier.value = '9000000009'",
+            result.Sql!.Readable);
+        Assert.DoesNotContain(result.Messages, m => m.Code == BigQueryMessageCodes.UntypedReference);
+    }
+
+    // Minor 1: a URL's type segment must be one that the path allows.
+    [Theory]
+    [InlineData("Observation?patient=https://other.example.org/fhir/Patient/23", "t.subject.reference = 'https://other.example.org/fhir/Patient/23'")]
+    [InlineData("Observation?patient=https://other.example.org/fhir/Patient/23/_history/2", "t.subject.reference = 'https://other.example.org/fhir/Patient/23/_history/2'")]
+    [InlineData("Observation?subject=urn:uuid:9d7f1e2a-0b5c-4d3e-8f6a-1b2c3d4e5f60", "t.subject.reference = 'urn:uuid:9d7f1e2a-0b5c-4d3e-8f6a-1b2c3d4e5f60'")]
+    public void A_url_to_an_allowed_type_compares_the_reference(string query, string expected) =>
+        Assert.Equal(expected, Where(query));
+
+    [Theory]
+    [InlineData("Observation?patient=https://other.example.org/fhir/Group/23", "patient")]
+    [InlineData("Observation?patient=https://other.example.org/fhir/Group/23/_history/2", "patient")]
+    [InlineData("Observation?subject=https://other.example.org/fhir/Medication/23", "subject")]
+    [InlineData("Observation?patient=urn:uuid:9d7f1e2a-0b5c-4d3e-8f6a-1b2c3d4e5f60", "patient")]
+    [InlineData("Observation?patient=https://other.example.org/fhir/Thing/23", "patient")]
+    public void A_url_to_a_type_that_the_path_cannot_refer_to_or_with_no_type_on_a_narrowed_path_has_no_sql(string query, string code)
+    {
+        var message = NoSql(query);
+        Assert.StartsWith(code + " has no SQL", message.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain("example", message.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain("uuid", message.Text, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void Above_on_a_reference_has_no_sql() =>
         Assert.StartsWith("subject:above has no SQL", NoSql("Observation?subject:above=Patient/23").Text, StringComparison.Ordinal);
@@ -152,11 +220,39 @@ public class ReferenceTests
     public void A_canonical_by_id_has_no_sql() =>
         Assert.StartsWith("questionnaire has no SQL", NoSql("QuestionnaireResponse?questionnaire=Questionnaire/phq-9").Text, StringComparison.Ordinal);
 
+    // BigQuery refuses a table inside a subquery on an UNNEST of the outer row. It cannot de-correlate it. The UNNEST
+    // and the table are joined with a comma in one FROM instead. The dry runs on a test export pass with this form.
     [Fact]
-    public void A_chain_through_a_repeating_reference_unnests_it_first() =>
+    public void A_chain_through_a_repeating_reference_joins_the_unnest_and_the_table() =>
         Assert.StartsWith(
-            "EXISTS (SELECT 1 FROM UNNEST(t.performer) AS c1 WHERE EXISTS (SELECT 1 FROM `my-project.fhir_export.Practitioner` AS t2 WHERE t2.id = c1.practitionerId AND ",
+            "EXISTS (SELECT 1 FROM UNNEST(t.performer) AS c1, `my-project.fhir_export.Practitioner` AS t2 WHERE t2.id = c1.practitionerId AND ",
             Where("Observation?performer:Practitioner.name=Jones"));
+
+    [Theory]
+    [InlineData(
+        "Encounter?participant:Practitioner.active=true",
+        "EXISTS (SELECT 1 FROM UNNEST(t.participant) AS c1, `my-project.fhir_export.Practitioner` AS t2 WHERE t2.id = c1.individual.practitionerId AND t2.active = TRUE)")]
+    [InlineData(
+        "Claim?encounter.status=finished",
+        "EXISTS (SELECT 1 FROM UNNEST(t.item) AS c1, UNNEST(c1.encounter) AS c2, `my-project.fhir_export.Encounter` AS t2 WHERE t2.id = c2.encounterId AND t2.status = 'finished')")]
+    [InlineData(
+        "Observation?patient.general-practitioner:Practitioner.active=true",
+        "EXISTS (SELECT 1 FROM `my-project.fhir_export.Patient` AS t2 WHERE t2.id = t.subject.patientId AND EXISTS (SELECT 1 FROM UNNEST(t2.generalPractitioner) AS c1, `my-project.fhir_export.Practitioner` AS t3 WHERE t3.id = c1.practitionerId AND t3.active = TRUE))")]
+    [InlineData(
+        "Patient?_has:Observation:patient:performer:Practitioner.active=true",
+        "EXISTS (SELECT 1 FROM `my-project.fhir_export.Observation` AS t2 WHERE t2.subject.patientId = t.id AND EXISTS (SELECT 1 FROM UNNEST(t2.performer) AS c1, `my-project.fhir_export.Practitioner` AS t3 WHERE t3.id = c1.practitionerId AND t3.active = TRUE))")]
+    public void Every_repeating_step_of_a_chain_is_an_unnest_in_the_from_of_the_table(string query, string expected) =>
+        Assert.Equal(expected, Where(query));
+
+    [Theory]
+    [InlineData(
+        "Observation?patient.birthdate:missing=true",
+        "EXISTS (SELECT 1 FROM `my-project.fhir_export.Patient` AS t2 WHERE t2.id = t.subject.patientId AND t2.birthDate IS NULL)")]
+    [InlineData(
+        "Observation?patient.gender:not=male",
+        "EXISTS (SELECT 1 FROM `my-project.fhir_export.Patient` AS t2 WHERE t2.id = t.subject.patientId AND NOT IFNULL(t2.gender = 'male', FALSE))")]
+    public void Missing_and_not_inside_a_chain_are_written_on_the_linked_row(string query, string expected) =>
+        Assert.Equal(expected, Where(query));
 
     [Fact]
     public void A_chain_of_two_links_nests() =>
@@ -198,8 +294,31 @@ public class ReferenceTests
         Assert.Contains("entity", NoSql("Observation?_has:AuditEvent:entity:agent=5").Text, StringComparison.Ordinal);
 
     [Fact]
-    public void A_compartment_of_its_own_type_is_the_resource_itself() =>
-        Assert.Equal("t.id = '5'", Where("Encounter/5/Encounter"));
+    public void A_compartment_of_its_own_type_is_the_resource_itself()
+    {
+        var result = Sql.Query("Encounter/5/Encounter");
+        Assert.EndsWith("\nWHERE t.id = '5'", result.Sql!.Readable);
+        Assert.DoesNotContain(result.Messages, m => m.Code == BigQueryMessageCodes.NotInOwnCompartment);
+    }
+
+    // R4's Patient compartment has link for Patient and no {def}. Patient/23/Patient does not find patient 23 itself.
+    [Fact]
+    public void A_compartment_with_no_def_does_not_find_its_own_resource_and_a_note_says_so()
+    {
+        var result = Sql.Query("Patient/23/Patient");
+        Assert.EndsWith("\nWHERE EXISTS (SELECT 1 FROM UNNEST(t.link) AS c1 WHERE c1.other.patientId = '23')", result.Sql!.Readable);
+        var note = Assert.Single(result.Messages, m => m.Code == BigQueryMessageCodes.NotInOwnCompartment);
+        Assert.Equal(Severity.Note, note.Severity);
+        Assert.Contains("Patient", note.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain("23", note.Text, StringComparison.Ordinal);
+    }
+
+    // Encounter's practitioner and participant are both participant.individual. The test is written once.
+    [Fact]
+    public void Two_compartment_parameters_on_the_same_field_give_one_test() =>
+        Assert.Equal(
+            "EXISTS (SELECT 1 FROM UNNEST(t.participant) AS c1 WHERE c1.individual.practitionerId = '5')",
+            Where("Practitioner/5/Encounter"));
 
     [Fact]
     public void A_compartment_parameter_with_no_sql_is_left_out_with_a_warning()

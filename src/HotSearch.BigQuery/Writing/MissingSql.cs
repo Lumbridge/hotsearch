@@ -11,8 +11,10 @@ namespace HotSearch.BigQuery.Writing;
 /// condition it has none when no element meets the condition: <c>phone:missing=true</c> on Patient means no telecom
 /// with the system phone. A Reference path that allows fewer types than its column has a value when one of the typed
 /// ids of those types is set: <c>patient:missing=false</c> on Condition tests <c>subject.patientId</c>, because a
-/// subject may be a Group. <c>:missing=true</c> is the AND over the paths of "no value". <c>:missing=false</c> is the
-/// OR of "has a value". Every path counts, also one that a type writer would leave out, such as a Timing.
+/// subject may be a Group. Google sets a typed id only for a relative reference. A reference written as an absolute
+/// URL counts as missing there. That is narrower than the FHIR search, never wider. <c>:missing=true</c> is the AND
+/// over the paths of "no value". <c>:missing=false</c> is the OR of "has a value". Every path counts, also one that a
+/// type writer would leave out, such as a Timing.
 /// </remarks>
 internal static class MissingSql
 {
@@ -46,7 +48,7 @@ internal static class MissingSql
     {
         var steps = path.Steps;
         var fields = string.Join('.', steps.Select(s => s.Name));
-        var ids = TypedIds(context, row, path, fields);
+        var ids = ReferenceSql.NarrowedTargets(context, row, path)?.Select(ReferenceSql.TypedId).ToList();
         if (steps.All(s => s is { Repeats: false, Where: null }))
         {
             WriteValue(context, row, fields, ids, missing, sql);
@@ -66,26 +68,6 @@ internal static class MissingSql
 
             WriteHasValue(context, row, string.Empty, steps, 0, ids, sql);
         }
-    }
-
-    /// <summary>
-    /// The typed ids to test for a Reference path that allows fewer types than its column has, such as patientId for
-    /// Condition.subject.where(resolve() is Patient). Null to test the value itself.
-    /// </summary>
-    /// <remarks>
-    /// Google sets a typed id only for a relative reference. A reference written as an absolute URL counts as missing
-    /// here. That is narrower than the FHIR search, never wider.
-    /// </remarks>
-    private static List<string>? TypedIds(WriterContext context, string row, ColumnPath path, string fields)
-    {
-        if (path.Type != "Reference" || path.Targets.Count == 0)
-        {
-            return null;
-        }
-
-        var all = context.Layout.TypedIds(context.TableOf(row), context.FieldPath(row, fields));
-        var ids = path.Targets.Select(t => char.ToLowerInvariant(t[0]) + t[1..] + "Id").ToList();
-        return ids.Count == all.Count && ids.All(all.Contains) ? null : ids;
     }
 
     /// <summary>
