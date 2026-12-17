@@ -215,4 +215,29 @@ public class StringTests
     [InlineData("ValueSet?url:missing=false")]
     public void Missing_is_central(string query) =>
         Assert.NotNull(Sql.Query(query).Sql);
+
+    [Fact]
+    public void A_profile_below_also_matches_each_version()
+    {
+        var sql = Sql.Query("Patient?_profile:below=https://fhir.hl7.org.uk/StructureDefinition/UKCore-Patient").Sql!;
+        Assert.EndsWith("WHERE EXISTS (SELECT 1 FROM UNNEST(t.meta.profile) AS c1 WHERE (c1 = 'https://fhir.hl7.org.uk/StructureDefinition/UKCore-Patient' OR STARTS_WITH(c1, CONCAT('https://fhir.hl7.org.uk/StructureDefinition/UKCore-Patient', '/')) OR STARTS_WITH(c1, CONCAT('https://fhir.hl7.org.uk/StructureDefinition/UKCore-Patient', '|'))))",
+            sql.Readable);
+    }
+
+    [Theory]
+    [InlineData("below", "https://example.org/p|1")]
+    [InlineData("above", "https://example.org/p")]
+    [InlineData("above", "https://example.org/p|1")]
+    public void A_profile_below_with_a_version_or_above_has_no_sql(string modifier, string value)
+    {
+        var result = Write("Patient", "_profile", modifier == "below" ? Modifier.Below : Modifier.Above, new TextValue(value));
+        Assert.Null(result.Sql);
+        var error = Assert.Single(result.Messages, m => m.Severity == Severity.Error);
+        Assert.Equal($"_profile:{modifier} has no SQL. A canonical has versions.", error.Text);
+        Assert.DoesNotContain("example.org", error.Text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_url_below_is_not_changed_by_versions() =>
+        Assert.DoesNotContain("'|'", Sql.Query("ValueSet?url:below=http://example.org/fhir").Sql!.Readable);
 }

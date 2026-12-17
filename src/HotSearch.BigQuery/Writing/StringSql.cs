@@ -144,7 +144,11 @@ internal static class StringSql
         return null;
     }
 
-    private static bool IsOnlyMarks(string text)
+    /// <summary>
+    /// True when the text has only combining marks. The folding takes them out and leaves nothing. A search for
+    /// nothing would match every value.
+    /// </summary>
+    internal static bool IsOnlyMarks(string text)
     {
         foreach (var rune in text.EnumerateRunes())
         {

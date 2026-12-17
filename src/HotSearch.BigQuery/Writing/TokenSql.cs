@@ -92,7 +92,12 @@ internal static class TokenSql
                     return string.Empty;
                 }
 
-                return values.All(v => v is TextValue) ? null : "It takes text.";
+                if (values.Any(v => v is not TextValue))
+                {
+                    return "It takes text.";
+                }
+
+                return values.Any(v => StringSql.IsOnlyMarks(((TextValue)v).Text)) ? "It has an empty value." : null;
             case Mode.OfType:
                 if (type != "Identifier")
                 {

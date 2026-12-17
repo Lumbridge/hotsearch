@@ -13,7 +13,11 @@ namespace HotSearch.BigQuery.Writing;
 /// </para>
 /// <para>
 /// A canonical is searched as the text that it is. The R4 uri search is exact. A version after <c>|</c> is part of the
-/// text. <c>_profile=http://example.org/x</c> does not match a stored <c>http://example.org/x|1.0</c>.
+/// text. <c>_profile=http://example.org/x</c> does not match a stored <c>http://example.org/x|1.0</c>. The exception is
+/// <c>:below</c>. R4 says that it controls whether the version counts. A value with no version also matches each
+/// stored version: the stored text that starts with the value and <c>|</c>. A value with a version has no SQL. R4 does
+/// not say where a version prefix ends (whether <c>|1</c> matches <c>|10</c>). <c>:above</c> on a canonical has no SQL
+/// because R4 does not define it.
 /// </para>
 /// </remarks>
 internal static class UriSql
@@ -39,13 +43,19 @@ internal static class UriSql
         }
 
         var values = criterion.Values.Select(v => ((TextValue)v).Text).ToList();
+        if (path.Type == "canonical" && (criterion.Modifier == Modifier.Above || (criterion.Modifier == Modifier.Below && values.Any(v => v.Contains('|')))))
+        {
+            return context.Error(BigQueryMessageCodes.NotInSql, $"{name} has no SQL. A canonical has versions.");
+        }
+
+        var versions = path.Type == "canonical";
         var modifier = criterion.Modifier;
         PathWalk.Write(context, sql, row, path.Steps, (leafRow, field) =>
-            PathWalk.Alternatives(sql, values, v => Test(context, sql, leafRow, field, modifier, v)));
+            PathWalk.Alternatives(sql, values, v => Test(context, sql, leafRow, field, modifier, v, versions)));
         return true;
     }
 
-    private static void Test(WriterContext context, SqlText sql, string row, string field, Modifier? modifier, string value)
+    private static void Test(WriterContext context, SqlText sql, string row, string field, Modifier? modifier, string value, bool versions)
     {
         void Column() => context.Column(sql, row, field);
         switch (modifier)
@@ -64,7 +74,15 @@ internal static class UriSql
                 Column();
                 sql.Sql(" = ").Value(value, SqlType.String).Sql(" OR STARTS_WITH(");
                 Column();
-                sql.Sql(", CONCAT(").Value(value, SqlType.String).Sql(", '/')))");
+                sql.Sql(", CONCAT(").Value(value, SqlType.String).Sql(", '/'))");
+                if (versions)
+                {
+                    sql.Sql(" OR STARTS_WITH(");
+                    Column();
+                    sql.Sql(", CONCAT(").Value(value, SqlType.String).Sql(", '|'))");
+                }
+
+                sql.Sql(")");
                 break;
             default:
                 // The stored uri is a prefix of the value. A stored uri that ends with / is a boundary already.

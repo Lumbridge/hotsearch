@@ -236,4 +236,16 @@ public class TokenTests
         var message = Assert.Single(Sql.Query("Patient?identifier:text=x").Messages);
         Assert.Equal("identifier:text has no SQL.", message.Text);
     }
+
+    [Theory]
+    [InlineData("\u0301")]
+    [InlineData("\u0301\u0302")]
+    public void Text_with_only_marks_has_no_sql(string value)
+    {
+        var result = WriteTokens("Observation", "code", Modifier.Text, new TextValue(value));
+        Assert.Null(result.Sql);
+        var error = Assert.Single(result.Messages, m => m.Severity == Severity.Error);
+        Assert.Equal(BigQueryMessageCodes.NotInSql, error.Code);
+        Assert.DoesNotContain(value, error.Text, StringComparison.Ordinal);
+    }
 }
