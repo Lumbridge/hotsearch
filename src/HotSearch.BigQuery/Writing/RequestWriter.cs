@@ -133,6 +133,7 @@ internal sealed class RequestWriter
         WriterContext context, string row, ColumnPath path, ParameterType type, ParameterCriterion criterion, SqlText sql) =>
         type switch
         {
+            ParameterType.Token => TokenSql.TryWrite(context, row, path, criterion, sql),
             _ => context.Error(BigQueryMessageCodes.NotInSql, $"{criterion.Code} has no SQL."),
         };
 

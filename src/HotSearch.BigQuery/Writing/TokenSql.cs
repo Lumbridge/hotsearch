@@ -1,0 +1,326 @@
+using HotSearch.BigQuery.Sql;
+
+namespace HotSearch.BigQuery.Writing;
+
+/// <summary>
+/// Writes token parameters for one column path. The path says which element type the value has. Each type follows the
+/// token rules of the FHIR search page.
+/// </summary>
+/// <remarks>
+/// <para>
+/// A repeating step becomes <c>EXISTS (SELECT 1 FROM UNNEST(...) AS cN WHERE ...)</c>. Repeating steps nest. A step
+/// condition is one more AND inside the UNNEST of its step. The values are alternatives: OR.
+/// </para>
+/// <para>
+/// A code, an id, a string and a uri have no system. A boolean takes true or false. A Coding compares system and code.
+/// A CodeableConcept looks in each coding. An Identifier and a ContactPoint compare system and value. A system that
+/// is not stated matches any system. An empty system matches only a missing system. A missing code matches any code in
+/// the system. Anything else that the SQL cannot write exactly gives an error. It never gives a wider match.
+/// </para>
+/// <para>
+/// <c>:not</c> is the complement of the match. A record with no value at the path passes.
+/// </para>
+/// </remarks>
+internal static class TokenSql
+{
+    private enum Mode
+    {
+        Plain,
+        Not,
+        Text,
+        OfType,
+    }
+
+    /// <summary>Writes the condition for one column path.</summary>
+    /// <returns>False after adding an error.</returns>
+    internal static bool TryWrite(WriterContext context, string row, ColumnPath path, ParameterCriterion criterion, SqlText sql)
+    {
+        var mode = criterion.Modifier switch
+        {
+            null => Mode.Plain,
+            Modifier.Not => Mode.Not,
+            Modifier.Text => Mode.Text,
+            Modifier.OfType => Mode.OfType,
+            _ => (Mode?)null,
+        };
+        if (mode is null)
+        {
+            return context.Error(BigQueryMessageCodes.NotInSql, $"{criterion.Code}:{ModifierName(criterion.Modifier!.Value)} has no SQL.");
+        }
+
+        if (Problem(path.Type, mode.Value, criterion) is { } problem)
+        {
+            return context.Error(BigQueryMessageCodes.NotInSql, $"{criterion.Code}{(criterion.Modifier is null ? "" : ":" + ModifierName(criterion.Modifier.Value))} has no SQL. {problem}");
+        }
+
+        var steps = path.Steps;
+        var writer = new Writer(context, path.Type, mode.Value, criterion.Values, sql);
+
+        // An EXISTS is TRUE or FALSE. Any other form can be NULL for a record with no value.
+        var never = steps.Any(s => s.Repeats) || (path.Type == "CodeableConcept" && mode != Mode.Text);
+        if (mode == Mode.Not)
+        {
+            sql.Sql(never ? "NOT " : "NOT IFNULL(");
+        }
+
+        writer.From(row, string.Empty, steps, 0);
+        if (mode == Mode.Not && !never)
+        {
+            sql.Sql(", FALSE)");
+        }
+
+        return true;
+    }
+
+    // The reason that the SQL cannot write this combination. Null when it can. It never repeats a value.
+    private static string? Problem(string type, Mode mode, ParameterCriterion criterion)
+    {
+        var values = criterion.Values;
+        if (values.Count == 0)
+        {
+            return "It has no value.";
+        }
+
+        switch (mode)
+        {
+            case Mode.Text:
+                if (type is not ("Coding" or "CodeableConcept"))
+                {
+                    return $"Its {type} value has no text to search.";
+                }
+
+                return values.All(v => v is TextValue) ? null : "It takes text.";
+            case Mode.OfType:
+                if (type != "Identifier")
+                {
+                    return $"Its {type} value has no identifier type.";
+                }
+
+                return values.All(v => v is TypedIdentifierValue { System.Length: > 0, Code.Length: > 0, Value.Length: > 0 })
+                    ? null
+                    : "It needs a system, a code and a value.";
+        }
+
+        if (values.Any(v => v is not TokenValue { System: not null } and not TokenValue { Code: not null }))
+        {
+            return "It needs a code or a system.";
+        }
+
+        if (IsComposite(type))
+        {
+            return null;
+        }
+
+        // The other types are single values. They have no system.
+        if (values.Any(v => v is TokenValue { System: not null }))
+        {
+            return $"Its {type} value has no system.";
+        }
+
+        if (values.Any(v => v is not TokenValue { Code: not null }))
+        {
+            return "It needs a code.";
+        }
+
+        return type == "boolean" && values.Any(v => v is TokenValue { Code: not ("true" or "false") })
+            ? "A boolean takes true or false."
+            : null;
+    }
+
+    private static bool IsComposite(string type) =>
+        type is "Coding" or "CodeableConcept" or "Identifier" or "ContactPoint";
+
+    private static string ModifierName(Modifier modifier) => modifier switch
+    {
+        Modifier.Exact => "exact",
+        Modifier.Contains => "contains",
+        Modifier.Identifier => "identifier",
+        Modifier.CodeText => "code-text",
+        Modifier.TextAdvanced => "text-advanced",
+        Modifier.OfType => "of-type",
+        Modifier.Text => "text",
+        Modifier.Not => "not",
+        _ => "this modifier",
+    };
+
+    private static string Join(string field, string name) => field.Length == 0 ? name : field + "." + name;
+
+    private sealed class Writer(WriterContext context, string type, Mode mode, IReadOnlyList<SearchValue> values, SqlText sql)
+    {
+        // Writes the steps from index i. A repeating step opens an UNNEST. The rest goes inside it.
+        public void From(string row, string field, IReadOnlyList<ColumnStep> steps, int i)
+        {
+            var guards = new List<(string Field, StepCondition Condition)>();
+            for (; i < steps.Count; i++)
+            {
+                var step = steps[i];
+                field = Join(field, step.Name);
+                if (step.Repeats)
+                {
+                    var alias = context.NextUnnestAlias(row, field);
+                    sql.Sql("EXISTS (SELECT 1 FROM UNNEST(");
+                    context.Column(sql, row, field).Sql($") AS {alias} WHERE ");
+                    foreach (var (guardField, condition) in guards)
+                    {
+                        Compare(row, Join(guardField, condition.Path), condition.EqualsValue);
+                        sql.Sql(" AND ");
+                    }
+
+                    if (step.Where is { } where)
+                    {
+                        Compare(alias, where.Path, where.EqualsValue);
+                        sql.Sql(" AND ");
+                    }
+
+                    From(alias, string.Empty, steps, i + 1);
+                    sql.Sql(")");
+                    return;
+                }
+
+                if (step.Where is { } stepCondition)
+                {
+                    guards.Add((field, stepCondition));
+                }
+            }
+
+            foreach (var (guardField, condition) in guards)
+            {
+                Compare(row, Join(guardField, condition.Path), condition.EqualsValue);
+                sql.Sql(" AND ");
+            }
+
+            Leaf(row, field);
+        }
+
+        private void Compare(string row, string field, string value) =>
+            context.Column(sql, row, field).Sql(" = ").Value(value, SqlType.String);
+
+        private void Leaf(string row, string field)
+        {
+            switch (mode, type)
+            {
+                case (Mode.Text, "Coding"):
+                    Alternatives(v => Folded(row, Join(field, "display"), v));
+                    break;
+                case (Mode.Text, _):
+                    TextOfConcept(row, field);
+                    break;
+                case (Mode.OfType, _):
+                    Alternatives(v => OfType(row, field, (TypedIdentifierValue)v));
+                    break;
+                case (_, "CodeableConcept"):
+                    Concept(row, field, Coding);
+                    break;
+                case (_, "Coding"):
+                    Alternatives(v => SystemAndCode(row, field, "system", "code", (TokenValue)v));
+                    break;
+                case (_, "Identifier" or "ContactPoint"):
+                    Alternatives(v => SystemAndCode(row, field, "system", "value", (TokenValue)v));
+                    break;
+                case (_, "boolean"):
+                    Alternatives(v => context.Column(sql, row, field).Sql(((TokenValue)v).Code == "true" ? " = TRUE" : " = FALSE"));
+                    break;
+                default:
+                    Alternatives(v => context.Column(sql, row, field).Sql(" = ").Value(((TokenValue)v).Code!, SqlType.String));
+                    break;
+            }
+        }
+
+        private void Coding(string row, string field)
+        {
+            Alternatives(v => SystemAndCode(row, field, "system", "code", (TokenValue)v));
+        }
+
+        // EXISTS over the codings of a CodeableConcept. The alternatives go inside it.
+        private void Concept(string row, string field, Action<string, string> write)
+        {
+            var alias = context.NextUnnestAlias(row, Join(field, "coding"));
+            sql.Sql("EXISTS (SELECT 1 FROM UNNEST(");
+            context.Column(sql, row, Join(field, "coding")).Sql($") AS {alias} WHERE ");
+            write(alias, string.Empty);
+            sql.Sql(")");
+        }
+
+        // :text on a CodeableConcept: the text or the display of any coding.
+        private void TextOfConcept(string row, string field)
+        {
+            sql.Sql("(");
+            foreach (var value in values)
+            {
+                Folded(row, Join(field, "text"), value);
+                sql.Sql(" OR ");
+            }
+
+            Concept(row, field, (alias, _) => Alternatives(v => Folded(alias, "display", v)));
+            sql.Sql(")");
+        }
+
+        private void Folded(string row, string field, SearchValue value) =>
+            StringSql.StartsWithFolded(sql, s => context.Column(s, row, field), ((TextValue)value).Text);
+
+        private void OfType(string row, string field, TypedIdentifierValue value)
+        {
+            context.Column(sql, row, Join(field, "value")).Sql(" = ").Value(value.Value, SqlType.String).Sql(" AND ");
+            var typeField = Join(field, "type");
+            var alias = context.NextUnnestAlias(row, Join(typeField, "coding"));
+            sql.Sql("EXISTS (SELECT 1 FROM UNNEST(");
+            context.Column(sql, row, Join(typeField, "coding")).Sql($") AS {alias} WHERE ");
+            context.Column(sql, alias, "system").Sql(" = ").Value(value.System, SqlType.String).Sql(" AND ");
+            context.Column(sql, alias, "code").Sql(" = ").Value(value.Code, SqlType.String).Sql(")");
+        }
+
+        // The system as written: not stated is any, empty is none. The code as written: missing is any.
+        private void SystemAndCode(string row, string field, string systemName, string codeName, TokenValue value)
+        {
+            var wrote = false;
+            if (value.System is { } system)
+            {
+                var column = context.Column(sql, row, Join(field, systemName));
+                if (system.Length == 0)
+                {
+                    column.Sql(" IS NULL");
+                }
+                else
+                {
+                    column.Sql(" = ").Value(system, SqlType.String);
+                }
+
+                wrote = true;
+            }
+
+            if (value.Code is { } code)
+            {
+                if (wrote)
+                {
+                    sql.Sql(" AND ");
+                }
+
+                context.Column(sql, row, Join(field, codeName)).Sql(" = ").Value(code, SqlType.String);
+            }
+        }
+
+        // The values are alternatives. Several are in brackets so that an AND around them keeps its meaning.
+        private void Alternatives(Action<SearchValue> write)
+        {
+            if (values.Count > 1)
+            {
+                sql.Sql("(");
+            }
+
+            for (var i = 0; i < values.Count; i++)
+            {
+                if (i > 0)
+                {
+                    sql.Sql(" OR ");
+                }
+
+                write(values[i]);
+            }
+
+            if (values.Count > 1)
+            {
+                sql.Sql(")");
+            }
+        }
+    }
+}
