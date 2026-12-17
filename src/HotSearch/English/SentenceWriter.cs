@@ -64,7 +64,8 @@ internal sealed record Phrase(string Text)
 /// Writes requests in English with the words of one translator. The nicest text comes first. Each text is read again, and one
 /// that does not give the same request is made more explicit, one part at a time (R156). The requests are the readings of one
 /// text, so what one needs is tried first for the next. The conditions are in SentenceWriter.Conditions.cs, their values in
-/// SentenceWriter.Values.cs, and includes and options in SentenceWriter.Options.cs.
+/// SentenceWriter.Values.cs, and includes and options in SentenceWriter.Options.cs. Breakdowns are in
+/// SentenceWriter.Breakdowns.cs.
 /// </summary>
 /// <param name="vocabulary">The words of the translator.</param>
 /// <param name="texts">Translates each text back.</param>
@@ -120,6 +121,7 @@ internal sealed partial class SentenceWriter(Vocabulary vocabulary, ReadBacks te
         Condition,
         Include,
         Option,
+        Breakdown,
     }
 
     /// <summary>A part of the request that has words of its own.</summary>
@@ -151,24 +153,37 @@ internal sealed partial class SentenceWriter(Vocabulary vocabulary, ReadBacks te
     {
         _textsBefore = texts.Count;
         request = Normal(request);
-
-        // The parts below have no words for a breakdown. A text made of them would leave it out.
-        if (Subject(request.Scope) is not { } subject || request.Options.Breakdown is not null)
+        if (Subject(request.Scope) is not { } subject)
         {
             return null;
         }
 
-        var empty = request with { Criteria = [], Includes = [], Options = new ResultOptions() };
+        // A breakdown's measures come before the subject, as in "how many patients by gender". Its groups are an option.
+        var lead = (Words: string.Empty, Options: new ResultOptions());
+        if (request.Options.Breakdown is { } breakdown)
+        {
+            if (Lead(request, breakdown, subject) is not { } measures)
+            {
+                return null;
+            }
+
+            lead = measures;
+        }
+
+        var empty = request with { Criteria = [], Includes = [], Options = lead.Options };
         var types = Types(request.Scope);
         var nodes = Nodes(types, request.Criteria);
         var options = OptionParts(request);
 
         // "how many female patients": the count and the first condition can be said around the subject.
-        var start = (Text: subject, Request: empty, Nodes: nodes);
+        var start = (Text: lead.Words + subject, Request: empty, Nodes: nodes);
         if (nodes.Count > 0 && request.Scope is not AllTypesScope && Adjective(types, nodes[0]) is { } adjective)
         {
-            start = ($"{adjective} {subject}", empty with { Criteria = [.. nodes[0].Criteria] }, [.. nodes.Skip(1)]);
+            start = ($"{lead.Words}{adjective} {subject}", empty with { Criteria = [.. nodes[0].Criteria] }, [.. nodes.Skip(1)]);
         }
+
+        // From here the subject has the measures before it.
+        subject = lead.Words + subject;
 
         var parts = start.Nodes.Select(n => ConditionPart(types, n)).Concat(options).ToList();
         if (request.Options.Summary == "count" && Whole("how many " + start.Text, parts.Where(p => !IsCount(p, empty)).ToList()) is { } counted && Same(counted, request))
@@ -499,6 +514,13 @@ internal sealed partial class SentenceWriter(Vocabulary vocabulary, ReadBacks te
     private static List<string> Joined(PartKind kind, Phrase? before, Phrase words, bool last)
     {
         var text = words.Text;
+
+        // "how many patients named Smith by gender": the groups follow with no comma.
+        if (kind == PartKind.Breakdown)
+        {
+            return [$" {text}"];
+        }
+
         if (kind != PartKind.Condition)
         {
             var close = before is null && (text.StartsWith("sorted ", StringComparison.Ordinal) || text.StartsWith("including ", StringComparison.Ordinal) || text.StartsWith("raw ", StringComparison.Ordinal));

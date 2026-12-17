@@ -191,6 +191,12 @@ internal sealed partial class SentenceWriter
                 options.Pretty is { } pretty ? Option(r => r with { Pretty = pretty }, pretty ? "indented" : null) : null));
         }
 
+        // The groups of a breakdown. Its measures are said before the subject.
+        if (options.Breakdown is { Groups.Count: > 0 } breakdown)
+        {
+            parts.Add(BreakdownPart(request, breakdown));
+        }
+
         return parts;
     }
 
