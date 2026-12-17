@@ -28,6 +28,7 @@ internal static partial class MappedColumns
     /// <exception cref="ArgumentException">A mapping is not good. The message starts <c>Mapping n:</c>.</exception>
     internal static Checked Check(Layout layout, ColumnMappings? mappings, ColumnList? columns, IReadOnlyList<ParameterDefinition> extra)
     {
+        ArgumentNullException.ThrowIfNull(extra);
         if (mappings is null || mappings.Items.Count == 0)
         {
             return None;
@@ -121,7 +122,7 @@ internal static partial class MappedColumns
         }
         else if (segments.Length >= 3 && segments[^2] == "value" && ExtensionPaths.ValueTypeOf(segments[^1]) is { } valueType)
         {
-            return CheckList(Extension(segments, valueType, type, number, mapping), columns, mapping, number);
+            return CheckFlags(CheckList(Extension(segments, valueType, type, number, mapping), columns, mapping, number), columns, mapping, number);
         }
 
         if (columns is null)
@@ -201,6 +202,29 @@ internal static partial class MappedColumns
         return path;
     }
 
+    // With a column list the steps of an extension path must repeat as the list says.
+    private static ColumnPath CheckFlags(ColumnPath path, ColumnList? columns, ColumnMapping mapping, int number)
+    {
+        if (columns is null)
+        {
+            return path;
+        }
+
+        var name = string.Empty;
+        foreach (var step in path.Steps)
+        {
+            name = name.Length == 0 ? step.Name : name + "." + step.Name;
+            var repeats = columns.TypeOf(mapping.Resource, name)?.StartsWith("ARRAY<", StringComparison.Ordinal) == true;
+            if (repeats != step.Repeats)
+            {
+                throw Bad(number, $"The column {mapping.Column} does not repeat the way an extension column does at {name}. "
+                    + (step.Repeats ? "The column list has no ARRAY there." : "The column list has an ARRAY there."));
+            }
+        }
+
+        return path;
+    }
+
     // The column list has the shape: an ARRAY of a field repeats and its data type gives the leaf's type.
     private static ColumnPath FromList(ColumnList columns, ColumnMapping mapping, string[] segments, ParameterType type, int number)
     {
@@ -229,10 +253,43 @@ internal static partial class MappedColumns
             .Where(f => f.StartsWith(path + ".", StringComparison.Ordinal) && f.IndexOf('.', path.Length + 1) < 0)
             .Select(f => f[(path.Length + 1)..])
             .ToHashSet(StringComparer.Ordinal);
-        var fhirType = FhirTypeOf(type, kind, children)
-            ?? throw Bad(number, $"The column {mapping.Column} has the type {kind}. A {Name(type)} parameter cannot compare it.");
+        var fhirType = FhirTypeOf(type, kind, children);
+        if (fhirType is not null && kind == "STRUCT" && !HasFields(columns, mapping.Resource, path, fhirType))
+        {
+            fhirType = null;
+        }
+
+        if (fhirType is null)
+        {
+            throw Bad(number, $"The column {mapping.Column} has the type {kind}. A {Name(type)} parameter cannot compare it.");
+        }
+
         return new ColumnPath([.. steps], fhirType, []);
     }
+
+    // The fields that the writers read below a struct of each FHIR type, and whether each is an ARRAY. A star means
+    // that it is. The writers read all of them whatever the search is, so a struct that lacks one makes SQL that
+    // BigQuery rejects. Sources: TokenSql (Concept, TextOfConcept, SystemAndCode, the Identifier type), StringSql
+    // (HumanNameParts, AddressParts), DateSql.PeriodTerm and NumberSql (Unit; the comparator is optional).
+    private static readonly Dictionary<string, string[]> ReadFields = new(StringComparer.Ordinal)
+    {
+        ["CodeableConcept"] = ["coding*", "coding.system", "coding.code", "coding.display", "text"],
+        ["Coding"] = ["system", "code", "display"],
+        ["Identifier"] = ["system", "value", "type.coding*", "type.coding.system", "type.coding.code"],
+        ["HumanName"] = ["text", "family", "given*", "prefix*", "suffix*"],
+        ["Address"] = ["text", "line*", "city", "district", "state", "postalCode", "country"],
+        ["Period"] = ["start", "end"],
+        ["Quantity"] = ["value", "unit", "code", "system"],
+    };
+
+    private static bool HasFields(ColumnList columns, string table, string path, string fhirType) =>
+        ReadFields.TryGetValue(fhirType, out var fields)
+        && fields.All(field =>
+        {
+            var repeats = field.EndsWith('*');
+            return columns.TypeOf(table, path + "." + field.TrimEnd('*')) is { } dataType
+                && dataType.StartsWith("ARRAY<", StringComparison.Ordinal) == repeats;
+        });
 
     // The FHIR type that the writers read a BigQuery column as. Google keeps a date and a dateTime in a STRING.
     private static string? FhirTypeOf(ParameterType type, string kind, HashSet<string> children) => (type, kind) switch

@@ -20,11 +20,49 @@ public class MappingTests
     Patient,Seen,TIMESTAMP
     Patient,Level,INT64
     Patient,Active,BOOL
-    Patient,Home,"STRUCT<coding ARRAY<STRUCT<code STRING, system STRING>>, text STRING>"
-    Patient,Home.coding,"ARRAY<STRUCT<code STRING, system STRING>>"
+    Patient,Home,"STRUCT<coding ARRAY<STRUCT<code STRING, display STRING, system STRING>>, text STRING>"
+    Patient,Home.coding,"ARRAY<STRUCT<code STRING, display STRING, system STRING>>"
     Patient,Home.coding.code,STRING
+    Patient,Home.coding.display,STRING
     Patient,Home.coding.system,STRING
     Patient,Home.text,STRING
+    Patient,Thin,"STRUCT<coding ARRAY<STRUCT<code STRING, system STRING>>>"
+    Patient,Thin.coding,"ARRAY<STRUCT<code STRING, system STRING>>"
+    Patient,Thin.coding.code,STRING
+    Patient,Thin.coding.system,STRING
+    Patient,Who,"STRUCT<family STRING, given ARRAY<STRING>, prefix ARRAY<STRING>, suffix ARRAY<STRING>, text STRING>"
+    Patient,Who.family,STRING
+    Patient,Who.given,ARRAY<STRING>
+    Patient,Who.prefix,ARRAY<STRING>
+    Patient,Who.suffix,ARRAY<STRING>
+    Patient,Who.text,STRING
+    Patient,WhoThin,"STRUCT<family STRING>"
+    Patient,WhoThin.family,STRING
+    Patient,WhoFlat,"STRUCT<family STRING, given STRING, prefix ARRAY<STRING>, suffix ARRAY<STRING>, text STRING>"
+    Patient,WhoFlat.family,STRING
+    Patient,WhoFlat.given,STRING
+    Patient,WhoFlat.prefix,ARRAY<STRING>
+    Patient,WhoFlat.suffix,ARRAY<STRING>
+    Patient,WhoFlat.text,STRING
+    Patient,Place,"STRUCT<city STRING>"
+    Patient,Place.city,STRING
+    Patient,Weight,"STRUCT<code STRING, system STRING, unit STRING, value FLOAT64>"
+    Patient,Weight.code,STRING
+    Patient,Weight.system,STRING
+    Patient,Weight.unit,STRING
+    Patient,Weight.value,FLOAT64
+    Patient,WeightThin,"STRUCT<unit STRING, value FLOAT64>"
+    Patient,WeightThin.unit,STRING
+    Patient,WeightThin.value,FLOAT64
+    Patient,Extension_Flat,"STRUCT<value STRUCT<string STRING>>"
+    Patient,Extension_Flat.value,"STRUCT<string STRING>"
+    Patient,Extension_Flat.value.string,STRING
+    Patient,Extension_Rep,"ARRAY<STRUCT<value ARRAY<STRUCT<string STRING>>>>"
+    Patient,Extension_Rep.value,"ARRAY<STRUCT<string STRING>>"
+    Patient,Extension_Rep.value.string,STRING
+    Patient,Extension_Ok,"ARRAY<STRUCT<value STRUCT<string STRING>>>"
+    Patient,Extension_Ok.value,"STRUCT<string STRING>"
+    Patient,Extension_Ok.value.string,STRING
     Patient,Outer,"ARRAY<STRUCT<inner STRING>>"
     Patient,Outer.inner,STRING
     Patient,id,STRING
@@ -226,14 +264,79 @@ public class MappingTests
         Assert.Contains("Region", text);
     }
 
+    [Theory]
+    [InlineData("Thin", "token")]
+    [InlineData("WhoThin", "string")]
+    [InlineData("WhoFlat", "string")]
+    [InlineData("Place", "string")]
+    [InlineData("WeightThin", "quantity")]
+    public void A_struct_that_lacks_a_field_the_sql_reads_is_an_error(string column, string type)
+    {
+        var error = Assert.Throws<ArgumentException>(() => Sql.Translator(With(One("x", column, type), Columns)));
+        Assert.StartsWith("Mapping 1:", error.Message);
+        Assert.Contains("cannot compare", error.Message);
+    }
+
     [Fact]
-    public void A_new_parameter_is_not_known_to_the_fhir_output_translator()
+    public void A_struct_with_every_field_the_sql_reads_works()
+    {
+        Assert.NotNull(Sql.Query("Patient?x=a", With(One("x", "Who", "string"), Columns)).Sql);
+        Assert.NotNull(Sql.Query("Patient?x=a", With(One("x", "Home", "token"), Columns)).Sql);
+        Assert.NotNull(Sql.Query("Patient?x=gt5|http://unitsofmeasure.org|kg", With(One("x", "Weight", "quantity"), Columns)).Sql);
+    }
+
+    [Fact]
+    public void A_null_list_of_extra_parameters_is_an_argument_error()
+    {
+        var options = With(One("region", "Region", "string"), Columns) with { Translator = new TranslatorOptions { ExtraParameters = null! } };
+        Assert.Throws<ArgumentException>(() => new BigQueryTranslator(FhirVersion.R4, options));
+    }
+
+    [Theory]
+    [InlineData("Extension_Flat.value.string")]
+    [InlineData("Extension_Rep.value.string")]
+    public void An_extension_path_must_repeat_as_the_column_list_says(string column)
+    {
+        var error = Assert.Throws<ArgumentException>(() => Sql.Translator(With(One("x", column, "string"), Columns)));
+        Assert.StartsWith("Mapping 1:", error.Message);
+    }
+
+    [Fact]
+    public void An_extension_path_that_matches_the_column_list_works() =>
+        Assert.NotNull(Sql.Query("Patient?x=a", With(One("x", "Extension_Ok.value.string", "string"), Columns)).Sql);
+
+    [Fact]
+    public void A_new_reference_parameter_works()
+    {
+        var options = With(One("owner-org", "managingOrganization", "reference"));
+        Assert.Contains("managingOrganization", Sql.Query("Patient?owner-org=Organization/1", options).Sql!.Readable);
+    }
+
+    [Fact]
+    public void A_quantity_mapping_on_a_range_column_works()
+    {
+        var json = """{ "mappings": [ { "resource": "Observation", "parameter": "value-range", "type": "quantity", "column": "value.range" } ] }""";
+        var text = Sql.Query("Observation?value-range=5.4", With(json)).Sql!.Readable;
+        Assert.Contains("`range`.low.value", text);
+        Assert.Contains("`range`.high.value", text);
+    }
+
+    [Fact]
+    public void The_items_cannot_be_changed()
+    {
+        var items = ColumnMappings.Parse(Example).Items;
+        Assert.False(items is List<ColumnMapping>);
+        Assert.Throws<NotSupportedException>(() => ((IList<ColumnMapping>)items).Add(items[0]));
+    }
+
+    [Fact]
+    public void A_new_parameter_does_not_leak_into_the_options_that_the_caller_holds()
     {
         var options = With(One("region", "Region", "string"), Columns);
         _ = Sql.Translator(options);
-        var plain = new SearchTranslator(FhirVersion.R4, options.Translator);
         Assert.Empty(options.Translator.ExtraParameters);
-        Assert.Contains(plain.Explain("Patient?region=north").Messages, m => m.Code == MessageCodes.UnknownParameter);
+        Assert.Contains(new SearchTranslator(FhirVersion.R4, options.Translator).Explain("Patient?region=north").Messages,
+            m => m.Code == MessageCodes.UnknownParameter);
     }
 
     [Fact]

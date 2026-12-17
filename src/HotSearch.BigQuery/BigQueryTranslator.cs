@@ -37,6 +37,11 @@ public sealed class BigQueryTranslator
                 "The dataset is not a BigQuery dataset name. Write it as project.dataset or as dataset.", nameof(options));
         }
 
+        if (options.Translator.Clock is null || options.Translator.ExtraCodeSystems is null || options.Translator.ExtraParameters is null)
+        {
+            throw new ArgumentException("The clock, the extra code systems and the extra parameters cannot be null.", nameof(options));
+        }
+
         var layout = Layout.For(version);
         var mapped = MappedColumns.Check(layout, options.Mappings, options.Columns, options.Translator.ExtraParameters);
 

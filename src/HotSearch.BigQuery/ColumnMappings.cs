@@ -86,7 +86,7 @@ public sealed partial class ColumnMappings
             items.Add(ReadItem(element, items.Count + 1));
         }
 
-        return new ColumnMappings(items);
+        return new ColumnMappings(items.AsReadOnly());
     }
 
     private static ColumnMapping ReadItem(JsonElement element, int number)
