@@ -4,7 +4,7 @@ namespace HotSearch.Demo.Tool;
 
 /// <summary>
 /// What the tool keeps in this browser: the version, the form, the Google choice, the server's address and its capability
-/// statement, and the dataset, the column mappings and the column list of the SQL. Never a text.
+/// statement. The SQL setup is kept too: the dataset, the column mappings and the column list. Never a text.
 /// </summary>
 public sealed class Settings(IJSRuntime js)
 {

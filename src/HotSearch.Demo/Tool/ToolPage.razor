@@ -43,7 +43,7 @@
 @if (_sqlOpen)
 {
     <BigQueryPanel Dataset="@_bench.Dataset" Placeholder="@Workbench.PlaceholderDataset" Mappings="@_bench.MappingsJson"
-                   Columns="@_bench.ColumnsText" Problem="@_bench.SetupProblem" KeptOnlyHere="_sqlOnlyHere"
+                   Columns="@_bench.ColumnsText" Problem="@_bench.SetupProblem" KeptOnlyHere="_sqlNotKept.Count > 0"
                    OnDataset="SetDatasetAsync" OnMappings="SetMappingsAsync" OnColumns="SetColumnsAsync"
                    OnForget="ForgetSqlAsync" OnClose="CloseSql" />
 }
@@ -247,7 +247,7 @@
     private string? _statementProblem;
     private bool _statementOnlyHere;
     private bool _sqlOpen;
-    private bool _sqlOnlyHere;
+    private readonly HashSet<string> _sqlNotKept = [];
 
     private string ServerLabel => (_address, _statement) switch
     {
@@ -256,7 +256,8 @@
         ({ } address, _) => ServerAddress.Label(address),
     };
 
-    private string SqlLabel => string.IsNullOrWhiteSpace(_bench.Dataset) ? "default" : _bench.Dataset.Trim();
+    private string SqlLabel => _bench.SetupProblem is not null ? "needs a fix"
+        : string.IsNullOrWhiteSpace(_bench.Dataset) ? "default" : _bench.Dataset.Trim();
 
     /// <inheritdoc />
     public void Dispose()
@@ -533,36 +534,38 @@
     private async Task SetDatasetAsync(string text)
     {
         Change(() => _bench.Dataset = text);
-        _sqlOnlyHere = !await Keep(Settings.Dataset, _bench.Dataset);
+        await Keep(Settings.Dataset, _bench.Dataset);
     }
 
     private async Task SetMappingsAsync(string text)
     {
         Change(() => _bench.MappingsJson = text);
-        _sqlOnlyHere = !await Keep(Settings.Mappings, _bench.MappingsJson);
+        await Keep(Settings.Mappings, _bench.MappingsJson);
     }
 
     private async Task SetColumnsAsync(string text)
     {
         Change(() => _bench.ColumnsText = text);
-        _sqlOnlyHere = !await Keep(Settings.Columns, _bench.ColumnsText);
+        await Keep(Settings.Columns, _bench.ColumnsText);
     }
 
     // An empty value is forgotten. A value that the browser cannot keep must not leave an older one to come back.
-    private async Task<bool> Keep(string key, string value)
+    private async Task Keep(string key, string value)
     {
         if (value.Length == 0)
         {
-            return await _settings.SetAsync(key, null);
+            await _settings.SetAsync(key, null);
+            _sqlNotKept.Remove(key);
         }
-
-        if (await _settings.SetAsync(key, value))
+        else if (await _settings.SetAsync(key, value))
         {
-            return true;
+            _sqlNotKept.Remove(key);
         }
-
-        await _settings.SetAsync(key, null);
-        return false;
+        else
+        {
+            await _settings.SetAsync(key, null);
+            _sqlNotKept.Add(key);
+        }
     }
 
     private async Task ForgetSqlAsync()
@@ -573,7 +576,7 @@
             _bench.MappingsJson = "";
             _bench.ColumnsText = "";
         });
-        _sqlOnlyHere = false;
+        _sqlNotKept.Clear();
         await _settings.SetAsync(Settings.Dataset, null);
         await _settings.SetAsync(Settings.Mappings, null);
         await _settings.SetAsync(Settings.Columns, null);

@@ -15,13 +15,13 @@ internal sealed class Options
     /// <summary>True for <c>--parameterized</c>: print the SQL with query parameters.</summary>
     public bool Parameterized { get; private set; }
 
-    /// <summary>The <c>--dataset</c> value, or null.</summary>
+    /// <summary>The <c>--dataset</c> value. Null when it is not given.</summary>
     public string? Dataset { get; private set; }
 
-    /// <summary>The <c>--mapping</c> value: the path of a mappings file, or null.</summary>
+    /// <summary>The <c>--mapping</c> value: the path of a mappings file. Null when it is not given.</summary>
     public string? Mapping { get; private set; }
 
-    /// <summary>The <c>--columns</c> value: the path of a column list, or null.</summary>
+    /// <summary>The <c>--columns</c> value: the path of a column list. Null when it is not given.</summary>
     public string? Columns { get; private set; }
 
     /// <summary>True for <c>--help</c>.</summary>

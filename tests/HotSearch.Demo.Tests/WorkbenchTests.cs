@@ -319,4 +319,29 @@ public class WorkbenchTests
         Assert.Equal(ResultKind.Failed, bench.Result.Kind);
         Assert.Null(bench.Result.Query);
     }
+
+    [Fact]
+    public void A_new_dataset_changes_the_sql()
+    {
+        var bench = new Workbench { Form = QueryForm.Sql, Dataset = "my-project.one", Text = "how many patients" };
+        Assert.Contains("`my-project.one.Patient`", bench.Result.Query);
+        bench.Dataset = "my-project.two";
+        Assert.Contains("`my-project.two.Patient`", bench.Result.Query);
+    }
+
+    [Fact]
+    public void A_new_version_makes_the_translator_again()
+    {
+        var bench = new Workbench { Form = QueryForm.Sql, Text = "how many patients" };
+        Assert.NotNull(bench.Result.Query);
+        bench.Version = FhirVersion.R5;
+        Assert.Null(bench.Result.Query);
+        Assert.Contains("R4", bench.Result.Messages[0].Message.Text, StringComparison.Ordinal);
+        bench.Version = FhirVersion.R4;
+        Assert.NotNull(bench.Result.Query);
+    }
+
+    [Fact]
+    public void A_broken_mappings_box_is_a_setup_problem() =>
+        Assert.NotNull(new Workbench { MappingsJson = "{" }.SetupProblem);
 }

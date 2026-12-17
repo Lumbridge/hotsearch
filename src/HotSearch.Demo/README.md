@@ -48,7 +48,8 @@ server, such as GitHub Pages, answers it with the tool. The same goes for `comma
   list of the dataset. Each is loaded from a file or pasted. The page reads them in the browser and sends nothing. A file
   that is not good is named in the panel and no SQL is shown until it is fixed.
 - Kept in the browser's local storage: the FHIR version, the form of the query, the Google choice, the server's address
-  and its capability statement, and the dataset, the column mappings and the column list. Never a text. Recent searches are in the page's memory only. They are gone when it is
+  and its capability statement. The SQL setup is kept too: the dataset, the column mappings and the column list. Never a
+  text. Recent searches are in the page's memory only. They are gone when it is
   closed or reloaded.
 
 Make the static files:
