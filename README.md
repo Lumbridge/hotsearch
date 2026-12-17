@@ -82,6 +82,21 @@ The query (or the English of `explain`) goes to standard output. Messages go to 
 - 1: the text is not understood; a query has an error or no English; an argument is wrong.
 - 2: the text has more than one meaning.
 
+## BigQuery SQL
+
+`hotsearch sql` gives one BigQuery `SELECT` for the tables that the Google Cloud Healthcare API exports. It takes
+English or a FHIR query. `--dataset` names the dataset. The package [HotSearch.BigQuery](src/HotSearch.BigQuery/README.md)
+does the same from C#, with column mappings for extensions.
+
+```
+$ hotsearch sql "conditions with code SNOMED 44054006" --dataset my-project.fhir_export
+SELECT t.*
+FROM `my-project.fhir_export.Condition` AS t
+WHERE EXISTS (SELECT 1 FROM UNNEST(t.code.coding) AS c1 WHERE c1.system = 'http://snomed.info/sct' AND c1.code = '44054006')
+```
+
+[What the SQL covers](docs/bigquery-coverage.md) lists each part of FHIR search and its SQL or its error.
+
 ## Use from C#
 
 Add the package `HotSearch` (`dotnet add package HotSearch`) or a project reference to
@@ -226,6 +241,7 @@ The [design](docs/superpowers/specs/2026-12-15-hotsearch-design.md) has each rul
 - [Build plan](docs/superpowers/plans/2026-12-15-hotsearch.md)
 - [Decisions](docs/decisions.md): each ruling that the code names (such as R143) and why
 - [R4 coverage](docs/r4-coverage.md): which test covers each part of the FHIR search page
+- [BigQuery coverage](docs/bigquery-coverage.md): each part of FHIR search and its SQL or its error
 - [Releasing](docs/releasing.md): versions and how a version is published
 
 Hotsearch is under the MIT licence: see [LICENSE](LICENSE). The FHIR definitions it uses are CC0: see [NOTICE](NOTICE).

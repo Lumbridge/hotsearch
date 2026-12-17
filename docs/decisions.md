@@ -349,6 +349,33 @@ open.
   are.
 - **R125** `params` lists code, type and description, sorted by code.
 
+## BigQuery SQL
+
+- **R217** The SQL finds the resources that the FHIR search finds on a server that follows the specification. Where it
+  cannot, a message says so. A part with no SQL is an error with the code `not-in-sql`. It never gives a wider match.
+- **R218** A chain and `_has` are semi-joins: `column IN (SELECT ...)`. Nothing inside refers to a row outside.
+  BigQuery refuses another table inside a correlated subquery that it cannot de-correlate. Two `_has` criteria are two
+  links, as in FHIR.
+- **R219** A date-only search is compared with the stored date as written. The time zone of a stored value is
+  ignored. The specification leaves the time zone of such a search to the server. A search with a time is compared as
+  an instant. A note says when a TIMESTAMP column is compared in UTC.
+- **R220** A stored FLOAT64 is a point. A search number gets its precision from its digits: `5.4` means 5.35 up to
+  5.45.
+- **R221** A sort puts a record with no value last. An open Period end sorts as the latest value and an open start as
+  the earliest.
+- **R222** `_count` is a `LIMIT`. It keeps the first rows and is not a page. A note says so.
+- **R223** A mapping wins over the column that the layout would give. A column that the layout does not know needs the
+  column list.
+- **R224** An include on a count is left out with a note. The count is the same without it. An include on records is
+  a `not-in-sql` error.
+- **R225** `:missing` on a reference that is narrowed to some types counts an absolute URL to an allowed type as a
+  value.
+- **R226** `:contains` on a string is `STRPOS` on text with the case and accents folded. It needs no escaping.
+- **R227** `:below` and `:above` on a uri work on path segments. `http://a/b` is below `http://a` and not
+  `http://ab`.
+- **R228** An extension column named with no column list uses the short name and a warning, `extension-name-assumed`.
+  Google names two extensions with the same ending after their whole URLs.
+
 ## Tests
 
 - **R165** The R4 search page is the source of its examples, section by section. Every section has a line in

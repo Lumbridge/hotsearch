@@ -92,7 +92,7 @@ The SQL writer takes the same `SearchRequest` that the FHIR renderer takes. Engl
 request. Readings stay readings: each one gets its own SQL.
 
 The SQL means what the FHIR query means, also where that is surprising. Two `_has` conditions are two separate
-`EXISTS` tests, as in FHIR. The core's warning about it stays (core rule 4).
+semi-joins, as in FHIR. The core's warning about it stays (core rule 4).
 
 ### Core changes
 
@@ -210,29 +210,29 @@ table name stands alone, for a job that sets a default dataset **(call)**.
 | `_count`, `first 10` | `LIMIT`, with a note that only the first rows are kept **(call)** |
 | `_maxresults` (R5) | `LIMIT` |
 | Compartment | The compartment's parameters for the type, joined with `OR` |
-| Chain | `EXISTS` on the target table, joined on the typed id |
-| `_has` | `EXISTS` on the other table, joined back on its typed id |
+| Chain | A semi-join: the typed id `IN (SELECT id` from the target table `...)`. Nothing inside refers to a row outside it, because BigQuery refuses another table inside a correlated subquery that it cannot de-correlate |
+| `_has` | A semi-join: the row's id `IN (SELECT` the typed id from the other table `...)`, uncorrelated in the same way |
 | `_filter` | The same tree in `WHERE`. Operators that need terminology (`ss`, `sb`, `in`, `ni`, `re`) are errors |
 | `_id`, `_lastUpdated`, `_tag`, `_profile`, `_security`, `_source` | The `id` and `meta` columns |
 
 These are errors, with a new code `not-in-sql`, because SQL on Google's tables cannot give them or because they
-need terminology **(call)**: `_include`, `_revinclude`, `_contained`, `_containedType`, `_summary` other than
+need terminology **(call)**: `_include` and `_revinclude` on records, `_contained`, `_containedType`, `_summary` other than
 `count`, `_content`, `_text`, `_list`, `_query`, `near`, `_graph`, `_score`, and `:in`, `:not-in`, `:above` and
 `:below` on tokens. `_total`, `_format` and `_pretty` do not change the match. They are left out of the SQL, with
-a note.
+a note. So are `_include` and `_revinclude` on a count, which brings in nothing.
 
 By parameter type:
 
 | Type | SQL |
 |---|---|
 | token | The code, Coding, CodeableConcept or Identifier fields, through `UNNEST` where they repeat. `:text` matches `text` and `coding.display` as a string search does. `:of-type` uses `identifier.type`. `:not` also matches records with no value, as FHIR does |
-| string | Starts with, ignoring case and accents, as the specification says. `:exact` is equality. `:contains` is a substring match, with `%`, `_` and `\` escaped |
+| string | Starts with, ignoring case and accents, as the specification says. `:exact` is equality. `:contains` is a substring match with `STRPOS` on the folded text. It needs no escaping |
 | date | The stored value as a range by its precision, compared with the search range by the specification's prefix rules. See the date rules below |
-| number, quantity | Ranges from the precision of the written value, as the specification says: `5.4` means 5.35 up to 5.45. A unit with no system matches `code` or `unit`. `ap` is plus or minus 10% |
+| number, quantity | Ranges from the precision of the written value, as the specification says: `5.4` means 5.35 up to 5.45. A stored FLOAT64 is a point, so its precision comes from the digits of the search number only. A unit with no system matches `code` or `unit`. `ap` is plus or minus 10% |
 | reference | The typed id, such as `subject.patientId`, for a typed or relative reference. An absolute URL to another server uses `reference`. A `Reference(Any)` element is a `not-in-sql` error until it is checked **(call)**. See Google's layout. `:identifier` uses the reference's `identifier` |
-| uri | Equality. `:below` and `:above` are prefix tests |
+| uri | Equality. `:below` and `:above` work on path segments: `http://a/b` is below `http://a` and `http://ab` is not |
 | composite | Both parts on the same element, inside one `EXISTS` |
-| `:missing` | `IS NULL` or an empty array |
+| `:missing` | `IS NULL` or an empty array. On a reference narrowed to some types, an absolute URL to an allowed type counts as a value |
 
 Date rules:
 
@@ -320,8 +320,8 @@ error that asks for the column list or a mapping **(call)**.
 
 Google keeps two extensions whose URLs end the same way apart by naming each after its whole URL (check 2). So an
 extension's column name depends on which other extensions the data holds. With a column list, Hotsearch uses
-whichever of the two names the list has. With no column list, it uses the short name, with a warning that the name
-assumes no other extension URL on that element ends the same way **(call)**. An extension whose short name is a
+whichever of the two names the list has. With no column list, it uses the short name, with the warning `extension-name-assumed`. The warning says that the name assumes
+no other extension URL on that element ends the same way **(call)**. An extension whose short name is a
 core element's name had no column (seen for `gender` on Patient). A parameter on one is a `not-in-sql` error **(call)**.
 
 ### Mappings
@@ -453,7 +453,7 @@ New messages, with codes and wording left to the builder:
 - Error: an extension parameter whose value field is not known (no value type in the expression and no column
   list).
 - Error: a measure on a parameter with several values for one record, with no condition that picks out a part.
-- Warning: an extension column named with no column list, whose name assumes that no other extension URL on that
+- Warning (`extension-name-assumed`): an extension column named with no column list, whose name assumes that no other extension URL on that
   element ends the same way.
 - Note: a record with several values counts in each of their groups.
 - Note: dates too short for the grouping went in the none row.

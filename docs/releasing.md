@@ -3,9 +3,10 @@
 A release is one tag. Pushing `v0.1.0` releases 0.1.0. The workflow `.github/workflows/release.yml` checks that the tag
 is a version and is on `main`, runs every test and then publishes:
 
-1. A GitHub release with `hotsearch-<version>-win-x64.zip`, `-win-arm64.zip` and the two `.nupkg` files. Each zip has
+1. A GitHub release with `hotsearch-<version>-win-x64.zip`, `-win-arm64.zip` and the three `.nupkg` files. Each zip has
    `LICENSE`, `NOTICE` and a native `hotsearch.exe` that needs no .NET.
-2. The NuGet packages `HotSearch` (the library) and `HotSearch.Cli` (the .NET tool), with their symbols.
+2. The NuGet packages `HotSearch` (the library), `HotSearch.BigQuery` (the library for BigQuery SQL) and
+   `HotSearch.Cli` (the .NET tool), with their symbols. They have the same version.
 3. A pull request to winget that adds the version to `Lumbridge.Hotsearch`.
 
 Each of 2 and 3 runs only once it is set up, below. Without them, the release still makes the GitHub release.
@@ -76,5 +77,5 @@ From then on, each release that is not a prerelease sends its own pull request.
   `README.md`.
 - From 1.0, turn on package validation against the last release so that a break of the public interface stops the build:
   `<EnablePackageValidation>true</EnablePackageValidation>` and
-  `<PackageValidationBaselineVersion>1.0.0</PackageValidationBaselineVersion>` in both packable projects. Before 1.0 the
+  `<PackageValidationBaselineVersion>1.0.0</PackageValidationBaselineVersion>` in each packable project. Before 1.0 the
   check would only get in the way: a break is allowed in a minor version.
