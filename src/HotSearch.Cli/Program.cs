@@ -26,7 +26,7 @@ public static class Program
           --post              Prints a POST _search: the path, a new line and the form body.
           --server <file>     Checks the query against a capability statement (the metadata of a server).
           --server google     Checks the query against the Google Cloud Healthcare API. Can be given twice.
-          --dataset <name>    For sql: the BigQuery dataset, as project.dataset. The default is my-project.fhir_export.
+          --dataset <name>    For sql: the BigQuery dataset, as project.dataset. Without it the SQL has bare table names, for a job with a default dataset.
           --mapping <file>    For sql: a JSON file of columns for search parameters.
           --columns <file>    For sql: a text file with the columns of the dataset. Every column the SQL uses is checked.
           --parameterized     For sql: prints the SQL with query parameters, a blank line and one line for each

@@ -12,7 +12,7 @@ using HotSearch.BigQuery;
 
 var translator = new BigQueryTranslator(FhirVersion.R4, new BigQueryOptions
 {
-    Dataset = "my-project.fhir_export",           // optional
+    Dataset = "my-project.fhir_export",           // optional: without it a table name stands alone
     Mappings = ColumnMappings.Parse(mappingJson), // optional
     Columns = ColumnList.Parse(columnCsv),        // optional
 });
@@ -55,7 +55,7 @@ BigQueryTranslation fromQuery = translator.TranslateQuery("Patient?birthdate=gt1
 - The SQL has no comments and never carries the English.
 - `_count` and `first 10` give a `LIMIT`. That keeps the first rows. It is not a page. A note says so.
 
-For example `hotsearch sql "conditions with code SNOMED 44054006" --parameterized` prints:
+For example `hotsearch sql "conditions with code SNOMED 44054006" --dataset my-project.fhir_export --parameterized` prints:
 
 ```
 SELECT t.*

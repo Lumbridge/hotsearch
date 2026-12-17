@@ -42,7 +42,7 @@
 
 @if (_sqlOpen)
 {
-    <BigQueryPanel Dataset="@_bench.Dataset" Placeholder="@Workbench.PlaceholderDataset" Mappings="@_bench.MappingsJson"
+    <BigQueryPanel Dataset="@_bench.Dataset" Placeholder="@Workbench.ExampleDataset" Mappings="@_bench.MappingsJson"
                    Columns="@_bench.ColumnsText" Problem="@_bench.SetupProblem" KeptOnlyHere="_sqlNotKept.Count > 0"
                    OnDataset="SetDatasetAsync" OnMappings="SetMappingsAsync" OnColumns="SetColumnsAsync"
                    OnForget="ForgetSqlAsync" OnClose="CloseSql" />

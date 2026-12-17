@@ -935,8 +935,8 @@ public sealed partial class CommandLineTests
         Assert.Equal(1, Run(["sql", "how many patients", "--dataset", "x`;DROP"]).Code);
 
     [Fact]
-    public void Sql_without_a_dataset_uses_the_placeholder() =>
-        Assert.Contains("`my-project.fhir_export.Patient`", Run(["sql", "how many patients"]).Out);
+    public void Sql_without_a_dataset_has_bare_table_names() =>
+        Assert.Equal(["SELECT COUNT(*) AS count", "FROM `Patient` AS t"], Run(["sql", "how many patients"]).OutLines);
 
     [Fact]
     public void Sql_parameterized_prints_the_parameters_after_a_blank_line()
@@ -946,6 +946,16 @@ public sealed partial class CommandLineTests
         Assert.Contains("\n\n", result.Out);
         Assert.Contains("p1 STRING \"male\"", result.OutLines);
         Assert.DoesNotContain("'male'", result.Out);
+    }
+
+    [Fact]
+    public void Sql_parameterized_with_several_readings_prints_the_parameters_of_each()
+    {
+        var result = Run(["sql", "patients born after 01/02/1980", "--parameterized"]);
+        Assert.Equal(2, result.Code);
+        Assert.Equal("", result.Out);
+        Assert.Contains("     p1 DATE \"1980-02-02\"", result.ErrLines);
+        Assert.Contains("     p1 DATE \"1980-01-03\"", result.ErrLines);
     }
 
     [Fact]

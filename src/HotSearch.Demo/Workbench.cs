@@ -100,8 +100,8 @@ public sealed class Workbench(TimeProvider? clock = null)
     /// </summary>
     public const int MaxTextLength = 500;
 
-    /// <summary>The dataset that the SQL uses when <see cref="Dataset"/> is empty.</summary>
-    public const string PlaceholderDataset = "my-project.fhir_export";
+    /// <summary>An example of a dataset, for the box that takes one. The SQL never uses it.</summary>
+    public const string ExampleDataset = "my-project.fhir_export";
 
     private readonly Dictionary<FhirVersion, SearchTranslator> _translators = [];
     private Result? _result;
@@ -121,7 +121,7 @@ public sealed class Workbench(TimeProvider? clock = null)
     /// <summary>How the query is written.</summary>
     public QueryForm Form { get; set => Set(ref field, value); }
 
-    /// <summary>The BigQuery dataset of the SQL, as project.dataset. Empty for <see cref="PlaceholderDataset"/>.</summary>
+    /// <summary>The BigQuery dataset of the SQL, as project.dataset. Empty for bare table names, for a job with a default dataset.</summary>
     public string Dataset { get; set => SetSetup(ref field, value); } = "";
 
     /// <summary>The JSON of the column mappings. Empty for none.</summary>
@@ -246,7 +246,7 @@ public sealed class Workbench(TimeProvider? clock = null)
         {
             var options = new BigQueryOptions
             {
-                Dataset = string.IsNullOrWhiteSpace(Dataset) ? PlaceholderDataset : Dataset.Trim(),
+                Dataset = string.IsNullOrWhiteSpace(Dataset) ? null : Dataset.Trim(),
                 Mappings = string.IsNullOrWhiteSpace(MappingsJson) ? null : ColumnMappings.Parse(MappingsJson),
                 Columns = string.IsNullOrWhiteSpace(ColumnsText) ? null : ColumnList.Parse(ColumnsText),
                 Translator = new TranslatorOptions { Clock = clock ?? TimeProvider.System, MaxTextLength = MaxTextLength },
@@ -325,7 +325,7 @@ public sealed class Workbench(TimeProvider? clock = null)
                 var (isChecked, found) = Check(request, false);
                 var query = Query.QueryWriter.Write(request);
                 var english = toQuery ? (SaysTheSame(reading.English) ? null : reading.English) : reading.English;
-                return new Result(ResultKind.Done, translation.Sql!.Readable, english, Shown(shown), [], marks, isChecked, found)
+                return new Result(ResultKind.Done, translation.Sql!.Readable, english, Shown(shown.Concat(reading.Messages)), [], marks, isChecked, found)
                 {
                     Other = toQuery ? (Reads(query.Readable, query) ? query.Readable : query.Encoded) : reading.English,
                     ResourceType = TypeOf(request),

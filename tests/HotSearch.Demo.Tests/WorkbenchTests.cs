@@ -278,11 +278,11 @@ public class WorkbenchTests
     }
 
     [Fact]
-    public void The_sql_form_without_a_dataset_uses_the_placeholder()
+    public void The_sql_form_without_a_dataset_has_bare_table_names()
     {
         var bench = new Workbench { Form = QueryForm.Sql, Text = "how many patients" };
         Assert.Null(bench.SetupProblem);
-        Assert.Contains("`my-project.fhir_export.Patient`", bench.Result.Query);
+        Assert.Equal("SELECT COUNT(*) AS count\nFROM `Patient` AS t", bench.Result.Query);
     }
 
     [Fact]

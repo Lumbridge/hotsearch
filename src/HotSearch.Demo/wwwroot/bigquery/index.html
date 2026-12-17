@@ -100,7 +100,7 @@ WHERE t.subject.patientId IN (SELECT t2.id FROM `my-project.fhir_export.Patient`
                     <p>Write <code>hotsearch sql</code> and the text in quotes. It prints the SQL.</p>
                     <dl>
                         <dt><code>--dataset my-project.fhir_export</code></dt>
-                        <dd>The dataset that goes in front of each table name. Without it the command uses <code>my-project.fhir_export</code>.</dd>
+                        <dd>The dataset that goes in front of each table name. Without it each table name stands alone, such as <code>Patient</code>, for a job that sets a default dataset.</dd>
                         <dt><code>--parameterized</code></dt>
                         <dd>Prints the SQL with query parameters. A blank line and one <code>name TYPE value</code> line for each parameter follow. Each value is written as JSON.</dd>
                         <dt><code>--mapping &lt;file&gt;</code></dt>
@@ -108,7 +108,7 @@ WHERE t.subject.patientId IN (SELECT t2.id FROM `my-project.fhir_export.Patient`
                         <dt><code>--columns &lt;file&gt;</code></dt>
                         <dd>Gives the columns of the dataset.</dd>
                     </dl>
-                    <pre class="terminal"><code>$ hotsearch sql "conditions with code SNOMED 44054006" --parameterized
+                    <pre class="terminal"><code>$ hotsearch sql "conditions with code SNOMED 44054006" --dataset my-project.fhir_export --parameterized
 SELECT t.*
 FROM `my-project.fhir_export.Condition` AS t
 WHERE EXISTS (SELECT 1 FROM UNNEST(t.code.coding) AS c1 WHERE c1.system = @p1 AND c1.code = @p2)

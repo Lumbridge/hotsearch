@@ -6,9 +6,6 @@ namespace HotSearch.Cli;
 /// <summary>The <c>sql</c> command: BigQuery SQL for a text or a query.</summary>
 internal static class SqlCommand
 {
-    /// <summary>The dataset when <c>--dataset</c> is left out.</summary>
-    private const string PlaceholderDataset = "my-project.fhir_export";
-
     /// <summary>Runs the command.</summary>
     /// <returns>0 for SQL, 1 for no SQL or a wrong argument, 2 when the text has more than one reading.</returns>
     public static int Run(Options options, TextWriter output, TextWriter error)
@@ -44,6 +41,11 @@ internal static class SqlCommand
         switch (result.Outcome)
         {
             case Outcome.Success:
+                foreach (var message in result.Readings[0].Messages)
+                {
+                    Display.WriteMessage(error, message, text);
+                }
+
                 Write(output, result.Sql!, options.Parameterized);
                 return 0;
 
@@ -59,6 +61,15 @@ internal static class SqlCommand
                         foreach (var line in shown.Split('\n'))
                         {
                             error.WriteLine("     " + line.TrimEnd('\r'));
+                        }
+
+                        if (options.Parameterized && sql.Parameters.Count > 0)
+                        {
+                            error.WriteLine();
+                            foreach (var p in sql.Parameters)
+                            {
+                                error.WriteLine($"     {p.Name} {p.Type} {ParameterValue(p)}");
+                            }
                         }
                     }
 
@@ -81,7 +92,7 @@ internal static class SqlCommand
         {
             var bigQuery = new BigQueryOptions
             {
-                Dataset = options.Dataset ?? PlaceholderDataset,
+                Dataset = options.Dataset,
                 Mappings = options.Mapping is null ? null : ColumnMappings.Parse(ReadFile(options.Mapping)),
                 Columns = options.Columns is null ? null : ColumnList.Parse(ReadFile(options.Columns)),
             };
@@ -150,10 +161,17 @@ internal static class SqlCommand
             return p.Value;
         }
 
-        return JsonSerializer.Serialize(p.Value, JsonEncoding);
+        // The writer, not the serializer: the serializer needs reflection, which a native AOT build has not got.
+        using var stream = new MemoryStream();
+        using (var writer = new Utf8JsonWriter(stream, JsonEncoding))
+        {
+            writer.WriteStringValue(p.Value);
+        }
+
+        return System.Text.Encoding.UTF8.GetString(stream.ToArray());
     }
 
-    private static readonly JsonSerializerOptions JsonEncoding = new() { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+    private static readonly JsonWriterOptions JsonEncoding = new() { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
     private static bool IsJson(string text)
     {
