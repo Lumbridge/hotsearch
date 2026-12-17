@@ -25,7 +25,10 @@ public static class BigQueryMessageCodes
     /// <summary>Note: <c>LIMIT</c> keeps only the first rows. FHIR's <c>_count</c> is a page size.</summary>
     public const string LimitNotPage = "limit-not-page";
 
-    /// <summary>Note: a TIMESTAMP column, such as <c>meta.lastUpdated</c>, is compared in UTC.</summary>
+    /// <summary>
+    /// Note: a date is compared in UTC. A TIMESTAMP column, such as <c>meta.lastUpdated</c>, is compared with a date
+    /// by its UTC date. A search time with no time zone is read as UTC.
+    /// </summary>
     public const string UtcDates = "utc-dates";
 
     /// <summary>
