@@ -434,7 +434,7 @@ docs/bigquery-coverage.md             + Breakdowns section
 - [ ] **Step 2: Run them.** Expected: FAIL.
 - [ ] **Step 3: Implement.** Add **R235**: `GROUP BY` and `ORDER BY` use column positions, so an output name never
   meets a column of the table. Add **R236**: a count is `COUNT(DISTINCT t.id)`, so a record counts once in each of
-  its groups. Add **R240**: a reference group uses the typed ids. Other references are in the none row, with a note.
+  its groups. Add **R237**: a reference group uses the typed ids. Other references are in the none row, with a note.
 - [ ] **Step 4: Run** `dotnet test HotSearch.slnx`. Expected: PASS.
 - [ ] **Step 5: Commit** `git commit -m "Write SQL for counts by groups"`
 - [ ] **Step 6 (controller, owner's OK first): dry run.** Send the readable and parameterized SQL of ten count
@@ -478,7 +478,7 @@ docs/bigquery-coverage.md             + Breakdowns section
   - `A_date_with_no_part`: `how many patients by birth date` groups `t.birthDate AS birthdate`.
   - `By_month_with_several_dates`: Task 4's ambiguous sentence gives a reading for each date, each with its own SQL.
 - [ ] **Step 2: Run them.** Expected: FAIL.
-- [ ] **Step 3: Implement.** Add **R237**: paths of one choice element are one column with `COALESCE`. Add **R238**: a
+- [ ] **Step 3: Implement.** Add **R238**: paths of one choice element are one column with `COALESCE`. Add **R239**: a
   date is grouped as written. A TIMESTAMP is grouped in UTC. A Period is grouped by its start. A Timing and a date too
   short for the part go in the none row. Each has a note.
 - [ ] **Step 4: Run** `dotnet test HotSearch.slnx`. Expected: PASS.
@@ -550,7 +550,7 @@ docs/bigquery-coverage.md             + Breakdowns section
   - `Top_orders_by_the_first_measure`: `average value of observations by patient, top 5` orders by the position of
     `average_value` descending, then the groups.
 - [ ] **Step 2: Run them.** Expected: FAIL.
-- [ ] **Step 3: Implement.** Add **R239**: a measure takes single numbers only. A Range, a SampledData and a value
+- [ ] **Step 3: Implement.** Add **R240**: a measure takes single numbers only. A Range, a SampledData and a value
   with a comparator are left out, with a note. A quantity measure is grouped by unit unless the sentence names one.
 - [ ] **Step 4: Run** `dotnet test HotSearch.slnx`. Expected: PASS.
 - [ ] **Step 5: Commit** `git commit -m "Write SQL for measures"`
