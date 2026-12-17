@@ -253,6 +253,33 @@ A search of every type in a compartment (`Patient/1/*`) has no SQL.
 | `_source` | `t.meta.source = '...'`. |
 | `_content`, `_text`, `_list`, `_query`, `_filter` | No SQL. See the table below. |
 
+## Where Google's FHIR search differs
+
+The SQL finds what R4 says a search finds. The search of a Google FHIR store does not always do the same. The check
+tool runs a search on a store and the SQL on its export and compares the ids. These are the differences found.
+Each one is a fact about Google's search. Where the SQL follows a design choice, the item says so.
+
+1. **Date prefixes.** Google supports `eq`, `ne`, `lt`, `le`, `gt` and `ge` on a date. It rejects `sa`, `eb` and `ap`
+   with an error. The SQL writes all nine prefixes.
+2. **Quantity `ap`.** Google rejects `Observation?value-quantity=ap72` as an invalid number. The SQL writes it.
+3. **`_summary=count`.** Google rejects it. A search with `_total=accurate` and `_count=1` gives the same total.
+   The SQL gives the count.
+4. **Compartment search.** Google has no search by path such as `Patient/uk-pat-1/Observation`. It answers 404.
+   `Observation?patient=uk-pat-1` finds the same resources. The SQL writes the compartment as that condition.
+5. **Time zones.** Google compares a date with a stored date-time in UTC. `Observation?date=2024-01-10` does not
+   find a value stored as `2024-01-10T23:30:00-05:00`. `date=2024-01-11` does. The SQL compares a search with no
+   time against the stored date as written. It finds that value for `2024-01-10`. This is a design choice. See
+   the Date section.
+6. **`eq` on a Period.** Google finds a Period that overlaps the search range. `Encounter?date=2024-01` finds an
+   encounter from `2024-01-28` to `2024-02-03`. R4 says the range of the search must contain the stored range. The
+   SQL follows R4 and does not find it. This is a design choice.
+7. **`ne` on a missing value.** Google's `Observation?value-quantity=ne72` also finds an observation with no
+   `valueQuantity`. The SQL does not find it. A record with no value is not a value other than 72.
+8. **Sort and `_count`.** Google puts records with no value first going up. The SQL puts them last in both
+   directions. This is a design choice. Google sorts a date-only value as the start of its day. The SQL sorts
+   going down by the end of the range. The two can disagree on the order of values on the same day. Google's
+   `_count` is the size of a page. The SQL makes `_count` a `LIMIT`. This is a design choice.
+
 ## Parameters with no SQL
 
 Each parameter of each R4 resource type is tested with one sample value. A token is `http://snomed.info/sct|271649006`
