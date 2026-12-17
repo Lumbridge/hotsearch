@@ -551,9 +551,34 @@ public class BreakdownParserTests
         Assert.Empty(message.Suggestions);
     }
 
+    // With no groups, "top 10" is not suggested for a page size either.
+    [Fact]
+    public void First_n_with_a_measure_and_no_groups()
+    {
+        var message = FailedWith("average value of observations first 10", MessageCodes.NotWithBreakdown);
+
+        Assert.Contains("page size", message.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain("top", message.Text, StringComparison.Ordinal);
+        Assert.Empty(message.Suggestions);
+    }
+
     [Theory]
     [InlineData("average value")]
     [InlineData("average value observations")]
     [InlineData("average body weight of observations")]
     public void A_measure_that_cannot_be_read(string text) => Assert.Equal(Outcome.Failed, R4.Interpret(text).Outcome);
+
+    // A caller's code system name can have "of" in it. The unit then ends at a later "of".
+    [Fact]
+    public void A_unit_system_with_of_in_its_name()
+    {
+        var translator = new SearchTranslator(
+            FhirVersion.R4,
+            new TranslatorOptions { Clock = FixedClock.Default, ExtraCodeSystems = new Dictionary<string, string> { ["Register of Substances"] = "http://example.org/register" } });
+
+        Assert.Equal(Outcome.Failed, translator.Interpret("average quantity in Register of substances mg").Outcome);
+        Assert.Equal(
+            [new Measure(MeasureKind.Average, "quantity", "http://example.org/register", "mg")],
+            BreakdownOf(Success("average quantity in Register of Substances mg of substances", translator).Request!).Measures);
+    }
 }

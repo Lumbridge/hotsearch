@@ -161,8 +161,9 @@ internal sealed partial class EnglishParser
     // before it. Null when the words are not a unit.
     private (string? System, string Unit)? MeasureUnit(int inAt, int of)
     {
+        // A caller's system name can have "of" in it. One that runs past this "of" is read with a later one.
         var at = inAt + 1;
-        var systems = _vocabulary.CodeSystems.Match(_tokens, at).ToList();
+        var systems = _vocabulary.CodeSystems.Match(_tokens, at).Where(s => s.Next <= of).ToList();
         CodeSystem? system = null;
         if (systems.Count > 0)
         {
@@ -625,18 +626,20 @@ internal sealed partial class EnglishParser
                 continue;
             }
 
-            // "first 10" is a page size. "top 10" keeps the largest groups.
-            var top = read.Options.Count is { } count && plain.Options.Count is null ? $"top {count}" : null;
+            // "first 10" is a page size. "top 10" keeps the largest groups. It is suggested only where there are groups.
+            var grouped = breakdown.Groups.Count > 0;
+            var top = grouped && read.Options.Count is { } count && plain.Options.Count is null ? $"top {count}" : null;
             var reason = !ReferenceEquals(read.Includes, plain.Includes) ? CannotHave("an include")
-                : CannotHave(OptionIn(read.Options with { Breakdown = null }) ?? "another result option");
+                : CannotHave(OptionIn(read.Options with { Breakdown = null }) ?? "another result option", grouped);
             Fail(next, Decisive, Error(MessageCodes.NotWithBreakdown, reason, position, next, top is null ? null : [top]));
         }
 
         return results;
     }
 
-    private static string CannotHave(string what) =>
-        what == "a page size"
+    // Grouped is false for a breakdown with no groups, such as a measure with no "by". It has no groups for "top" to keep.
+    private static string CannotHave(string what, bool grouped = true) =>
+        what == "a page size" && grouped
             ? "A breakdown cannot have a page size. To keep only the largest groups, write \"top\" and a number."
             : $"A breakdown cannot have {what}.";
 
