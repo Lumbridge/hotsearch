@@ -66,10 +66,22 @@ internal sealed class RequestWriter
             var row = context.MainTableAlias(type);
             sql.Sql(count ? "SELECT COUNT(*) AS count" : $"SELECT {row}.*")
                 .Sql("\nFROM ").Table(_options.Dataset, type).Sql($" AS {row}");
-            for (var i = 0; i < request.Criteria.Count; i++)
+            var conditions = 0;
+            if (request.Scope is CompartmentScope compartment)
             {
-                sql.Sql(i == 0 ? "\nWHERE " : "\n  AND ");
-                WriteCondition(context, row, request.Criteria[i], sql);
+                sql.Sql("\nWHERE ");
+                conditions++;
+                var before = sql.Mark();
+                if ((!Links.TryWriteCompartment(context, row, compartment, sql) || sql.Mark() == before) && !context.HasErrors)
+                {
+                    context.Error(BigQueryMessageCodes.NotInSql, $"{type} in the {compartment.Compartment} compartment has no SQL.");
+                }
+            }
+
+            foreach (var criterion in request.Criteria)
+            {
+                sql.Sql(conditions++ == 0 ? "\nWHERE " : "\n  AND ");
+                WriteCondition(context, row, criterion, sql);
             }
         }
 
@@ -80,14 +92,20 @@ internal sealed class RequestWriter
 
     /// <summary>
     /// Writes a parameter criterion as a condition on a table row from its column paths. <c>:missing</c> is written
-    /// here from the shape of the paths. A path with a chain or a _has has no SQL.
+    /// here from the shape of the paths. A chain or a _has goes to <see cref="Links"/>, which writes an EXISTS on a new
+    /// table row and calls this again with the remaining steps on that row.
     /// </summary>
     /// <returns>False after adding an error.</returns>
     internal static bool TryWriteCriterion(WriterContext context, string row, ParameterCriterion criterion, SqlText sql)
     {
         if (criterion.Steps.Count > 0)
         {
-            return context.Error(BigQueryMessageCodes.NotInSql, "Chains and _has have no SQL.");
+            return criterion.Steps[0] switch
+            {
+                ChainStep => Links.TryWriteChain(context, row, criterion, sql),
+                HasStep => Links.TryWriteHas(context, row, criterion, sql),
+                _ => context.Error(BigQueryMessageCodes.NotInSql, $"{criterion.Code} has no SQL."),
+            };
         }
 
         var type = context.TableOf(row);
@@ -138,6 +156,7 @@ internal sealed class RequestWriter
             ParameterType.Uri => UriSql.TryWrite(context, row, path, criterion, sql),
             ParameterType.Date => DateSql.TryWrite(context, row, path, criterion, sql),
             ParameterType.Number or ParameterType.Quantity => NumberSql.TryWrite(context, row, path, criterion, sql),
+            ParameterType.Reference => ReferenceSql.TryWrite(context, row, path, criterion, sql),
             _ => context.Error(BigQueryMessageCodes.NotInSql, $"{criterion.Code} has no SQL."),
         };
 
@@ -291,8 +310,13 @@ internal sealed class RequestWriter
             case TypeScope { ResourceType: var type }:
                 context.Error(BigQueryMessageCodes.NotInSql, $"Google's export has no table for {type}.");
                 return null;
-            case CompartmentScope:
-                context.Error(BigQueryMessageCodes.NotInSql, "A compartment search has no SQL.");
+            case CompartmentScope { ResourceType: null }:
+                context.Error(BigQueryMessageCodes.NotInSql, "A search of every type in a compartment has no SQL.");
+                return null;
+            case CompartmentScope { ResourceType: var type } when _layout.ResourceTypes.Contains(type):
+                return type;
+            case CompartmentScope { ResourceType: var type }:
+                context.Error(BigQueryMessageCodes.NotInSql, $"Google's export has no table for {type}.");
                 return null;
             default:
                 context.Error(BigQueryMessageCodes.NotInSql, "A search of several types or of all types has no SQL.");

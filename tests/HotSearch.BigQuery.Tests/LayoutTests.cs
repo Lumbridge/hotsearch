@@ -105,6 +105,37 @@ public class LayoutTests
     }
 
     [Fact]
+    public void Each_target_of_a_reference_path_has_its_typed_id()
+    {
+        // References, chains, _has and compartments compare <lowerCamel(target)>Id. Each must be a field of the column.
+        var layout = Layout.For(FhirVersion.R4);
+        var missing = new List<string>();
+        var checkedTargets = 0;
+        foreach (var type in layout.ResourceTypes)
+        foreach (var p in FhirDefinitions.For(FhirVersion.R4).ParametersFor(type))
+        foreach (var path in layout.Parameter(type, p.Code)?.Paths ?? [])
+        {
+            if (path.Type != "Reference")
+            {
+                continue;
+            }
+
+            var ids = layout.TypedIds(type, string.Join('.', path.Steps.Select(s => s.Name)));
+            foreach (var target in path.Targets)
+            {
+                checkedTargets++;
+                if (!ids.Contains(char.ToLowerInvariant(target[0]) + target[1..] + "Id"))
+                {
+                    missing.Add($"{type}.{p.Code} {target}");
+                }
+            }
+        }
+
+        Assert.True(missing.Count == 0, "No typed id: " + string.Join(", ", missing));
+        Assert.True(checkedTargets > 500, $"{checkedTargets} targets checked");
+    }
+
+    [Fact]
     public void A_resolve_on_a_reference_to_any_type_leaves_the_parameter_without_sql()
     {
         // Composition.subject.where(resolve() is Patient). Composition.subject can refer to any type. Its column has

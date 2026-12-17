@@ -73,6 +73,23 @@ public class WriterTests
     }
 
     [Fact]
+    public void Links_list_the_columns_of_each_table_they_join()
+    {
+        var writer = new RequestWriter(R4, new BigQueryOptions(), FixedClock.Default);
+        var chain = writer.Write(new SearchRequest(FhirVersion.R4, new TypeScope("Observation"),
+            [new ParameterCriterion([new ChainStep("patient", null)], "gender", null, [new TokenValue(null, "male")])], [], new ResultOptions()));
+        Assert.Equal([("Patient", "id"), ("Observation", "subject.patientId"), ("Patient", "gender")], chain.UsedColumns);
+
+        var has = writer.Write(new SearchRequest(FhirVersion.R4, new TypeScope("Patient"),
+            [new ParameterCriterion([new HasStep("Observation", "patient")], "status", null, [new TokenValue(null, "final")])], [], new ResultOptions()));
+        Assert.Equal([("Observation", "subject.patientId"), ("Patient", "id"), ("Observation", "status")], has.UsedColumns);
+
+        var compartment = writer.Write(new SearchRequest(FhirVersion.R4, new CompartmentScope("Encounter", "5", "Condition"), [], [], new ResultOptions()));
+        Assert.Equal("SELECT t.*\nFROM `Condition` AS t\nWHERE t.encounter.encounterId = '5'", compartment.Sql!.Readable);
+        Assert.Equal([("Condition", "encounter.encounterId")], compartment.UsedColumns);
+    }
+
+    [Fact]
     public void Missing_on_a_reference_lists_the_typed_id_it_tests()
     {
         var request = new SearchRequest(FhirVersion.R4, new TypeScope("Condition"),

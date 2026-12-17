@@ -48,15 +48,33 @@ internal static class TokenSql
             return context.Error(BigQueryMessageCodes.NotInSql, $"{criterion.Code}:{ModifierName(criterion.Modifier!.Value)} has no SQL.");
         }
 
-        if (Problem(path.Type, mode.Value, criterion) is { } problem)
+        var name = criterion.Modifier is null ? criterion.Code : criterion.Code + ":" + ModifierName(criterion.Modifier.Value);
+        return Write(context, row, path, criterion, mode.Value, name, sql);
+    }
+
+    /// <summary>
+    /// Writes <c>:identifier</c> on a Reference path: the reference's own identifier, by the rules of an Identifier.
+    /// The values are token values: system|value.
+    /// </summary>
+    /// <returns>False after adding an error.</returns>
+    internal static bool TryWriteIdentifier(WriterContext context, string row, ColumnPath reference, ParameterCriterion criterion, SqlText sql)
+    {
+        var identifier = new ColumnPath([.. reference.Steps, new ColumnStep("identifier", false, null)], "Identifier", []);
+        return Write(context, row, identifier, criterion, Mode.Plain, criterion.Code + ":identifier", sql);
+    }
+
+    // Writes the condition in a mode. The name is the parameter and modifier that the messages name.
+    private static bool Write(WriterContext context, string row, ColumnPath path, ParameterCriterion criterion, Mode mode, string name, SqlText sql)
+    {
+        if (Problem(path.Type, mode, criterion) is { } problem)
         {
-            return context.Error(BigQueryMessageCodes.NotInSql, $"{criterion.Code}{(criterion.Modifier is null ? "" : ":" + ModifierName(criterion.Modifier.Value))} has no SQL.{(problem.Length > 0 ? " " + problem : string.Empty)}");
+            return context.Error(BigQueryMessageCodes.NotInSql, $"{name} has no SQL.{(problem.Length > 0 ? " " + problem : string.Empty)}");
         }
 
         var steps = path.Steps;
         // The id of the resource is always case sensitive. The other strings are not (R4, token search).
         var exactId = steps is [{ Name: "id", Repeats: false }];
-        var writer = new Writer(context, path.Type, mode.Value, criterion.Values, sql, ignoreCase: path.Type == "string" && !exactId);
+        var writer = new Writer(context, path.Type, mode, criterion.Values, sql, ignoreCase: path.Type == "string" && !exactId);
 
         // An EXISTS on its own is TRUE or FALSE. Any other form can be NULL for a record with no value. A step
         // condition outside an UNNEST is written before the EXISTS, so the text is no longer one term.
