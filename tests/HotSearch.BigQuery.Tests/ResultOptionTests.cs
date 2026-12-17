@@ -8,23 +8,36 @@ public class ResultOptionTests
 {
     private const string From = "\nFROM `my-project.fhir_export.Patient` AS t";
 
-    // A stored dateTime as a TIMESTAMP: the first or the last microsecond of its range, as DateSql writes it.
+    // The first and the last TIMESTAMP that BigQuery holds.
+    private const string FirstTimestamp = "TIMESTAMP '0001-01-01 00:00:00 UTC'";
+    private const string LastTimestamp = "TIMESTAMP '9999-12-31 23:59:59.999999 UTC'";
+
+    // A stored date or dateTime as a TIMESTAMP: the first or the last microsecond of its range, as DateSql writes it.
+    // A date has no time.
     private static string Time(string x) => $"SAFE.PARSE_TIMESTAMP('%Y-%m-%dT%H:%M:%E*S%Ez', REPLACE({x}, 'Z', '+00:00'))";
 
-    private static string FirstInstant(string x) =>
+    private static string FirstInstant(string x, bool time = true) =>
         $"CASE LENGTH({x}) WHEN 4 THEN TIMESTAMP(SAFE.PARSE_DATE('%Y', {x}), 'UTC') WHEN 7 THEN TIMESTAMP(SAFE.PARSE_DATE('%Y-%m', {x}), 'UTC') "
-        + $"WHEN 10 THEN TIMESTAMP(SAFE.PARSE_DATE('%Y-%m-%d', SUBSTR({x}, 1, 10)), 'UTC') ELSE {Time(x)} END";
+        + (time
+            ? $"WHEN 10 THEN TIMESTAMP(SAFE.PARSE_DATE('%Y-%m-%d', SUBSTR({x}, 1, 10)), 'UTC') ELSE {Time(x)} END"
+            : $"ELSE TIMESTAMP(SAFE.PARSE_DATE('%Y-%m-%d', SUBSTR({x}, 1, 10)), 'UTC') END");
 
-    private static string LastInstant(string x) =>
+    private static string LastInstant(string x, bool time = true) =>
         $"CASE LENGTH({x}) "
         + $"WHEN 4 THEN TIMESTAMP_ADD(TIMESTAMP(LAST_DAY(SAFE.PARSE_DATE('%Y', {x}), YEAR), 'UTC'), INTERVAL 86399999999 MICROSECOND) "
         + $"WHEN 7 THEN TIMESTAMP_ADD(TIMESTAMP(LAST_DAY(SAFE.PARSE_DATE('%Y-%m', {x}), MONTH), 'UTC'), INTERVAL 86399999999 MICROSECOND) "
-        + $"WHEN 10 THEN TIMESTAMP_ADD(TIMESTAMP(SAFE.PARSE_DATE('%Y-%m-%d', SUBSTR({x}, 1, 10)), 'UTC'), INTERVAL 86399999999 MICROSECOND) "
-        + $"ELSE TIMESTAMP_ADD({Time(x)}, INTERVAL (CAST(POW(10, 6 - LEAST(IFNULL(LENGTH(REGEXP_EXTRACT({x}, r'\\.([0-9]+)')), 0), 6)) AS INT64) - 1) MICROSECOND) END";
+        + (time
+            ? $"WHEN 10 THEN TIMESTAMP_ADD(TIMESTAMP(SAFE.PARSE_DATE('%Y-%m-%d', SUBSTR({x}, 1, 10)), 'UTC'), INTERVAL 86399999999 MICROSECOND) "
+              + $"ELSE TIMESTAMP_ADD({Time(x)}, INTERVAL (CAST(POW(10, 6 - LEAST(IFNULL(LENGTH(REGEXP_EXTRACT({x}, r'\\.([0-9]+)')), 0), 6)) AS INT64) - 1) MICROSECOND) END"
+            : $"ELSE TIMESTAMP_ADD(TIMESTAMP(SAFE.PARSE_DATE('%Y-%m-%d', SUBSTR({x}, 1, 10)), 'UTC'), INTERVAL 86399999999 MICROSECOND) END");
+
+    // A Period's end going down. With a start and no end it is ongoing: it sorts after every stored value.
+    private static string PeriodEnd(string period) =>
+        $"IF({period}.`end` IS NULL AND {period}.start IS NOT NULL, {LastTimestamp}, {LastInstant(period + ".`end`")})";
 
     [Theory]
-    [InlineData("Patient?_sort=birthdate", "ORDER BY t.birthDate ASC")]
-    [InlineData("Patient?_sort=-birthdate", "ORDER BY t.birthDate DESC")]
+    [InlineData("Patient?_sort=gender", "ORDER BY t.gender ASC")]
+    [InlineData("Patient?_sort=-gender", "ORDER BY t.gender DESC")]
     [InlineData("Patient?_count=10", "LIMIT 10")]
     public void Options_become_clauses(string query, string expected) =>
         Assert.Contains(expected, Sql.Query(query).Sql!.Readable);
@@ -80,7 +93,7 @@ public class ResultOptionTests
         var result = Sql.Query("Observation?_sort=-date");
         Assert.Equal(
             "SELECT t.*\nFROM `my-project.fhir_export.Observation` AS t\nORDER BY (SELECT MAX(v) FROM UNNEST(["
-            + LastInstant("t.effective.dateTime") + ", " + LastInstant("t.effective.period.`end`") + ", t.effective.instant"
+            + LastInstant("t.effective.dateTime") + ", " + PeriodEnd("t.effective.period") + ", t.effective.instant"
             + "]) AS v) DESC NULLS LAST",
             result.Sql!.Readable);
 
@@ -90,17 +103,30 @@ public class ResultOptionTests
         Assert.StartsWith("_sort by date ", warning.Text, StringComparison.Ordinal);
     }
 
+    // A Period with an end and no start began before any stored value. With neither it has no value and sorts last.
     [Fact]
     public void A_period_sorts_by_its_start_going_up() =>
         Assert.Equal(
-            "SELECT t.*\nFROM `my-project.fhir_export.Encounter` AS t\nORDER BY " + FirstInstant("t.period.start") + " ASC NULLS LAST",
+            "SELECT t.*\nFROM `my-project.fhir_export.Encounter` AS t\nORDER BY "
+            + $"IF(t.period.start IS NULL AND t.period.`end` IS NOT NULL, {FirstTimestamp}, {FirstInstant("t.period.start")}) ASC NULLS LAST",
             Sql.Query("Encounter?_sort=date").Sql!.Readable);
 
+    // An encounter in progress has a start and no end. Newest first puts it first.
     [Fact]
     public void A_period_sorts_by_its_end_going_down() =>
-        Assert.EndsWith(
-            "\nORDER BY " + LastInstant("t.period.`end`") + " DESC NULLS LAST",
+        Assert.Equal(
+            "SELECT t.*\nFROM `my-project.fhir_export.Encounter` AS t\nORDER BY " + PeriodEnd("t.period") + " DESC NULLS LAST",
             Sql.Query("Encounter?_sort=-date").Sql!.Readable);
+
+    // A partial date is a range like a dateTime. 1975 sorts before 1975-06-15 going up and after it going down.
+    [Theory]
+    [InlineData("Patient?_sort=birthdate", false)]
+    [InlineData("Patient?_sort=-birthdate", true)]
+    public void A_date_sorts_by_its_start_going_up_and_its_end_going_down(string query, bool descending) =>
+        Assert.Equal(
+            $"SELECT t.*{From}\nORDER BY "
+            + (descending ? LastInstant("t.birthDate", time: false) + " DESC" : FirstInstant("t.birthDate", time: false) + " ASC") + " NULLS LAST",
+            Sql.Query(query).Sql!.Readable);
 
     [Fact]
     public void A_date_time_sorts_by_its_start_going_up() =>
@@ -112,7 +138,7 @@ public class ResultOptionTests
     public void Several_keys_sort_in_order()
     {
         var sql = Sql.Query("Patient?_sort=birthdate,-_lastUpdated").Sql!;
-        Assert.Equal($"SELECT t.*{From}\nORDER BY t.birthDate ASC NULLS LAST, t.meta.lastUpdated DESC NULLS LAST", sql.Readable);
+        Assert.Equal($"SELECT t.*{From}\nORDER BY {FirstInstant("t.birthDate", time: false)} ASC NULLS LAST, t.meta.lastUpdated DESC NULLS LAST", sql.Readable);
         Assert.Empty(sql.Parameters);
     }
 
@@ -186,8 +212,8 @@ public class ResultOptionTests
     [Fact]
     public void A_limit_comes_after_the_sort()
     {
-        var sql = Sql.Query("Patient?gender=female&_sort=birthdate&_count=10").Sql!;
-        Assert.EndsWith("\nORDER BY t.birthDate ASC NULLS LAST\nLIMIT @p2", sql.Parameterized);
+        var sql = Sql.Query("Patient?gender=female&_sort=gender&_count=10").Sql!;
+        Assert.EndsWith("\nORDER BY t.gender ASC NULLS LAST\nLIMIT @p2", sql.Parameterized);
         Assert.Equal(new SqlParameter("p2", "INT64", "10"), sql.Parameters[^1]);
     }
 
@@ -203,6 +229,31 @@ public class ResultOptionTests
         Assert.Equal(Severity.Note, note.Severity);
         Assert.StartsWith(option + " ", note.Text, StringComparison.Ordinal);
         Assert.DoesNotContain(result.Messages, m => m.Code == BigQueryMessageCodes.LimitNotPage);
+    }
+
+    [Fact]
+    public void A_maximum_on_a_count_is_left_out_with_a_note()
+    {
+        // R4's core refuses _maxresults. The writer is called with the request itself.
+        var request = new SearchRequest(FhirVersion.R4, new TypeScope("Patient"), [], [], new ResultOptions { Summary = "count", MaxResults = 5 });
+        var result = new RequestWriter(Layout.For(FhirVersion.R4), new BigQueryOptions { Dataset = Sql.Dataset }, FixedClock.Default).Write(request);
+        Assert.Equal($"SELECT COUNT(*) AS count{From}", result.Sql!.Readable);
+        Assert.Empty(result.Sql.Parameters);
+        var note = Assert.Single(result.Messages);
+        Assert.Equal((Severity.Note, BigQueryMessageCodes.LeftOut), (note.Severity, note.Code));
+        Assert.StartsWith("_maxresults ", note.Text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_count_of_several_types_fails_when_one_type_has_no_sql()
+    {
+        // AllergyIntolerance.patient is a column. Composition.patient is subject.where(resolve() is Patient) on a
+        // reference to any type: it has none.
+        Assert.NotNull(Sql.Query("AllergyIntolerance?patient=Patient/23&_summary=count").Sql);
+        var result = Sql.Query("?_type=AllergyIntolerance,Composition&patient=Patient/23&_summary=count");
+        Assert.Equal(Outcome.Failed, result.Outcome);
+        Assert.Null(result.Sql);
+        Assert.StartsWith("patient has no SQL.", Assert.Single(result.Messages, m => m.Code == BigQueryMessageCodes.NotInSql).Text, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -239,7 +290,7 @@ public class ResultOptionTests
 
     [Fact]
     public void Records_of_one_type_in_type_are_a_search_of_that_type() =>
-        Assert.Equal($"SELECT t.*{From}\nORDER BY t.birthDate ASC NULLS LAST", Sql.Query("?_type=Patient&_sort=birthdate").Sql!.Readable);
+        Assert.Equal($"SELECT t.*{From}\nORDER BY t.gender ASC NULLS LAST", Sql.Query("?_type=Patient&_sort=gender").Sql!.Readable);
 
     [Fact]
     public void A_count_of_every_type_has_no_sql() =>

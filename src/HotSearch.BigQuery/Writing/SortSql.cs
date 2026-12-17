@@ -16,12 +16,16 @@ namespace HotSearch.BigQuery.Writing;
 /// same type. Paths of different types have no SQL.
 /// </para>
 /// <para>
-/// A date sorts by its text. ISO dates sort in order as text and a partial date sorts at its start. A dateTime, an
-/// instant and a Period sort as a TIMESTAMP: the start of the stored range going up and its end going down. A Period
-/// with no value at that end has no value. A number sorts by its value. A Quantity and Money sort by <c>value</c>. A
-/// Range sorts by <c>low</c> going up and by <c>high</c> going down. A string sorts by its text. A HumanName sorts by
-/// <c>family</c> and an Address by <c>text</c>. A Coding and a CodeableConcept sort by <c>code</c>. An Identifier and a
-/// ContactPoint sort by <c>value</c>. A code, a boolean, a string and a uri sort by the value.
+/// A date, a dateTime, an instant and a Period sort as a TIMESTAMP: the start of the stored range going up and its end
+/// going down. A partial date is a range: 1975 sorts before 1975-06-15 going up and after it going down. A Period with
+/// a start and no end is ongoing. Going down it sorts by the last TIMESTAMP that BigQuery holds. A Period with an end
+/// and no start sorts by the first going up. A Period with neither has no value.
+/// </para>
+/// <para>
+/// A number sorts by its value. A Quantity and Money sort by <c>value</c>. A Range sorts by <c>low</c> going up and by
+/// <c>high</c> going down. A string sorts by its text. A HumanName sorts by <c>family</c> and an Address by
+/// <c>text</c>. A Coding and a CodeableConcept sort by <c>code</c>. An Identifier and a ContactPoint sort by
+/// <c>value</c>. A code, a boolean, a string and a uri sort by the value.
 /// </para>
 /// <para>
 /// A path that the parameter's search leaves out, such as a Timing for a date, is left out of the sort with a warning.
@@ -34,9 +38,14 @@ internal static class SortSql
     private static readonly ColumnStep[] Code = [new("code", false, null)];
     private static readonly ColumnStep[] CodingCode = [new("coding", true, null), new("code", false, null)];
 
-    // The fields from the path's value to the value that it sorts by and the BigQuery type of that value. Point is
-    // true for a dateTime that is read as a TIMESTAMP.
-    private sealed record Leaf(ColumnStep[] Steps, string Type, bool Point = false);
+    // The first and the last TIMESTAMP that BigQuery holds: the open ends of a Period.
+    private const string FirstTimestamp = "TIMESTAMP '0001-01-01 00:00:00 UTC'";
+    private const string LastTimestamp = "TIMESTAMP '9999-12-31 23:59:59.999999 UTC'";
+
+    // The fields from the path's value to the value that it sorts by and the BigQuery type of that value. Point is the
+    // FHIR type of a text that is read as a TIMESTAMP: date or dateTime. Other is the other end of a Period. With no
+    // value at the end that it sorts by and a value at the other, the Period is open at that end.
+    private sealed record Leaf(ColumnStep[] Steps, string Type, string? Point = null, string? Other = null);
 
     /// <summary>Writes the expression that a sort key sorts by.</summary>
     /// <returns>False after adding an error.</returns>
@@ -132,13 +141,28 @@ internal static class SortSql
             WritePath(context, sql, row, [.. keys[i].Path.Steps, .. leaf.Steps], aggregate, (leafRow, field) =>
             {
                 void Column() => context.Column(sql, leafRow, field);
-                if (leaf.Point)
+                if (leaf.Other is { } other)
                 {
-                    DateSql.Point(sql, Column, "dateTime", DateSql.Scale.Micros, last: key.Descending);
+                    var dot = field.LastIndexOf('.');
+                    sql.Sql("IF(");
+                    Column();
+                    sql.Sql(" IS NULL AND ");
+                    context.Column(sql, leafRow, PathWalk.Join(dot < 0 ? string.Empty : field[..dot], other));
+                    sql.Sql($" IS NOT NULL, {(key.Descending ? LastTimestamp : FirstTimestamp)}, ");
+                }
+
+                if (leaf.Point is { } point)
+                {
+                    DateSql.Point(sql, Column, point, DateSql.Scale.Micros, last: key.Descending);
                 }
                 else
                 {
                     Column();
+                }
+
+                if (leaf.Other is not null)
+                {
+                    sql.Sql(")");
                 }
             });
         }
@@ -161,14 +185,13 @@ internal static class SortSql
             case ParameterType.Date:
                 switch (pathType)
                 {
-                    case "date":
-                        return new([], "STRING");
-                    case "dateTime":
-                        return new([], "TIMESTAMP", Point: true);
+                    case "date" or "dateTime":
+                        return new([], "TIMESTAMP", Point: pathType);
                     case "instant":
                         return new([], "TIMESTAMP");
                     case "Period":
-                        return new([new(descending ? "end" : "start", false, null)], "TIMESTAMP", Point: true);
+                        var (own, other) = descending ? ("end", "start") : ("start", "end");
+                        return new([new(own, false, null)], "TIMESTAMP", Point: "dateTime", Other: other);
                 }
 
                 break;
