@@ -182,7 +182,12 @@ h1, h2, p, ul, fieldset {
     font-weight: 600;
 }
 
+/* The bar lines its items up on their baselines, which leaves the bigger name sitting high. Moving it down by half
+   the difference in capital height puts the middle of its capitals level with the middle of the links' capitals.
+   It is moved where it is drawn only, so nothing around it shifts. */
 .wordmark {
+    position: relative;
+    top: .22rem;
     font-size: 1.625rem;
     font-weight: 700;
     font-stretch: 75%;
