@@ -91,7 +91,7 @@ The app (`Translator.razor`):
      can hover, the focus is in the box with the text selected. On a phone the box is not focused, so the keyboard does
      not open. While the box still holds the untouched sample, focusing it selects the sample. Either way the first key
      replaces it **(call)**.
-     While it holds a query its class is `is-query`: the copy colours and typewriter text. Only the class changes. The
+     While it holds a query its class is `is-query`: mono text. Only the class changes. The
      box never moves.
    - Under the box one quiet line, only while there is text: "Read as English." with the link-button "Read it as a
      query instead" (or "Read as a query." with "Read it as English instead"). "Clear" is at the right of that line
@@ -99,9 +99,9 @@ The app (`Translator.razor`):
    - **The notes** (`id="messages"`, the box's `aria-describedby`): errors, warnings and notes as today. Each fix is a
      quiet button 'Use "…"', at most four. Then "In other words: …" when the text is English.
    - **The answer.** A small caption names it: "FHIR query", "In English" or "BigQuery SQL", with " · STU3" or " · R5"
-     when the version is not R4. A query or SQL is in one pink block. English is on paper. Empty: "The query shows here."
+     when the version is not R4. A query (syntax-coloured) or SQL is in mono. English is in the sans. Empty: "The query shows here."
      or "The English shows here." Ambiguous: "This can mean 2 things. Pick the one you mean." and an ordered list. Each
-     item has its English as a button (`data-reading`, title "Alt+n"), its query in a pink block and its notes. Failed:
+     item has its English as a button (`data-reading`, title "Alt+n"), its query and its notes. Failed:
      "No query. The error says why." When the text needs SQL, the link "Show the BigQuery SQL" follows.
    - **The copy row.** Without a server address: **Copy query** (filled, `aria-keyshortcuts="Control+Enter"`) and
      **Edit this query**. With an address: **Copy URL** (filled), **Copy curl**, **Copy query** and **Edit this query**.
@@ -122,7 +122,7 @@ The app (`Translator.razor`):
         check against Google Cloud Healthcare" and "Forget this server".
       - BigQuery, only while the answer is SQL: one sentence with a link to the BigQuery page, the dataset, streamed
         tables, the column mappings and the column list (each a file or pasted) and "Forget this setup".
-      - A last line: "These settings are kept in this browser until you forget them."
+      - No closing line: the footer covers it.
    2. **Search parameters**, a `details` element. Its summary reads "Search parameters of Patient (36)", or "Search
       parameters" when there is no type. Inside: the type, the filter and the list with its "on your server" marks.
    3. **Recent**, only once it has items: its heading, the list and "Clear the list". In the page's memory only.
@@ -133,7 +133,7 @@ The app (`Translator.razor`):
       - patients with gender male or born after 1980 (a warning)
       - pateints named Smith (a slip with a fix)
       - diabetic patients (names are not codes)
-      - Patient?gender=female&birthdate=ge1980&birthdate=le1990 (read a query, in typewriter text)
+      - Patient?gender=female&birthdate=ge1980&birthdate=le1990 (read a query, in mono)
       - how many patients by gender (needs BigQuery SQL)
    5. **More examples (27)**, a closed `details` element with five groups, each a small heading and its rows: Find
       records and follow links; Choose what comes back; Meanings, warnings and errors (with the old first sample,
@@ -147,8 +147,7 @@ Static again:
    `dotnet tool install --global HotSearch.Cli` with a link to the Command line page, and one line that points to the
    BigQuery page.
 8. The footer band: the keys in one line ("/ goes to the box. Esc clears it. Ctrl+Enter copies. Alt+1 to Alt+9 picks
-   a meaning."), hidden where the pointer cannot hover; "What you type is gone when you close or reload the page.
-   Settings are kept in this browser until you forget them."; the HL7 line.
+   a meaning."), hidden where the pointer cannot hover; "Everything stays on your machine."; the HL7 line.
 
 A text sketch of the first screen on a wide screen:
 
@@ -176,6 +175,23 @@ Try one
 
 On a phone the same order runs in one column: the box, its line, the answer and the copy row, the notes, then the rest.
 
+## The words
+
+The owner finds the text too verbose. Every visible text is the shortest that is still true. The mockup's words win
+over longer ones quoted above:
+
+- Lead: "Type what you want. Get the query. Paste a query to read it."
+- Under the box: "Reading as English" with "Read as a query" (or "Reading as a query" with "Read as English"), and
+  "Clear".
+- Buttons: "Copy" and "Edit". With a server address: "Copy URL", "Copy curl", "Copy query" and "Edit".
+- Try labels: coded search, linked records, two meanings, a warning, a typo, needs a code, read a query, BigQuery
+  SQL.
+- Footer: "Everything stays on your machine."
+- "What it leaves to you" and "Use it in your code or a terminal" are a few words each, or go where a link says it.
+- The command line and BigQuery pages: each section as short as its commands allow.
+
+Library messages (errors, warnings, notes, readings) are the library's and do not change.
+
 ## Behaviour
 
 - One box guesses English or a query (`Guess`). The link under the box pins the other reading. Clear empties the box
@@ -199,16 +215,19 @@ On a phone the same order runs in one column: the box, its line, the answer and 
 
 ## The command line page
 
-One column. The h1 "Hotsearch on the command line". The lead takes in today's side notes: "The translator of this
-site, in a terminal. It writes the search and works without a server. It runs on Windows, macOS and Linux with .NET
-10." No contents row. The sections keep their ids: Install, Both ways, More than one meaning, Other commands, Options,
+One column. The h1 "Hotsearch on the command line". The lead replaces today's side notes, which were unclear (the
+owner asked what they meant): "The same translator in a terminal. It turns plain English into a FHIR search and reads
+a search back in English. It only writes the search. It never connects to a FHIR server." Then: "It needs .NET 10 on
+Windows, macOS or Linux. On Windows you can also download a version that runs without .NET." No contents row. The sections keep their ids: Install, Both ways, More than one meaning, Other commands, Options,
 Quoting, Output and exit codes. Other commands takes in "Many at once" and "Search parameters", and one line on
 `hotsearch sql` that links to the BigQuery page. A run is a command block followed by what it prints. A printed query
-is on pink. Printed English is on paper. No arrows. The terminal blocks stay.
+is syntax-coloured. Printed English is plain. No arrows. The terminal blocks stay.
 
 ## The BigQuery page
 
-One column. The h1 "Hotsearch for BigQuery" and today's lead. No contents row. Four sections:
+One column. The h1 "Hotsearch for BigQuery" and today's lead, with today's first side note added to it: "The SQL is
+one SELECT over a FHIR STU3, R4 or R5 export." The second side note goes: "Where to use it" says the same. No contents
+row. Four sections:
 
 1. From English to SQL: the paragraphs on links and breakdowns, and three pairs (how many patients; conditions with
    code SNOMED 44054006; how many patients by gender). The SQL keeps its lines and scrolls sideways when it is wide.
@@ -228,17 +247,34 @@ page." with a link to it. No bar and no Blazor. Kept settings carry over because
 
 ## The look
 
-- Layout: one column of at most 64rem, lined up with the bar. Prose keeps a 44rem measure. Two columns only in the work
-  row, from 56rem.
-- Colour: pink is only behind query text: the answer, each reading's query, the box while it holds a query, and printed
-  queries and SQL on the docs pages. Everything else is on paper. The palettes and their names stay, so the contrast
-  test keeps its pairs.
-- One set of controls in `app.css`: a button (outlined, with a filled primary only for the first copy button), a quiet
-  link-button, a segmented choice with a visible legend, one field style, one tag. A fold's summary has a turning
-  marker. Controls keep a 2.5rem minimum height and the 3px focus ring.
-- Type: no uppercase letter-spaced labels. A few sizes: asides, body, the box and the answer, headings.
-- Dark mode: a chosen option is outlined and bold. Rose is only behind query text.
-- One footer band on every page. `tool/tool.css` folds into `app.css` and goes.
+The owner picked direction C, "Terminal", from four mockups. The reference is
+[2026-12-18-terminal-look.html](2026-12-18-terminal-look.html) next to this document: match it. It replaces the white
+paper and pink carbon copy entirely.
+
+- No side column on any page. Today a second column of notes floats beside each page's heading, apart from what it
+  explains. Each page now opens with its heading and its lead, one under the other. Anything worth keeping from the side
+  notes goes in the lead (the owner's request).
+- Dark first, like a code editor: a graphite page, panes a shade darker, crisp 1px borders, compact spacing. The light
+  mode is a soft light editor theme with the same roles retuned. The site opens dark. The switch in the bar turns it
+  light and every page keeps that choice **(call: the owner picked the look in dark; a first visit no longer follows
+  the device)**. The switch keeps its markup (the bar test pins it) and looks like the mockup's switch.
+- Type: a system sans for prose and controls. System mono ("Cascadia Code", "SF Mono", Menlo, Consolas) for the box
+  while it holds a query, the query, SQL, commands and code.
+- The query is syntax-coloured, as in the mockup: the resource type, the parameter names, the values and the
+  separators each have their colour (`QueryParts` already splits a query into these kinds). SQL and printed output are
+  plain mono.
+- The translator is a split pane as in the mockup: the box on the left with its status line under it (the read-as
+  line and Clear), the answer on the right with the copy buttons. One column on a phone.
+- A problem in the box has a wavy underline in the colour of its message (error, warning, note).
+- Layout: one column of at most 72rem, lined up with the bar. Prose keeps a 44rem measure. Two columns only in the
+  work row, from 56rem.
+- Colour: the two palettes in `app.css` get new names for these roles (page, pane, bar, lines, text, muted text, focus,
+  link, button, the syntax colours, error, warning, note). Light and dark name the same colours. No colour is written
+  outside them. The contrast test's pairs follow the new names: text at least 4.5:1, marks at least 3:1.
+- Controls: one filled primary button (the first copy button), quiet buttons, link-buttons, one segmented choice, one
+  field style, one tag. A fold's summary has a turning marker. Controls keep a 2.5rem minimum height (a 2.5rem hit
+  area where the mockup draws them smaller) and a visible focus ring.
+- No uppercase letter-spaced labels. One footer band on every page. `tool/tool.css` folds into `app.css` and goes.
 
 ## What goes
 
@@ -303,7 +339,10 @@ Each step leaves the tests green and is pushed to `main`.
 
 - The library does not change. No web fonts, scripts or requests to another site.
 - Keyboard use, visible focus and text contrast of at least 4.5:1 in light and dark.
-- The site copy uses plain short sentences, with no clause joined by a comma and a joining word.
+- The site copy is terse: the fewest words that are still true (the owner: the text is "too verbose"). One short line
+  where one will do. Cut what a person can infer. What is kept and where is one phrase: "Everything stays on your
+  machine." The copy texts quoted in this document are the longest allowed, not targets. No clause is joined by a comma
+  and a joining word.
 
 ## Left to the builder
 

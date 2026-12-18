@@ -3,7 +3,7 @@
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** One translator on the home page with its settings folded away, a short Try list, quieter docs pages and one
-visual language where pink is only behind query text.
+visual language: a code editor, dark first, with syntax-coloured queries.
 
 **Architecture:** The Tool's page (`Tool/ToolPage.razor`) becomes the home page's `Translator.razor`. The old home
 translator, the example sections and the arrows go. `tool/index.html` becomes a page that sends people home. The CSS is
@@ -41,7 +41,7 @@ the page and the calls. This plan does not repeat them.
    (Task 2 test).
 4. **The old addresses.** `/tool/`, `/tool/index.html` and a home address with an old section fragment such as
    `#find-records` must land on a working translator (Task 4 stub test and a browser check in Task 6).
-5. **A long query on a phone.** A long `_has` query or SQL in the pink block must wrap or scroll inside the block at
+5. **A long query on a phone.** A long `_has` query or SQL in its pane must wrap or scroll inside the pane at
    375px. It must never widen the page (browser check in Task 6).
 
 ---
@@ -518,57 +518,88 @@ git add src/HotSearch.Demo/wwwroot/command-line/index.html src/HotSearch.Demo/ww
 git commit -m "Write the command line and BigQuery pages as one column"
 ```
 
-### Task 6: The look
+### Task 6: The look (Terminal)
 
 **Files:**
-- Modify: `src/HotSearch.Demo/wwwroot/app.css` (rewrite below the two palettes), `wwwroot/command-line/command-line.css`
+- Modify: `src/HotSearch.Demo/wwwroot/app.css` (rewrite: new palettes and rules), `wwwroot/command-line/command-line.css`,
+  `wwwroot/theme.js` (dark by default), `src/HotSearch.Demo/QueryText.razor` only if the syntax colours need a class it
+  lacks
 - Delete: `src/HotSearch.Demo/wwwroot/tool/tool.css` and its `<link>` anywhere
 - Test: `tests/HotSearch.Demo.Tests/ThemeTests.cs`
 
 **Interfaces:**
-- Consumes: the class names and ids of Task 4 and Task 5.
+- Consumes: the class names and ids of Task 4 and Task 5; `QueryText` spans with the classes of `QueryPartKind`
+  (lower case); the mockup `docs/superpowers/specs/2026-12-18-terminal-look.html` (direction C) as the visual reference.
 
-- [ ] **Step 1: Point the theme tests at the sheets that remain**
+- [ ] **Step 1: New palettes and their tests**
 
-`Sheets` becomes `["app.css", "command-line/command-line.css"]`. Run
-`dotnet test tests/HotSearch.Demo.Tests -c Release --filter "FullyQualifiedName~ThemeTests"`. Expected: pass (the
-palettes are unchanged).
+Write the two palette rules in `app.css` (`:root` for light, `:root[data-theme="dark"]` inside `@media screen` for
+dark) with the mockup's colours under role names (page, pane, bar, line, text, muted, focus, link, button, the syntax
+colours, error, warning, note, and any field or placeholder colour the page needs). Six hex digits each. In
+`ThemeTests`: `Sheets` becomes `["app.css", "command-line/command-line.css"]`; `Text` lists every text colour on every
+background it is used on (4.5:1); `Marks` lists the focus ring and the three wavy underlines on the backgrounds they
+sit on (3:1). Run `dotnet test tests/HotSearch.Demo.Tests -c Release --filter "FullyQualifiedName~ThemeTests"` and
+retune colours until it passes in both palettes.
 
-- [ ] **Step 2: Rewrite `app.css` below the palettes**
+- [ ] **Step 2: Rewrite the rest of `app.css`**
 
-Keep the two palette rules, their comments and every rule a `ThemeTests` regex reads
-(`#blazor-error-ui a:focus-visible { outline-color: var(--…); }`, `@media screen { :root[data-theme="dark"]`,
-`:root:not([data-theme]) .bar .theme { display: none; }`, one `.bar .theme:hover` inside `@media (hover: hover)`).
-Everything else follows the spec's "The look": one column of at most 64rem lined up with the bar, a 44rem measure for
-prose, the work row in two columns from 56rem (box and notes left, answer right), pink (`--copy`, `--carbon`, `--type`)
-only on `.copy-block`, `.editor.is-query`, `pre.printed.query` and a reading's query; one button, one `.primary`, one
-`.link`, one `.choice`, one field style, one `.tag`, `details.fold > summary` with a turning marker; no uppercase
-letter-spaced text; the error, warning and note styles of messages kept. A long query or SQL wraps at the `wbr` of
-`QueryText` or scrolls inside its block. Never colours outside the palettes.
+Keep every rule a `ThemeTests` regex reads (`#blazor-error-ui a:focus-visible { outline-color: var(--…); }`,
+`@media screen { :root[data-theme="dark"]`, `:root:not([data-theme]) .bar .theme { display: none; }`, one
+`.bar .theme:hover` inside `@media (hover: hover)`). Everything else follows the spec's "The look" and the mockup: the
+bar, the intro, the split-pane translator with its status lines, syntax-coloured queries, wavy underlines in the box's
+echo layer, the folds, the Try list, readings, messages, Recent, the parameter list, the Settings groups, the footer,
+the docs pages' runs, pairs and code blocks. Controls keep a 2.5rem hit area and a visible focus ring. The Dark button
+keeps its markup and looks like the mockup's switch. Long queries and SQL wrap at `wbr` or scroll inside their pane;
+they never widen the page.
 
-- [ ] **Step 3: `command-line.css`** keeps only what the docs pages need beyond `app.css`: `.run`, `.pair`,
-`pre.command`, `pre.printed`, `pre.terminal`, `pre.shell`, `dl`.
+- [ ] **Step 3: `theme.js`**: with no kept choice the page is dark. The device setting is no longer followed. The
+  rest stays (the kept choice, `pageshow`, `storage`, the button).
 
-- [ ] **Step 4: Run all tests.** Run: `dotnet test HotSearch.slnx -c Release`. Expected: all pass.
+- [ ] **Step 4: `command-line.css`** keeps only what the docs pages need beyond `app.css`.
 
-- [ ] **Step 5: Check it in the browser**
+- [ ] **Step 5: Run all tests.** Run: `dotnet test HotSearch.slnx -c Release`. Expected: all pass.
 
-With the dev server running, check the home page, `/tool/index.html`, the command line page and the BigQuery page in
-light and dark at 375, 768 and 1440px wide. Check the Review Focus items 4 and 5: `/#find-records` opens the
-translator at the top. The Try row "patients with an observation with code LOINC 8867-4 and value over 100" (in More)
-and the SQL of "how many patients by gender" stay inside their blocks at 375px. Screenshot the first screen of the
-home page in light and dark.
+- [ ] **Step 6: Check it in the browser**
 
-- [ ] **Step 6: Commit**
+With the dev server (preview_start {name: "simpler-site"}), compare the home page with the mockup side by side. Check
+the home page, `/tool/index.html`, the command line page and the BigQuery page in dark and light at 375, 768 and
+1440px. Check the Review Focus items 4 and 5. Use the translator: type, paste a query, pick rows, open Settings.
+
+- [ ] **Step 7: Commit**
 
 ```bash
-git add -A src/HotSearch.Demo/wwwroot tests/HotSearch.Demo.Tests/ThemeTests.cs
-git commit -m "Give the site one quiet look"
+git add -A src/HotSearch.Demo tests/HotSearch.Demo.Tests/ThemeTests.cs
+git commit -m "Give the site the look of a code editor"
 ```
 
-Push Tasks 1 to 6 to `main` together after the review: rebase on `origin/main`, run the tests, push.
+### Task 7: Fewer words
 
-### Task 7: The READMEs
+**Files:**
+- Modify: the visible text in `src/HotSearch.Demo/*.razor`, `src/HotSearch.Demo/Tool/*.razor`, `Guide.cs` (the Try
+  labels), `Tool/Labels.cs` only if a label gets shorter, and the three pages and the stub in `wwwroot`
+- Test: whichever tests pin a changed text (`GuideTests` for the Try labels, `PagesTests`, `CommandLinePageTests`)
+
+**Interfaces:**
+- Consumes: the spec's "The words".
+
+- [ ] **Step 1:** Change the tests that pin a text to the new words first (for example the Try labels in
+  `The_try_list_does_what_its_labels_say`). Run them to see them fail.
+- [ ] **Step 2:** Go through every visible text of the site and make it the shortest that is still true: the spec's
+  "The words" first, then everything else in the same spirit (captions, empty states, hints, Settings groups, the
+  parameter list, Recent, the stub, the docs pages' prose). Do not touch library messages, commands, their output or
+  anything a test runs. Keep `aria-label`s and screen-reader texts clear rather than short.
+- [ ] **Step 3:** Run all tests. Expected: all pass.
+- [ ] **Step 4:** Look at each page in the browser in dark and light. Nothing reads as cut off or cryptic.
+- [ ] **Step 5: Commit**
+
+```bash
+git add -A src/HotSearch.Demo tests
+git commit -m "Say it in fewer words"
+```
+
+Push Tasks 1 to 7 to `main` together after the review: rebase on `origin/main`, run the tests, push.
+
+### Task 8: The READMEs
 
 **Files:**
 - Modify: `README.md` (the paragraph on the site, lines 7-9), `src/HotSearch.Demo/README.md`
@@ -576,7 +607,7 @@ Push Tasks 1 to 6 to `main` together after the review: rebase on `origin/main`, 
 - [ ] **Step 1: `README.md`.** One paragraph: the site has one translator that works both ways, keeps your server's
   address and capability statement and gives a URL or curl command to copy. One link to
   `https://lumbridge.github.io/hotsearch/`. No link to `/tool/`.
-- [ ] **Step 2: `src/HotSearch.Demo/README.md`.** Three pages and the stub; the look (pink only behind query text); the
+- [ ] **Step 2: `src/HotSearch.Demo/README.md`.** Three pages and the stub; the look (a code editor, dark first, syntax-coloured queries); the
   one translator, its Settings fold and its keys; BigQuery SQL for STU3, R4 and R5; the file table without
   `Examples.razor`, `Seam.razor` and `tool/tool.css`, with `TryList.razor`, `Tool/Labels.cs`, `Tool/ServerFields.razor`
   and `Tool/BigQueryFields.razor`. Keep the sections on running, publishing and the 500-character limit.
