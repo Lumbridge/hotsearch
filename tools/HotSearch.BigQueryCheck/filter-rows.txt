@@ -71,11 +71,15 @@ uk-obs-hr
 Observation?_filter=date eq 2024-01-10T09:00:00Z&_elements=id&_sort=_id
 uk-obs-bp
 
-# co reads 2024-01-10 as a UTC day. uk-obs-bp and the Period of uk-obs-sys are inside it. uk-obs-hr is on the 10th
-# in its own time zone and on the 11th in UTC. uk-obs-abs is on the 11th.
+# co reads 2024-01-10 as a UTC day. The stored range must contain the whole day. uk-obs-bp is one second. The Period of
+# uk-obs-sys is five minutes. uk-obs-hr is a point. uk-obs-abs is the 11th. No record contains the day.
 Observation?_filter=date co 2024-01-10&_elements=id&_sort=_id
-uk-obs-bp
-uk-obs-sys
+
+# The stay runs from 2024-01-28T09:00Z to 2024-02-03T16:00Z. It contains 2024-02-01 and not 2024-02-03.
+Encounter?_filter=date co 2024-02-01&_elements=id&_sort=_id
+uk-enc-1
+
+Encounter?_filter=date co 2024-02-03&_elements=id&_sort=_id
 
 # The stay overlaps February 2024 and does not overlap March.
 Encounter?_filter=date po 2024-02&_elements=id&_sort=_id
@@ -89,7 +93,7 @@ uk-obs-bp
 uk-obs-hr
 uk-obs-sys
 
-Observation?_filter=code eq snomed|364075005 and subject.name sw "Syn"&_elements=id&_sort=_id
+Observation?_filter=code eq snomed|364075005 and patient.name sw "Syn"&_elements=id&_sort=_id
 uk-obs-hr
 
 # The patient has the NHS number. ne on that number finds nothing.
