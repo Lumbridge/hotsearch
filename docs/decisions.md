@@ -456,7 +456,8 @@ open.
   has the typed ids of the CodeableReference's targets. STU3's Money is a profile of Quantity with Quantity's fields.
   It is searched as a Quantity.
 - **R250** Modifiers and parameters that only R5 has get no SQL unless a later plan adds it. They are `:code-text`,
-  `:text-advanced`, `:iterate`, `:above` and `:below` on a reference and the parameter `_in`. Each is `not-in-sql`.
+  `:text-advanced`, `:above` and `:below` on a reference and the parameter `_in`. Each is `not-in-sql`. An include
+  with `:iterate` has no SQL in any version. It is refused as every include is.
 
 ## Tests
 

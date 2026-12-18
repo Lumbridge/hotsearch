@@ -51,6 +51,22 @@ public class VersionTests
     }
 
     [Fact]
+    public void R5_codeable_reference_has_typed_ids()
+    {
+        var sql = Readable(FhirVersion.R5, "MedicationRequest?medication=Medication/1");
+        Assert.Contains("t.medication.reference.medicationId = '1'", sql, StringComparison.Ordinal);
+    }
+
+    // Condition.evidence is a CodeableReference to any type. Its reference has only resourceId.
+    [Fact]
+    public void R5_codeable_reference_to_any_type_has_no_typed_ids()
+    {
+        NotInSql(FhirVersion.R5, "Condition?evidence-detail=Patient/1");
+        var rows = Layout.For(FhirVersion.R5).Rows("Condition").Select(r => r.FieldPath).ToList();
+        Assert.Contains("evidence.reference.resourceId", rows);
+    }
+
+    [Fact]
     public void R5_codeable_reference_is_a_struct_of_concept_and_reference()
     {
         var rows = Layout.For(FhirVersion.R5).Rows("MedicationRequest").ToDictionary(r => r.FieldPath, r => r.DataType);

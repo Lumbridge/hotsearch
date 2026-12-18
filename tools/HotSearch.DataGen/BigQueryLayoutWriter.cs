@@ -611,9 +611,10 @@ internal sealed partial class BigQueryLayoutWriter
             {
                 var type = field.Types.Single();
 
-                // The reference of a CodeableReference has the targets of the CodeableReference.
-                var targets = HasTargets(type) ? field.Targets
-                    : at.Type == "CodeableReference" && name == "reference" ? at.Targets
+                // The reference of a CodeableReference has the targets of the CodeableReference. Its own field is a
+                // Reference to any type. So this case comes first.
+                var targets = at.Type == "CodeableReference" && name == "reference" ? at.Targets
+                    : HasTargets(type) ? field.Targets
                     : [];
                 next.Add(new Position(at.Resource, steps, type, targets, FieldsOf(field.Profiles.GetValueOrDefault(type) ?? type)));
             }
