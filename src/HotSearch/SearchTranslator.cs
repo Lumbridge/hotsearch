@@ -56,7 +56,7 @@ public sealed class SearchTranslator
 
         // A FHIR query for each reading (R232).
         var interpretation = Interpret(text, forQuery: true);
-        List<Reading> readings = [.. interpretation.Readings.Select(r => new Reading(r.English, r.Request, QueryWriter.Write(r.Request), r.Messages))];
+        List<Reading> readings = [.. interpretation.Readings.Select(r => new Reading(r.English, r.Request, QueryWriter.Write(r.Request), r.Messages) { Words = r.Words })];
         return new Translation(
             interpretation.Outcome,
             interpretation.Request,
@@ -137,8 +137,10 @@ public sealed class SearchTranslator
     private static readonly Message NoEnglish = new(
         Severity.Warning, MessageCodes.NoEnglish, "No English was found that gives exactly this search, within the limits for its length and for the work to check it, so none is shown.", 0, 0, []);
 
-    private static RequestReading WithEnglish(RequestReading reading, string? english) =>
-        english is not null ? reading with { English = english } : reading with { Messages = [.. reading.Messages, NoEnglish] };
+    private RequestReading WithEnglish(RequestReading reading, string? english) =>
+        english is not null
+            ? reading with { English = english, Words = WordRoles.Find(english, [reading.Request], _vocabulary) }
+            : reading with { Messages = [.. reading.Messages, NoEnglish] };
 
     /// <summary>
     /// What a text gives, as <see cref="Interpret(string)"/> reads it, until it is certain that it is not only the expected

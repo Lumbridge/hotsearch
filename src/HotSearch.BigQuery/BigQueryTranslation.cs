@@ -22,7 +22,11 @@ public sealed record SqlQuery(string Readable, string Parameterized, IReadOnlyLi
 /// The messages of this reading that not every reading has. Its errors about the SQL are here too. With those of
 /// <see cref="BigQueryTranslation.Messages"/> they are everything about it.
 /// </param>
-public sealed record SqlReading(string English, SearchRequest Request, SqlQuery? Sql, IReadOnlyList<Message> Messages);
+public sealed record SqlReading(string English, SearchRequest Request, SqlQuery? Sql, IReadOnlyList<Message> Messages)
+{
+    /// <summary>The words of <see cref="English"/> that give a part of the search, in order. None when it is empty.</summary>
+    public IReadOnlyList<WordSpan> Words { get; init; } = [];
+}
 
 /// <summary>The result of translating English or a FHIR query into BigQuery SQL.</summary>
 /// <param name="Outcome">

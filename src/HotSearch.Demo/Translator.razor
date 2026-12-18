@@ -125,7 +125,7 @@
                         @if (reading.English.Length > 0)
                         {
                             <button type="button" class="phrase" data-reading="@(number <= 9 ? number : null)"
-                                    title="@(number <= 9 ? $"Alt+{number}" : null)" @onclick="() => Use(reading.English)">@reading.English</button>
+                                    title="@(number <= 9 ? $"Alt+{number}" : null)" @onclick="() => Use(reading.English)"><EnglishText Text="@reading.English" Colours="@reading.EnglishColours" /></button>
                         }
                         @if (reading.Query.Length > 0)
                         {
@@ -152,7 +152,7 @@
         <Messages Items="result.Messages" OnFix="Use" />
         @if (toQuery && result.English is { } otherWords)
         {
-            <p class="other-words">In other words: @otherWords</p>
+            <p class="other-words">In other words: <EnglishText Text="@otherWords" Colours="@result.EnglishColours" /></p>
         }
     </div>
 

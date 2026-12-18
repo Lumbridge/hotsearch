@@ -38,6 +38,25 @@ public class ColoursTests
     }
 
     [Fact]
+    public void Other_words_for_english_have_the_colours_of_the_query()
+    {
+        var workbench = new Workbench(FixedClock.Default) { Text = "patients with surname Smith" };
+
+        Assert.Equal("patients:path family name:name Smith:value", Show(workbench.Result.English!, workbench.Result.EnglishColours));
+    }
+
+    [Theory]
+    [InlineData(QueryForm.Readable)]
+    [InlineData(QueryForm.Sql)]
+    public void Each_meaning_has_the_colours_of_its_query(QueryForm form)
+    {
+        var workbench = new Workbench(FixedClock.Default) { Form = form, Text = "patients born after 01/02/1980" };
+
+        Assert.Equal(2, workbench.Result.Readings.Count);
+        Assert.All(workbench.Result.Readings, r => Assert.StartsWith("patients:path born:name after:prefix", Show(r.English, r.EnglishColours), StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void Sql_from_english_keeps_the_colours_of_the_english()
     {
         var workbench = new Workbench(FixedClock.Default) { Form = QueryForm.Sql, Text = "how many patients by gender" };

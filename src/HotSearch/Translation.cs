@@ -21,7 +21,11 @@ public enum Outcome
 /// The warnings and notes of this reading that not every reading has. With those of <see cref="Translation.Messages"/> they are
 /// everything about it.
 /// </param>
-public sealed record Reading(string English, SearchRequest Request, SearchQuery Query, IReadOnlyList<Message> Messages);
+public sealed record Reading(string English, SearchRequest Request, SearchQuery Query, IReadOnlyList<Message> Messages)
+{
+    /// <summary>The words of <see cref="English"/> that give a part of the search, in order. None when it is empty.</summary>
+    public IReadOnlyList<WordSpan> Words { get; init; } = [];
+}
 
 /// <summary>A query in English.</summary>
 /// <param name="English">
@@ -62,7 +66,11 @@ public sealed record Translation(
 /// The warnings and notes of this reading that not every reading has. With those of <see cref="Interpretation.Messages"/>
 /// they are everything about it.
 /// </param>
-public sealed record RequestReading(string English, SearchRequest Request, IReadOnlyList<Message> Messages);
+public sealed record RequestReading(string English, SearchRequest Request, IReadOnlyList<Message> Messages)
+{
+    /// <summary>The words of <see cref="English"/> that give a part of the search, in order. None when it is empty.</summary>
+    public IReadOnlyList<WordSpan> Words { get; init; } = [];
+}
 
 /// <summary>
 /// The requests that a text means, before they are written as FHIR queries. It is for an output such as SQL. A request

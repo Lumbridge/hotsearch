@@ -71,6 +71,23 @@ public class WordRoleTests
     [Fact]
     public void A_query_with_an_error_has_no_words() => Assert.Empty(R4.Explain("Nope?name=Smith").Words);
 
+    [Fact]
+    public void Each_reading_has_the_words_of_its_english()
+    {
+        var translation = R4.Translate("patients with surname Smith");
+        var reading = Assert.Single(translation.Readings);
+
+        Assert.Equal("patients:Type family name:Name Smith:Value", Show(reading.English, reading.Words));
+    }
+
+    [Fact]
+    public void Each_meaning_has_the_words_of_its_english()
+    {
+        var translation = R4.Translate("patients born after 01/02/1980");
+
+        Assert.All(translation.Readings, r => Assert.Contains("born:Name after:Prefix", Show(r.English, r.Words), StringComparison.Ordinal));
+    }
+
     private static string Show(string text, IReadOnlyList<WordSpan> words) =>
         string.Join(' ', words.Select(w => $"{text.Substring(w.Start, w.Length)}:{w.Role}"));
 }

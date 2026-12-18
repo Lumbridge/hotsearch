@@ -54,7 +54,11 @@ public sealed record Fix(string Label, string Text);
 public sealed record ShownMessage(Message Message, string Quote, IReadOnlyList<Fix> Fixes);
 
 /// <summary>One meaning of a text.</summary>
-public sealed record ShownReading(string English, string Query, IReadOnlyList<ShownMessage> Messages);
+public sealed record ShownReading(string English, string Query, IReadOnlyList<ShownMessage> Messages)
+{
+    /// <summary>Where the English has the colours of the query.</summary>
+    public IReadOnlyList<ColourSpan> EnglishColours { get; init; } = [];
+}
 
 /// <summary>Everything that the page shows about a text.</summary>
 /// <param name="Kind">What the text gave.</param>
@@ -94,7 +98,7 @@ public sealed record Result(
     /// </summary>
     public IReadOnlyList<ColourSpan> Colours { get; init; } = [];
 
-    /// <summary>Where the English of a query has the colours of the query. Empty when there is no such English.</summary>
+    /// <summary>Where <see cref="English"/> has the colours of the query. Empty when there is no English.</summary>
     public IReadOnlyList<ColourSpan> EnglishColours { get; init; } = [];
 }
 
@@ -355,12 +359,16 @@ public sealed class Workbench(TimeProvider? clock = null)
                     var english = toQuery ? (SaysTheSame(reading.English) ? null : reading.English) : reading.English;
                     return new Result(ResultKind.Done, translation.Sql!.Readable, english, Shown(shown.Concat(reading.Messages)), [], marks, isChecked, found)
                     {
+                        EnglishColours = english is null ? [] : Colours.OfWords(reading.Words),
                         Other = toQuery ? (Reads(query.Readable, query) ? query.Readable : query.Encoded) : reading.English,
                         ResourceType = TypeOf(request),
                     };
 
                 case Outcome.Ambiguous:
-                    var readings = translation.Readings.Select(r => new ShownReading(r.English, r.Sql?.Readable ?? "", Shown(r.Messages)));
+                    var readings = translation.Readings.Select(r => new ShownReading(r.English, r.Sql?.Readable ?? "", Shown(r.Messages))
+                    {
+                        EnglishColours = Colours.OfWords(r.Words),
+                    });
                     return new Result(ResultKind.Ambiguous, null, null, Shown(shown), [.. readings], marks, false, [])
                     {
                         ResourceType = TypeOf(translation.Readings[0].Request),
@@ -387,15 +395,20 @@ public sealed class Workbench(TimeProvider? clock = null)
                 var query = translation.Query!;
                 var english = translation.Readings[0].English;
                 var (isChecked, found) = Check(translation.Request!, Form == QueryForm.Post);
-                return new Result(ResultKind.Done, Write(query), SaysTheSame(english) ? null : english, Shown(translation.Messages), [], marks, isChecked, found)
+                var otherWords = SaysTheSame(english) ? null : english;
+                return new Result(ResultKind.Done, Write(query), otherWords, Shown(translation.Messages), [], marks, isChecked, found)
                 {
+                    EnglishColours = otherWords is null ? [] : Colours.OfWords(translation.Readings[0].Words),
                     Other = Reads(query.Readable, query) ? query.Readable : query.Encoded,
                     Search = query,
                     ResourceType = TypeOf(translation.Request!),
                 };
 
             case Outcome.Ambiguous:
-                var readings = translation.Readings.Select(r => new ShownReading(r.English, Write(r.Query), Shown(r.Messages)));
+                var readings = translation.Readings.Select(r => new ShownReading(r.English, Write(r.Query), Shown(r.Messages))
+                {
+                    EnglishColours = Colours.OfWords(r.Words),
+                });
                 return new Result(ResultKind.Ambiguous, null, null, Shown(translation.Messages), [.. readings], marks, false, [])
                 {
                     ResourceType = TypeOf(translation.Readings[0].Request),
