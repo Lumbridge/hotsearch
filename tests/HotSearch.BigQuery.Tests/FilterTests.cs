@@ -130,7 +130,7 @@ public class FilterTests
 
     [Fact]
     public void A_test_the_table_does_not_have_has_no_sql() =>
-        Assert.Equal("_filter has no SQL for eq on gender.", NotInSql("Patient?_filter=gender eq male").Text);
+        Assert.Equal("_filter has no SQL for po on gender.", NotInSql("Patient?_filter=gender po male").Text);
 
     [Fact]
     public void A_chain_has_no_sql_yet() =>
@@ -138,7 +138,84 @@ public class FilterTests
 
     [Fact]
     public void A_test_with_no_sql_under_or_fails_the_whole_filter() =>
-        NotInSql("Patient?_filter=name sw \"Smith\" or gender eq male");
+        NotInSql("Patient?_filter=name sw \"Smith\" or gender ss male");
+
+    [Fact]
+    public void String_eq_folds_case_and_accents()
+    {
+        var where = Where("Patient?_filter=family eq \"Zoë\"");
+        Assert.Contains("EXISTS (SELECT 1 FROM UNNEST(t.name) AS c1 WHERE ", where, StringComparison.Ordinal);
+        Assert.Contains(
+            @"LOWER(REGEXP_REPLACE(NORMALIZE(c1.family, NFD), r'\pM', '')) = LOWER(REGEXP_REPLACE(NORMALIZE('Zoë', NFD), r'\pM', ''))",
+            where,
+            StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void String_ew()
+    {
+        var where = Where("Patient?_filter=family ew \"son\"");
+        Assert.Contains(
+            @"ENDS_WITH(LOWER(REGEXP_REPLACE(NORMALIZE(c1.family, NFD), r'\pM', '')), LOWER(REGEXP_REPLACE(NORMALIZE('son', NFD), r'\pM', '')))",
+            where,
+            StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void String_ne_on_each_part_of_a_name()
+    {
+        var where = Where("Patient?_filter=name ne \"Smith\"");
+        Assert.Contains(
+            @"LOWER(REGEXP_REPLACE(NORMALIZE(c1.family, NFD), r'\pM', '')) <> LOWER(REGEXP_REPLACE(NORMALIZE('Smith', NFD), r'\pM', ''))",
+            where,
+            StringComparison.Ordinal);
+        Assert.Contains("UNNEST(c1.given) AS c2 WHERE LOWER(REGEXP_REPLACE(NORMALIZE(c2, NFD)", where, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Token_eq_ignores_case()
+    {
+        Assert.Equal("LOWER(t.gender) = LOWER('male')", Where("Patient?_filter=gender eq male"));
+        Assert.Contains(
+            "LOWER(c1.system) = LOWER('http://snomed.info/sct') AND LOWER(c1.code) = LOWER('44054006')",
+            Where("Condition?_filter=code eq snomed|44054006"),
+            StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void English_or_with_a_token()
+    {
+        var translation = Sql.English("patients with gender male or born after 1980");
+        Assert.True(translation.Outcome == Outcome.Success, string.Join(" ", translation.Messages.Select(m => m.Text)));
+        Assert.NotNull(translation.Sql);
+    }
+
+    [Fact]
+    public void Id_keeps_its_case() =>
+        Assert.Contains("t.id = 'Ab1'", Where("Patient?_filter=_id eq Ab1"), StringComparison.Ordinal);
+
+    // Review Focus: ne needs a value. A patient with no gender does not match.
+    [Fact]
+    public void Ne_needs_a_value() =>
+        Assert.Equal(
+            "(t.gender IS NOT NULL AND NOT IFNULL(LOWER(t.gender) = LOWER('male'), FALSE))",
+            Where("Patient?_filter=gender ne male"));
+
+    // Review Focus: a condition with codings A and B matches code ne A.
+    [Fact]
+    public void Ne_matches_another_coding() =>
+        Assert.Contains(
+            "EXISTS (SELECT 1 FROM UNNEST(t.code.coding) AS c1 WHERE NOT IFNULL(LOWER(c1.code) = LOWER('44054006'), FALSE))",
+            Where("Condition?_filter=code ne 44054006"),
+            StringComparison.Ordinal);
+
+    [Fact]
+    public void Uri_ne()
+    {
+        Assert.Contains("t.url <> 'http://a'", Where("ValueSet?_filter=url ne http://a"), StringComparison.Ordinal);
+        Assert.Equal(Where("ValueSet?url=http://a"), Where("ValueSet?_filter=url eq http://a"));
+        Assert.StartsWith("_filter has no SQL for sw on url.", NotInSql("ValueSet?_filter=url sw http://a").Text);
+    }
 
     [Fact]
     public void Deep_brackets()

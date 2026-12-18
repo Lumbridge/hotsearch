@@ -432,6 +432,11 @@ open.
   value then passes it as in FHIR. A pair of type and operator with no SQL is an error, `not-in-sql`. Its message names
   the operator and the parameter and no value. The core's warnings about servers that do not support `_filter` are
   left out of SQL. The `loinc`, `snomed`, `rxnorm` and `ucum` systems stand for their URLs.
+- **R243** In `_filter` a token is compared with case ignored, except the resource id. A string `eq`, `ne` and `ew`
+  fold case and accents as a string search does. `ne` is "an item has an unequal value": a record with no value does
+  not match. In a CodeableConcept the item is a coding. A uri `eq` is the uri search and a uri `ne` is unequal text.
+  The `_filter` page has no column for uris. Their other operators have no SQL. String order operators, `co` on
+  numbers, terminology operators and composites have no SQL.
 
 ## Tests
 

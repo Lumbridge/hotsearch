@@ -20,6 +20,10 @@ namespace HotSearch.BigQuery.Writing;
 /// form on both sides.
 /// </para>
 /// <para>
+/// In <c>_filter</c>, <c>eq</c>, <c>ne</c> and <c>ew</c> fold both sides the same way (R243). <c>ne</c> is "a value
+/// is unequal". A value that is not there is not unequal. Its test is NULL and never matches.
+/// </para>
+/// <para>
 /// <c>phonetic</c> needs a sounds-like match. SQL has none that the specification names. It gives an error. A type
 /// that the writer does not know gives an error too. It never gives a wider match.
 /// </para>
@@ -31,6 +35,9 @@ internal static class StringSql
         StartsWith,
         Exact,
         Contains,
+        Equal,
+        NotEqual,
+        EndsWith,
     }
 
     // The string parts of a HumanName and an Address as the search page lists them. A star means that it repeats.
@@ -54,7 +61,29 @@ internal static class StringSql
         }
 
         var name = criterion.Modifier is null ? criterion.Code : $"{criterion.Code}:{ModifierName(criterion.Modifier.Value)}";
-        if (Problem(path.Type, mode.Value, criterion) is { } problem)
+        return Write(context, row, path, criterion, mode.Value, name, sql);
+    }
+
+    /// <summary>Writes a <c>_filter</c> operator that no string search has: <c>eq</c>, <c>ne</c> or <c>ew</c>.</summary>
+    /// <returns>False after adding an error.</returns>
+    internal static bool TryWriteFilter(WriterContext context, string row, ColumnPath path, ParameterCriterion criterion, FilterOperator op, SqlText sql)
+    {
+        Mode? mode = op switch
+        {
+            FilterOperator.Eq => Mode.Equal,
+            FilterOperator.Ne => Mode.NotEqual,
+            FilterOperator.Ew => Mode.EndsWith,
+            _ => null,
+        };
+        return mode is null
+            ? context.Error(BigQueryMessageCodes.NotInSql, $"{criterion.Code} has no SQL.")
+            : Write(context, row, path, criterion, mode.Value, criterion.Code, sql);
+    }
+
+    // Writes the condition in a mode. The name is the parameter and modifier that the messages name.
+    private static bool Write(WriterContext context, string row, ColumnPath path, ParameterCriterion criterion, Mode mode, string name, SqlText sql)
+    {
+        if (Problem(path.Type, mode, criterion) is { } problem)
         {
             return context.Error(BigQueryMessageCodes.NotInSql, $"{name} has no SQL. {problem}");
         }
@@ -65,13 +94,13 @@ internal static class StringSql
             switch (path.Type)
             {
                 case "HumanName":
-                    Parts(context, sql, leafRow, field, HumanNameParts, mode.Value, values);
+                    Parts(context, sql, leafRow, field, HumanNameParts, mode, values);
                     break;
                 case "Address":
-                    Parts(context, sql, leafRow, field, AddressParts, mode.Value, values);
+                    Parts(context, sql, leafRow, field, AddressParts, mode, values);
                     break;
                 default:
-                    PathWalk.Alternatives(sql, values, v => Test(context, sql, leafRow, field, mode.Value, v));
+                    PathWalk.Alternatives(sql, values, v => Test(context, sql, leafRow, field, mode, v));
                     break;
             }
         });
@@ -202,6 +231,18 @@ internal static class StringSql
                 break;
             case Mode.Contains:
                 ContainsFolded(sql, s => context.Column(s, row, field), value);
+                break;
+            case Mode.Equal or Mode.NotEqual:
+                Folded(sql, s => context.Column(s, row, field));
+                sql.Sql(mode == Mode.Equal ? " = " : " <> ");
+                Folded(sql, s => s.Value(value, SqlType.String));
+                break;
+            case Mode.EndsWith:
+                sql.Sql("ENDS_WITH(");
+                Folded(sql, s => context.Column(s, row, field));
+                sql.Sql(", ");
+                Folded(sql, s => s.Value(value, SqlType.String));
+                sql.Sql(")");
                 break;
             default:
                 StartsWithFolded(sql, s => context.Column(s, row, field), value);

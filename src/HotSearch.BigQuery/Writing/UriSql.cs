@@ -19,6 +19,11 @@ namespace HotSearch.BigQuery.Writing;
 /// not say where a version prefix ends (whether <c>|1</c> matches <c>|10</c>). <c>:above</c> on a canonical has no SQL
 /// because R4 does not define it.
 /// </para>
+/// <para>
+/// In <c>_filter</c>, <c>eq</c> is the plain search. <c>ne</c> is <c>&lt;column&gt; &lt;&gt; &lt;value&gt;</c> on each
+/// item. A record with no value does not match. The <c>_filter</c> page has no column for uris. Its other operators
+/// have no SQL (R243).
+/// </para>
 /// </remarks>
 internal static class UriSql
 {
@@ -35,6 +40,19 @@ internal static class UriSql
         }
 
         var name = criterion.Modifier is null ? criterion.Code : $"{criterion.Code}:{ModifierName(criterion.Modifier.Value)}";
+        return Write(context, row, path, criterion, criterion.Modifier, false, name, sql);
+    }
+
+    /// <summary>Writes a <c>_filter</c> <c>eq</c> or <c>ne</c>.</summary>
+    /// <returns>False after adding an error.</returns>
+    internal static bool TryWriteFilter(WriterContext context, string row, ColumnPath path, ParameterCriterion criterion, FilterOperator op, SqlText sql) =>
+        op is FilterOperator.Eq or FilterOperator.Ne
+            ? Write(context, row, path, criterion, null, op == FilterOperator.Ne, criterion.Code, sql)
+            : context.Error(BigQueryMessageCodes.NotInSql, $"{criterion.Code} has no SQL.");
+
+    // Writes the condition with a modifier or as unequal. The name is the parameter and modifier that the messages name.
+    private static bool Write(WriterContext context, string row, ColumnPath path, ParameterCriterion criterion, Modifier? modifier, bool unequal, string name, SqlText sql)
+    {
         if (!Searches(path.Type))
         {
             return context.Error(BigQueryMessageCodes.NotInSql, $"{name} has no SQL. SQL cannot search its {path.Type} values.");
@@ -52,17 +70,20 @@ internal static class UriSql
         }
 
         var versions = path.Type == "canonical";
-        var modifier = criterion.Modifier;
         PathWalk.Write(context, sql, row, path.Steps, (leafRow, field) =>
-            PathWalk.Alternatives(sql, values, v => Test(context, sql, leafRow, field, modifier, v, versions)));
+            PathWalk.Alternatives(sql, values, v => Test(context, sql, leafRow, field, modifier, unequal, v, versions)));
         return true;
     }
 
-    private static void Test(WriterContext context, SqlText sql, string row, string field, Modifier? modifier, string value, bool versions)
+    private static void Test(WriterContext context, SqlText sql, string row, string field, Modifier? modifier, bool unequal, string value, bool versions)
     {
         void Column() => context.Column(sql, row, field);
         switch (modifier)
         {
+            case null when unequal:
+                Column();
+                sql.Sql(" <> ").Value(value, SqlType.String);
+                break;
             case null:
                 Column();
                 sql.Sql(" = ").Value(value, SqlType.String);

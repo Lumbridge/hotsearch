@@ -32,6 +32,13 @@ internal static class FilterSql
             [(ParameterType.String, FilterOperator.Sw)] = Plain,
             [(ParameterType.String, FilterOperator.Co)] = new(Modifier.Contains),
             [(ParameterType.Reference, FilterOperator.Re)] = Plain,
+            [(ParameterType.String, FilterOperator.Eq)] = Filter(StringSql.TryWriteFilter, FilterOperator.Eq),
+            [(ParameterType.String, FilterOperator.Ne)] = Filter(StringSql.TryWriteFilter, FilterOperator.Ne),
+            [(ParameterType.String, FilterOperator.Ew)] = Filter(StringSql.TryWriteFilter, FilterOperator.Ew),
+            [(ParameterType.Token, FilterOperator.Eq)] = Filter(TokenSql.TryWriteFilter, FilterOperator.Eq),
+            [(ParameterType.Token, FilterOperator.Ne)] = Filter(TokenSql.TryWriteFilter, FilterOperator.Ne),
+            [(ParameterType.Uri, FilterOperator.Eq)] = Filter(UriSql.TryWriteFilter, FilterOperator.Eq),
+            [(ParameterType.Uri, FilterOperator.Ne)] = Filter(UriSql.TryWriteFilter, FilterOperator.Ne),
         };
         FilterOperator[] prefixes =
         [
@@ -50,6 +57,12 @@ internal static class FilterSql
 
         return ways;
     }
+
+    // A way that writes an operator that no search has. The writer takes the operator.
+    private static Way Filter(FilterWriter write, FilterOperator op) =>
+        new(null, (context, row, path, criterion, sql) => write(context, row, path, criterion, op, sql));
+
+    private delegate bool FilterWriter(WriterContext context, string row, ColumnPath path, ParameterCriterion criterion, FilterOperator op, SqlText sql);
 
     // An item of the walk: an expression with its count of NOTs above it, or text to write.
     private readonly record struct Item(FilterExpression? Expression, int Nots, string? Text);
@@ -151,6 +164,7 @@ internal static class FilterSql
         (ParameterType.Composite, _) => "The _filter page gives no form for a composite value.",
         (ParameterType.String, FilterOperator.Gt or FilterOperator.Lt or FilterOperator.Ge or FilterOperator.Le) =>
             "The _filter page does not say how to order strings.",
+        (ParameterType.Uri, _) => "The _filter page has no column for uris.",
         (ParameterType.Number or ParameterType.Quantity, FilterOperator.Co) =>
             "It needs the precision of the stored value. A FLOAT64 does not keep it.",
         _ => null,

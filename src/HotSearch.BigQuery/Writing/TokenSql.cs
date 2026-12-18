@@ -22,6 +22,12 @@ namespace HotSearch.BigQuery.Writing;
 /// <para>
 /// <c>:not</c> is the complement of the match. A record with no value at the path passes.
 /// </para>
+/// <para>
+/// In <c>_filter</c>, <c>eq</c> and <c>ne</c> ignore case in every code, value and system (R243). The id of the
+/// resource keeps its case. <c>ne</c> is "an item has an unequal value". Each item is
+/// <c>NOT IFNULL(&lt;its eq test&gt;, FALSE)</c>. A single column also needs a value. In a CodeableConcept the item is
+/// a coding.
+/// </para>
 /// </remarks>
 internal static class TokenSql
 {
@@ -31,6 +37,8 @@ internal static class TokenSql
         Not,
         Text,
         OfType,
+        FilterEqual,
+        FilterNotEqual,
     }
 
     /// <summary>Writes the condition for one column path.</summary>
@@ -52,6 +60,21 @@ internal static class TokenSql
 
         var name = criterion.Modifier is null ? criterion.Code : criterion.Code + ":" + ModifierName(criterion.Modifier.Value);
         return Write(context, row, path, criterion, mode.Value, name, sql);
+    }
+
+    /// <summary>Writes a <c>_filter</c> <c>eq</c> or <c>ne</c>. Both ignore case.</summary>
+    /// <returns>False after adding an error.</returns>
+    internal static bool TryWriteFilter(WriterContext context, string row, ColumnPath path, ParameterCriterion criterion, FilterOperator op, SqlText sql)
+    {
+        Mode? mode = op switch
+        {
+            FilterOperator.Eq => Mode.FilterEqual,
+            FilterOperator.Ne => Mode.FilterNotEqual,
+            _ => null,
+        };
+        return mode is null
+            ? context.Error(BigQueryMessageCodes.NotInSql, $"{criterion.Code} has no SQL.")
+            : Write(context, row, path, criterion, mode.Value, criterion.Code, sql);
     }
 
     /// <summary>
@@ -81,9 +104,12 @@ internal static class TokenSql
         }
 
         var steps = path.Steps;
-        // The id of the resource is always case sensitive. The other strings are not (R4, token search).
+        // The id of the resource is always case sensitive. The other strings are not (R4, token search). In _filter
+        // no code, value or system is (R243).
         var exactId = steps is [{ Name: "id", Repeats: false }];
-        var writer = new Writer(context, path.Type, mode, criterion.Values, sql, ignoreCase: path.Type == "string" && !exactId);
+        var filter = mode is Mode.FilterEqual or Mode.FilterNotEqual;
+        var ignoreCase = !exactId && (filter ? path.Type != "boolean" : path.Type == "string");
+        var writer = new Writer(context, path.Type, mode, criterion.Values, sql, ignoreCase);
 
         // An EXISTS on its own is TRUE or FALSE. Any other form can be NULL for a record with no value. A step
         // condition outside an UNNEST is written before the EXISTS. The text is then no longer one term.
@@ -247,26 +273,57 @@ internal static class TokenSql
                     Alternatives(v => OfType(row, field, (TypedIdentifierValue)v));
                     break;
                 case (_, "CodeableConcept"):
-                    Concept(row, field, Coding);
+                    Concept(row, field, (r, f) => Item(r, f, () => Coding(r, f)));
                     break;
                 case (_, "Coding"):
-                    Alternatives(v => SystemAndCode(row, field, "system", "code", (TokenValue)v));
+                    Item(row, field, () => Alternatives(v => SystemAndCode(row, field, "system", "code", (TokenValue)v)));
                     break;
                 case (_, "Identifier" or "ContactPoint"):
-                    Alternatives(v => SystemAndCode(row, field, "system", "value", (TokenValue)v));
+                    Item(row, field, () => Alternatives(v => SystemAndCode(row, field, "system", "value", (TokenValue)v)));
                     break;
                 case (_, "boolean"):
-                    Alternatives(v => context.Column(sql, row, field).Sql(((TokenValue)v).Code == "true" ? " = TRUE" : " = FALSE"));
-                    break;
-                case (_, "string") when ignoreCase:
-                    Alternatives(v =>
-                    {
-                        context.Column(sql.Sql("LOWER("), row, field).Sql(") = LOWER(").Value(((TokenValue)v).Code!, SqlType.String).Sql(")");
-                    });
+                    Item(row, field, () => Alternatives(v => context.Column(sql, row, field).Sql(((TokenValue)v).Code == "true" ? " = TRUE" : " = FALSE")));
                     break;
                 default:
-                    Alternatives(v => context.Column(sql, row, field).Sql(" = ").Value(((TokenValue)v).Code!, SqlType.String));
+                    Item(row, field, () => Alternatives(v => Equal(row, field, ((TokenValue)v).Code!)));
                     break;
+            }
+        }
+
+        // One item: its eq test. For a filter ne it is NOT IFNULL(eq, FALSE). A column that is not the item of an
+        // UNNEST also needs a value. A record with no value has no item that is unequal.
+        private void Item(string row, string field, Action eq)
+        {
+            if (mode != Mode.FilterNotEqual)
+            {
+                eq();
+                return;
+            }
+
+            if (field.Length > 0)
+            {
+                context.Column(sql.Sql("("), row, field).Sql(" IS NOT NULL AND ");
+            }
+
+            sql.Sql("NOT IFNULL(");
+            eq();
+            sql.Sql(", FALSE)");
+            if (field.Length > 0)
+            {
+                sql.Sql(")");
+            }
+        }
+
+        // A column equals a value. Both sides are in lower case when case is ignored.
+        private void Equal(string row, string field, string value)
+        {
+            if (ignoreCase)
+            {
+                context.Column(sql.Sql("LOWER("), row, field).Sql(") = LOWER(").Value(value, SqlType.String).Sql(")");
+            }
+            else
+            {
+                context.Column(sql, row, field).Sql(" = ").Value(value, SqlType.String);
             }
         }
 
@@ -332,7 +389,7 @@ internal static class TokenSql
                 }
                 else
                 {
-                    context.Column(sql, row, column).Sql(" = ").Value(system, SqlType.String);
+                    Equal(row, column, system);
                 }
 
                 wrote = true;
@@ -345,7 +402,7 @@ internal static class TokenSql
                     sql.Sql(" AND ");
                 }
 
-                context.Column(sql, row, Join(field, codeName)).Sql(" = ").Value(code, SqlType.String);
+                Equal(row, Join(field, codeName), code);
             }
         }
 
