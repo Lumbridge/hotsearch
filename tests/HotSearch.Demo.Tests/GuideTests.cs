@@ -2,13 +2,11 @@ namespace HotSearch.Demo.Tests;
 
 public class GuideTests
 {
-    private static IEnumerable<GuideExample> All => Guide.Sections.SelectMany(s => s.Examples).Prepend(Guide.First);
-
-    public static TheoryData<string> Texts => [.. All.Select(e => e.Text)];
+    public static TheoryData<string> Texts => [.. Guide.All.Select(e => e.Text)];
 
     private static (GuideExample Example, Workbench Workbench) Load(string text)
     {
-        var example = All.Single(e => e.Text == text);
+        var example = Guide.All.Single(e => e.Text == text);
         var workbench = new Workbench(FixedClock.Default);
         workbench.Load(example);
         return (example, workbench);
@@ -27,17 +25,6 @@ public class GuideTests
             ResultKind.Ambiguous => $"{result.Readings.Count} readings",
             _ => result.Messages[0].Message.Code,
         });
-    }
-
-    [Fact]
-    public void A_section_that_shows_messages_has_one_for_each_example()
-    {
-        foreach (var example in Guide.Sections.Where(s => s.ShowsMessages).SelectMany(s => s.Examples))
-        {
-            var result = Load(example.Text).Workbench.Result;
-
-            Assert.True(result.Messages.Count + result.ServerMessages.Count > 0, example.Text);
-        }
     }
 
     [Theory]
@@ -98,32 +85,49 @@ public class GuideTests
     }
 
     [Fact]
-    public void Loading_an_example_sets_every_choice_but_the_form()
+    public void An_example_sets_the_version_and_the_google_check_only_when_it_needs_them()
     {
         var workbench = new Workbench(FixedClock.Default) { CheckGoogle = true, Version = FhirVersion.R5, Form = QueryForm.Encoded };
 
         workbench.Load(new GuideExample("patients", "Patient"));
+        Assert.Equal((true, FhirVersion.R5, QueryForm.Encoded), (workbench.CheckGoogle, workbench.Version, workbench.Form));
 
-        Assert.Equal((false, FhirVersion.R4, QueryForm.Encoded), (workbench.CheckGoogle, workbench.Version, workbench.Form));
+        workbench = new Workbench(FixedClock.Default);
+        workbench.Load(new GuideExample("patients", "Patient", Version: FhirVersion.Stu3, CheckGoogle: true));
+        Assert.Equal((true, FhirVersion.Stu3), (workbench.CheckGoogle, workbench.Version));
     }
 
     [Fact]
-    public void Each_section_has_its_own_id()
+    public void The_try_list_does_what_its_labels_say()
     {
-        var ids = Guide.Sections.Select(s => s.Id).ToList();
+        Assert.Equal(8, Guide.Try.Count);
+        Assert.All(Guide.Try, e => Assert.Equal((FhirVersion.R4, false), (e.Version, e.CheckGoogle)));
+        Assert.All(Guide.Try, e => Assert.False(string.IsNullOrWhiteSpace(e.Shows)));
+        Result Of(string shows) => Load(Guide.Try.Single(e => e.Shows == shows).Text).Workbench.Result;
 
-        Assert.Equal("find-records", ids[0]);
-        Assert.Equal(ids.Count, ids.Distinct().Count());
-        Assert.All(ids, id => Assert.Matches("^[a-z0-9]+(-[a-z0-9]+)*$", id));
+        Assert.Contains(Of("a warning").Messages, m => m.Message.Severity == Severity.Warning);
+        Assert.Equal(2, Of("two meanings").Readings.Count);
+        Assert.NotEmpty(Of("a slip with a fix").Messages[0].Fixes);
+        Assert.Equal(Direction.ToEnglish, Guide.Try.Single(e => e.Shows == "read a query").Direction);
+        Assert.Equal("breakdown-needs-sql", Of("needs BigQuery SQL").Messages[0].Message.Code);
     }
 
     [Fact]
-    public void Each_example_has_its_own_id()
-    {
-        var ids = Guide.Sections.SelectMany(s => s.Examples).Select(Guide.IdOf).ToList();
+    public void No_text_is_in_the_guide_twice() =>
+        Assert.Equal(Guide.All.Count(), Guide.All.Select(e => e.Text).Distinct().Count());
 
-        Assert.Equal("find-records-1", ids[0]);
-        Assert.Equal(ids.Count, ids.Distinct().Count());
-        Assert.Null(Guide.IdOf(Guide.First));
+    [Fact]
+    public void More_has_five_groups_of_27_examples()
+    {
+        Assert.Equal(5, Guide.More.Count);
+        Assert.Equal(27, Guide.More.Sum(g => g.Examples.Count));
+    }
+
+    [Fact]
+    public void A_tag_names_what_an_example_needs()
+    {
+        Assert.Null(new GuideExample("a", "b").Tag);
+        Assert.Equal("STU3", new GuideExample("a", "b", Version: FhirVersion.Stu3).Tag);
+        Assert.Equal("R5 · Google check", new GuideExample("a", "b", Version: FhirVersion.R5, CheckGoogle: true).Tag);
     }
 }

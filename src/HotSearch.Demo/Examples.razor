@@ -95,6 +95,9 @@
         {
             foreach (var example in section.Examples)
             {
+                // Load keeps the version and the Google check of the example before. Each example here has its own.
+                bench.Version = example.Version;
+                bench.CheckGoogle = example.CheckGoogle;
                 bench.Load(example);
                 _results[example] = bench.Result;
                 await Task.Delay(1);

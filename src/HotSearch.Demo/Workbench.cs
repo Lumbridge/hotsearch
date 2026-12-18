@@ -169,13 +169,24 @@ public sealed class Workbench(TimeProvider? clock = null)
             : _translators[Version] = new SearchTranslator(
                 Version, new TranslatorOptions { Clock = clock ?? TimeProvider.System, MaxTextLength = MaxTextLength });
 
-    /// <summary>Puts an example in the translator. The form of the query stays as it is.</summary>
+    /// <summary>
+    /// Puts an example in the translator. It sets the version or turns on the Google check only when the example needs
+    /// it. The other choices stay as a person made them.
+    /// </summary>
     public void Load(GuideExample example)
     {
         ArgumentNullException.ThrowIfNull(example);
         Direction = example.Direction;
-        Version = example.Version;
-        CheckGoogle = example.CheckGoogle;
+        if (example.Version != FhirVersion.R4)
+        {
+            Version = example.Version;
+        }
+
+        if (example.CheckGoogle)
+        {
+            CheckGoogle = true;
+        }
+
         Text = example.Text;
     }
 
