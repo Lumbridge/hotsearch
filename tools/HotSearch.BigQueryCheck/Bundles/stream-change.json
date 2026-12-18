@@ -1,0 +1,47 @@
+{
+  "resourceType": "Bundle",
+  "type": "transaction",
+  "entry": [
+    {
+      "resource": {
+        "resourceType": "Patient",
+        "id": "s1",
+        "meta": {
+          "tag": [
+            {
+              "system": "http://example.org/tags",
+              "code": "test"
+            }
+          ]
+        },
+        "identifier": [
+          {
+            "system": "https://fhir.nhs.uk/Id/nhs-number",
+            "value": "9000000017"
+          }
+        ],
+        "name": [
+          {
+            "use": "official",
+            "family": "Streamchanged",
+            "given": [
+              "Alex"
+            ]
+          }
+        ],
+        "gender": "female",
+        "birthDate": "1980-02-03"
+      },
+      "request": {
+        "method": "PUT",
+        "url": "Patient/s1"
+      }
+    },
+    {
+      "request": {
+        "method": "DELETE",
+        "url": "Patient/s2"
+      }
+    }
+  ]
+}

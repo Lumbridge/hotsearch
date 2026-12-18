@@ -9,12 +9,20 @@ const string Usage = """
     Usage: HotSearch.BigQueryCheck <command> [options]
     All commands take --project <id> --location <region>.
 
-      create-store --dataset <healthcare dataset> --store <fhir store>
-          Creates an R4 FHIR store with FHIRPath validation off. It fails if the store already exists.
+      create-store --dataset <healthcare dataset> --store <fhir store> [--version STU3|R4|R5]
+          Creates a FHIR store with FHIRPath validation off. The version is R4 when left out.
+          It fails if the store already exists.
       load --dataset <healthcare dataset> --store <fhir store> --bundle <file>
           Posts a transaction bundle to the store.
       export --dataset <healthcare dataset> --store <fhir store> --to <bigquery dataset>
           Creates the BigQuery dataset if missing. Exports with the ANALYTICS_V2 schema. Waits for the end.
+      stream --dataset <healthcare dataset> --store <fhir store> --to <bigquery dataset>
+          Creates the BigQuery dataset if missing. Sets one stream config on the store: every resource type
+          with the ANALYTICS_V2 schema and recursion depth 2. Prints the config that the store returns.
+      history --to <bigquery dataset> --type <resource type>
+          Reads the table of the type and each view whose name starts with the type. Prints one line for each row:
+          id, meta.versionId, meta.lastUpdated, the system and code of each meta.tag and commitTimestamp.
+          Use it on synthetic data only. It keeps nothing.
       columns --to <bigquery dataset> --out <csv>
           Writes table_name,field_path,data_type for every column of the dataset.
       dry-run --to <bigquery dataset> --queries <file>[,<file>...] [--out <tsv>] [--mapping <file>] [--samples no]
@@ -49,6 +57,8 @@ var required = args[0] switch
     "create-store" => new[] { "project", "location", "dataset", "store" },
     "load" => ["project", "location", "dataset", "store", "bundle"],
     "export" => ["project", "location", "dataset", "store", "to"],
+    "stream" => ["project", "location", "dataset", "store", "to"],
+    "history" => ["project", "location", "to", "type"],
     "columns" => ["project", "location", "to", "out"],
     "dry-run" => ["project", "location", "to", "queries"],
     "rows" => ["project", "location", "to", "cases"],
@@ -57,6 +67,7 @@ var required = args[0] switch
 };
 string[] optional = args[0] switch
 {
+    "create-store" => ["version"],
     "dry-run" => ["out", "mapping", "samples"],
     "compare" => ["out"],
     "rows" => ["mapping"],
@@ -100,6 +111,8 @@ try
         "create-store" => run.CreateStoreAsync(),
         "load" => run.LoadAsync(),
         "export" => run.ExportAsync(),
+        "stream" => run.StreamAsync(),
+        "history" => run.HistoryAsync(),
         "dry-run" => run.DryRunAsync(),
         "rows" => run.RowsAsync(),
         "compare" => run.CompareAsync(),
@@ -122,6 +135,7 @@ internal sealed partial class Commands(Dictionary<string, string> options)
 {
     private const string Healthcare = "https://healthcare.googleapis.com/v1";
     private const string BigQuery = "https://bigquery.googleapis.com/bigquery/v2";
+    private static readonly JsonSerializerOptions Indented = new() { WriteIndented = true };
 
     // Names are checked before any token or network call.
     public void Validate()
@@ -142,6 +156,13 @@ internal sealed partial class Commands(Dictionary<string, string> options)
         {
             _ = Target;
         }
+
+        if (options.ContainsKey("type"))
+        {
+            _ = ResourceType;
+        }
+
+        _ = Version;
     }
 
     private string Project => Checked("project", ProjectName());
@@ -149,6 +170,11 @@ internal sealed partial class Commands(Dictionary<string, string> options)
     private string Dataset => Checked("dataset", Segment());
     private string Store => Checked("store", Segment());
     private string Target => Checked("to", BigQueryName());
+    private string ResourceType => Checked("type", TypeName());
+
+    private string Version => options.GetValueOrDefault("version", "R4") is "STU3" or "R4" or "R5"
+        ? options.GetValueOrDefault("version", "R4")
+        : throw new CheckException("The value of --version must be STU3, R4 or R5.");
 
     private string StorePath =>
         $"projects/{Uri.EscapeDataString(Project)}/locations/{Uri.EscapeDataString(Location)}"
@@ -174,7 +200,7 @@ internal sealed partial class Commands(Dictionary<string, string> options)
 
         var body = JsonSerializer.Serialize(new Dictionary<string, object>
         {
-            ["version"] = "R4",
+            ["version"] = Version,
             ["enableUpdateCreate"] = true,
             ["disableReferentialIntegrity"] = true,
             ["validationConfig"] = new Dictionary<string, object> { ["disableFhirpathValidation"] = true },
@@ -194,7 +220,7 @@ internal sealed partial class Commands(Dictionary<string, string> options)
             }
         }
 
-        Console.WriteLine("FHIR store created (R4).");
+        Console.WriteLine($"FHIR store created ({Version}).");
     }
 
     public async Task LoadAsync()
@@ -308,6 +334,169 @@ internal sealed partial class Commands(Dictionary<string, string> options)
         }
     }
 
+    // Sets one stream config. Every type goes to the dataset with the ANALYTICS_V2 schema.
+    public async Task StreamAsync()
+    {
+        var token = await Google.TokenAsync();
+        var projectId = Uri.EscapeDataString(Project);
+        var datasetId = Target;
+        var (status, found) = await Google.TrySendAsync(
+            token, HttpMethod.Get, $"{BigQuery}/projects/{projectId}/datasets/{datasetId}");
+        using (found)
+        {
+            if (status == 404)
+            {
+                var create = JsonSerializer.Serialize(new Dictionary<string, object>
+                {
+                    ["datasetReference"] = new Dictionary<string, string> { ["projectId"] = Project, ["datasetId"] = datasetId },
+                    ["location"] = Location,
+                });
+                using var made = await Google.SendAsync(token, HttpMethod.Post, $"{BigQuery}/projects/{projectId}/datasets", create);
+                Console.WriteLine("BigQuery dataset created.");
+            }
+            else if (status != 200)
+            {
+                throw new CheckException($"HTTP {status}: {Google.ErrorMessage(found)}");
+            }
+            else
+            {
+                Console.WriteLine("BigQuery dataset exists. Using it as it is.");
+            }
+        }
+
+        // An empty resourceTypes list means every type.
+        var body = JsonSerializer.Serialize(new Dictionary<string, object>
+        {
+            ["streamConfigs"] = new[]
+            {
+                new Dictionary<string, object>
+                {
+                    ["resourceTypes"] = Array.Empty<string>(),
+                    ["bigqueryDestination"] = new Dictionary<string, object>
+                    {
+                        ["datasetUri"] = $"bq://{Project}.{datasetId}",
+                        ["schemaConfig"] = new Dictionary<string, object>
+                        {
+                            ["schemaType"] = "ANALYTICS_V2",
+                            ["recursiveStructureDepth"] = 2,
+                        },
+                    },
+                },
+            },
+        });
+        using var patched = await Google.SendAsync(
+            token, HttpMethod.Patch, $"{Healthcare}/{StorePath}/{Uri.EscapeDataString(Store)}?updateMask=streamConfigs", body);
+        if (patched.RootElement.TryGetProperty("streamConfigs", out var configs))
+        {
+            Console.WriteLine(JsonSerializer.Serialize(configs, Indented));
+        }
+        else
+        {
+            throw new CheckException("The store returned no streamConfigs.");
+        }
+    }
+
+    // Reads the table of the type and the views that start with its name. The SQL has fixed text
+    // and names that were checked against BigQuery naming.
+    public async Task HistoryAsync()
+    {
+        var token = await Google.TokenAsync();
+        var type = ResourceType;
+        var names = new List<string>();
+        var listing = $"SELECT table_name FROM `{Project}.{Target}`.INFORMATION_SCHEMA.TABLES ORDER BY table_name";
+        foreach (var row in await QueryAsync(token, listing))
+        {
+            if (row[0] is { } name && BigQueryName().IsMatch(name)
+                && (name == type || name.StartsWith(type, StringComparison.Ordinal)))
+            {
+                names.Add(name);
+            }
+        }
+
+        if (names.Count == 0)
+        {
+            throw new CheckException("No table or view of that type was found.");
+        }
+
+        foreach (var name in names)
+        {
+            var sql = "SELECT id, meta.versionId, CAST(meta.lastUpdated AS STRING), "
+                + "ARRAY_TO_STRING(ARRAY(SELECT CONCAT(IFNULL(t.system, ''), '|', IFNULL(t.code, '')) FROM UNNEST(meta.tag) AS t), ';'), "
+                + $"CAST(commitTimestamp AS STRING) FROM `{Project}.{Target}.{name}` ORDER BY id, commitTimestamp";
+            Console.WriteLine($"-- {name}");
+            foreach (var row in await QueryAsync(token, sql))
+            {
+                Console.WriteLine(string.Join('\t', row.Select(c => c ?? "NULL")));
+            }
+        }
+    }
+
+    // Runs one query and returns every row as strings. A null cell is null.
+    private async Task<List<string?[]>> QueryAsync(string token, string sql)
+    {
+        var projectId = Uri.EscapeDataString(Project);
+        var body = JsonSerializer.Serialize(new Dictionary<string, object>
+        {
+            ["query"] = sql,
+            ["useLegacySql"] = false,
+            ["location"] = Location,
+            ["maxResults"] = 10000,
+            ["timeoutMs"] = 60000,
+        });
+        var result = new List<string?[]>();
+        string? jobId = null;
+        string? pageToken = null;
+        var first = true;
+        while (true)
+        {
+            JsonDocument page;
+            if (first)
+            {
+                page = await Google.SendAsync(token, HttpMethod.Post, $"{BigQuery}/projects/{projectId}/queries", body);
+                first = false;
+            }
+            else
+            {
+                var url = $"{BigQuery}/projects/{projectId}/queries/{Uri.EscapeDataString(jobId!)}"
+                    + $"?location={Uri.EscapeDataString(Location)}&maxResults=10000";
+                if (pageToken is not null)
+                {
+                    url += "&pageToken=" + Uri.EscapeDataString(pageToken);
+                }
+
+                page = await Google.SendAsync(token, HttpMethod.Get, url);
+            }
+
+            using (page)
+            {
+                var root = page.RootElement;
+                jobId ??= root.GetProperty("jobReference").GetProperty("jobId").GetString();
+                if (root.TryGetProperty("jobComplete", out var complete) && complete.ValueKind == JsonValueKind.False)
+                {
+                    pageToken = null;
+                    await Task.Delay(TimeSpan.FromSeconds(2));
+                    continue;
+                }
+
+                if (root.TryGetProperty("rows", out var list))
+                {
+                    foreach (var row in list.EnumerateArray())
+                    {
+                        result.Add(row.GetProperty("f").EnumerateArray()
+                            .Select(c => c.GetProperty("v").ValueKind == JsonValueKind.Null ? null : c.GetProperty("v").GetString())
+                            .ToArray());
+                    }
+                }
+
+                pageToken = root.TryGetProperty("pageToken", out var next) ? next.GetString() : null;
+                if (pageToken is null)
+                {
+                    return result;
+                }
+            }
+        }
+    }
+
     public async Task ColumnsAsync()
     {
         var token = await Google.TokenAsync();
@@ -409,4 +598,7 @@ internal sealed partial class Commands(Dictionary<string, string> options)
 
     [GeneratedRegex("^[A-Za-z0-9_]+$")]
     private static partial Regex BigQueryName();
+
+    [GeneratedRegex("^[A-Z][A-Za-z]{1,63}$")]
+    private static partial Regex TypeName();
 }

@@ -1,0 +1,185 @@
+{
+  "resourceType": "Bundle",
+  "type": "transaction",
+  "entry": [
+    {
+      "resource": {
+        "resourceType": "Patient",
+        "id": "s1",
+        "meta": {
+          "tag": [
+            {
+              "system": "http://example.org/tags",
+              "code": "test"
+            }
+          ]
+        },
+        "identifier": [
+          {
+            "system": "https://fhir.nhs.uk/Id/nhs-number",
+            "value": "9000000017"
+          }
+        ],
+        "name": [
+          {
+            "use": "official",
+            "family": "Streamone",
+            "given": [
+              "Alex"
+            ]
+          }
+        ],
+        "gender": "female",
+        "birthDate": "1980-02-03"
+      },
+      "request": {
+        "method": "PUT",
+        "url": "Patient/s1"
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "Patient",
+        "id": "s2",
+        "meta": {
+          "tag": [
+            {
+              "system": "http://example.org/tags",
+              "code": "test"
+            }
+          ]
+        },
+        "identifier": [
+          {
+            "system": "https://fhir.nhs.uk/Id/nhs-number",
+            "value": "9000000025"
+          }
+        ],
+        "name": [
+          {
+            "use": "official",
+            "family": "Streamtwo",
+            "given": [
+              "Sam"
+            ]
+          }
+        ],
+        "gender": "male",
+        "birthDate": "1975-06-07"
+      },
+      "request": {
+        "method": "PUT",
+        "url": "Patient/s2"
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "Patient",
+        "id": "s3",
+        "meta": {
+          "tag": [
+            {
+              "system": "http://example.org/tags",
+              "code": "test"
+            }
+          ]
+        },
+        "identifier": [
+          {
+            "system": "https://fhir.nhs.uk/Id/nhs-number",
+            "value": "9000000033"
+          }
+        ],
+        "name": [
+          {
+            "use": "official",
+            "family": "Streamthree",
+            "given": [
+              "Robin"
+            ]
+          }
+        ],
+        "gender": "other",
+        "birthDate": "1990-11-12"
+      },
+      "request": {
+        "method": "PUT",
+        "url": "Patient/s3"
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "Observation",
+        "id": "so1",
+        "status": "final",
+        "meta": {
+          "tag": [
+            {
+              "system": "http://example.org/tags",
+              "code": "test"
+            }
+          ]
+        },
+        "code": {
+          "coding": [
+            {
+              "system": "http://snomed.info/sct",
+              "code": "271649006",
+              "display": "Systolic blood pressure"
+            }
+          ]
+        },
+        "subject": {
+          "reference": "Patient/s1"
+        },
+        "valueQuantity": {
+          "value": 120,
+          "unit": "millimetre of mercury",
+          "system": "http://unitsofmeasure.org",
+          "code": "mm[Hg]"
+        }
+      },
+      "request": {
+        "method": "PUT",
+        "url": "Observation/so1"
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "Observation",
+        "id": "so2",
+        "status": "final",
+        "meta": {
+          "tag": [
+            {
+              "system": "http://example.org/tags",
+              "code": "test"
+            }
+          ]
+        },
+        "code": {
+          "coding": [
+            {
+              "system": "http://snomed.info/sct",
+              "code": "1091811000000102",
+              "display": "Diastolic blood pressure"
+            }
+          ]
+        },
+        "subject": {
+          "reference": "Patient/s1"
+        },
+        "valueQuantity": {
+          "value": 80,
+          "unit": "millimetre of mercury",
+          "system": "http://unitsofmeasure.org",
+          "code": "mm[Hg]"
+        }
+      },
+      "request": {
+        "method": "PUT",
+        "url": "Observation/so2"
+      }
+    }
+  ]
+}
