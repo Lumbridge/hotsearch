@@ -440,8 +440,14 @@ public sealed class Workbench(TimeProvider? clock = null)
         _ => query.Readable,
     };
 
+    // The English joins its parts with "and". An "and" or a comma that the text has or leaves out says nothing else.
     private bool SaysTheSame(string english) =>
-        english.Length == 0 || english.Equals(Text.Trim(), StringComparison.OrdinalIgnoreCase);
+        english.Length == 0 || Words(english).SequenceEqual(Words(Text), StringComparer.OrdinalIgnoreCase);
+
+    private static IEnumerable<string> Words(string text) =>
+        text.Split([' ', '\t', '\r', '\n', ',', ';'], StringSplitOptions.RemoveEmptyEntries)
+            .Select(word => word.TrimEnd('.'))
+            .Where(word => word.Length > 0 && !word.Equals("and", StringComparison.OrdinalIgnoreCase));
 
     // A readable query is for people. A value can have a character that has another meaning when the query is read again.
     private bool Reads(string readable, SearchQuery query) =>

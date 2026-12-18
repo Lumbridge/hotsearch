@@ -78,6 +78,12 @@ public class WorkbenchTests
         Assert.Null(With(" Patients named Smith ").Result.English);
     }
 
+    [Theory]
+    [InlineData("patients named Smith born after 1980")]
+    [InlineData("patients named Smith, born after 1980")]
+    [InlineData("Patients named Smith  and born after 1980.")]
+    public void An_and_or_a_comma_is_not_something_else(string text) => Assert.Null(With(text).Result.English);
+
     [Fact]
     public void Text_with_several_meanings_gives_each_one()
     {
