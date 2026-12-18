@@ -227,36 +227,42 @@ internal static class WordRoles
             }
         }
 
+        // A long filter nests deeply, so it is walked with a stack of its own and not by recursion.
         private void Add(FilterExpression expression)
         {
-            switch (expression)
+            var pending = new Stack<FilterExpression>();
+            pending.Push(expression);
+            while (pending.Count > 0)
             {
-                case FilterTest test:
-                    foreach (var step in test.Path)
-                    {
-                        Codes.Add(step.Code);
-                        if (step.Where is { } where)
+                switch (pending.Pop())
+                {
+                    case FilterTest test:
+                        foreach (var step in test.Path)
                         {
-                            Add(where);
+                            Codes.Add(step.Code);
+                            if (step.Where is { } where)
+                            {
+                                pending.Push(where);
+                            }
                         }
-                    }
 
-                    Values.Add(test.Value);
-                    HasPrefix |= test.Operator is FilterOperator.Gt or FilterOperator.Lt or FilterOperator.Ge or FilterOperator.Le
-                        or FilterOperator.Sa or FilterOperator.Eb or FilterOperator.Ap;
-                    HasNumbers |= IsNumber(test.Value);
-                    break;
-                case FilterAnd and:
-                    Add(and.Left);
-                    Add(and.Right);
-                    break;
-                case FilterOr or:
-                    Add(or.Left);
-                    Add(or.Right);
-                    break;
-                case FilterNot not:
-                    Add(not.Inner);
-                    break;
+                        Values.Add(test.Value);
+                        HasPrefix |= test.Operator is FilterOperator.Gt or FilterOperator.Lt or FilterOperator.Ge or FilterOperator.Le
+                            or FilterOperator.Sa or FilterOperator.Eb or FilterOperator.Ap;
+                        HasNumbers |= IsNumber(test.Value);
+                        break;
+                    case FilterAnd and:
+                        pending.Push(and.Right);
+                        pending.Push(and.Left);
+                        break;
+                    case FilterOr or:
+                        pending.Push(or.Right);
+                        pending.Push(or.Left);
+                        break;
+                    case FilterNot not:
+                        pending.Push(not.Inner);
+                        break;
+                }
             }
         }
 
