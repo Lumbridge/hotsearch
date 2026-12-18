@@ -82,22 +82,25 @@
                 <span>@Labels.Caption(_bench.Direction, _bench.Form, _bench.Version)</span>
                 @AnswerChoice()
             </div>
-            @if (result.English is { } english)
+            @* The answer is what the choice says: the English of the query or its SQL. *@
+            @if (sql && result.Query is { } querySql)
+            {
+                <div class="copy-block"><SqlText Sql="@querySql" /></div>
+                <div class="actions">
+                    @CopyButton(CopyKind.Query, "Copy", true)
+                </div>
+            }
+            else if (sql)
+            {
+                <p class="answer none">@(result.Kind == ResultKind.Empty ? "The SQL shows here." : "No SQL.")</p>
+            }
+            else if (result.English is { } english)
             {
                 <p class="answer">@english</p>
                 <div class="actions">
                     @CopyButton(CopyKind.English, "Copy", true)
                     <button type="button" @onclick="Swap">Edit<span class="unseen"> the English</span></button>
                 </div>
-                @* With SQL chosen, the SQL of the query follows its English. *@
-                @if (sql && result.Query is not null)
-                {
-                    <p class="caption">@Labels.Caption(Direction.ToQuery, QueryForm.Sql, _bench.Version)</p>
-                    <div class="copy-block"><SqlText Sql="@(result.Query!)" /></div>
-                    <div class="actions">
-                        @CopyButton(CopyKind.Query, "Copy SQL", false)
-                    </div>
-                }
             }
             else
             {
@@ -279,7 +282,7 @@
     public async Task CopyFirstAsync()
     {
         Change(() => { });
-        if (Copying.First(_bench.Direction, _bench.Result, _address is not null) is { } kind)
+        if (Copying.First(_bench.Direction, _bench.Form, _bench.Result, _address is not null) is { } kind)
         {
             await CopyAsync(kind);
         }

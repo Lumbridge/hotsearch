@@ -11,7 +11,7 @@ public static class Labels
     /// </summary>
     public static string Caption(Direction direction, QueryForm form, FhirVersion version)
     {
-        var answer = direction == Direction.ToEnglish ? "In English" : form == QueryForm.Sql ? "BigQuery SQL" : "FHIR query";
+        var answer = form == QueryForm.Sql ? "BigQuery SQL" : direction == Direction.ToEnglish ? "In English" : "FHIR query";
         return version == FhirVersion.R4 ? answer : answer + Between + Name(version);
     }
 

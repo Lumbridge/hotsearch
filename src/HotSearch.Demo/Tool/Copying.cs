@@ -20,11 +20,11 @@ public enum CopyKind
 public static class Copying
 {
     /// <summary>
-    /// What Ctrl+Enter copies: the URL when there is a server's address, else the query; the English of a query. Null
-    /// when the result has nothing to copy. Because it is worked out from the result of the text as it is now, a key
+    /// What Ctrl+Enter copies: the URL when there is a server's address, else the query; for a query, its English or its
+    /// SQL, as the answer shows. Null when the result has nothing to copy. Because it is worked out from the result of the text as it is now, a key
     /// pressed before the page has caught up copies the right thing.
     /// </summary>
-    public static CopyKind? First(Direction direction, Result result, bool hasAddress)
+    public static CopyKind? First(Direction direction, QueryForm form, Result result, bool hasAddress)
     {
         ArgumentNullException.ThrowIfNull(result);
         if (result.Kind != ResultKind.Done)
@@ -34,7 +34,9 @@ public static class Copying
 
         if (direction == Direction.ToEnglish)
         {
-            return result.English is null ? null : CopyKind.English;
+            return form == QueryForm.Sql
+                ? result.Query is null ? null : CopyKind.Query
+                : result.English is null ? null : CopyKind.English;
         }
 
         // SQL has no URL. A query written as SQL is copied as it is.

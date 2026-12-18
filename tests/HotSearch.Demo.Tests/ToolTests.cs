@@ -125,7 +125,15 @@ public class ToolTests
     {
         var workbench = new Workbench(FixedClock.Default) { Text = text, Direction = Guess.Of(text) };
 
-        Assert.Equal(expected, Copying.First(workbench.Direction, workbench.Result, hasAddress));
+        Assert.Equal(expected, Copying.First(workbench.Direction, workbench.Form, workbench.Result, hasAddress));
+    }
+
+    [Fact]
+    public void Ctrl_Enter_copies_the_sql_of_a_query_when_sql_is_chosen()
+    {
+        var workbench = new Workbench(FixedClock.Default) { Direction = Direction.ToEnglish, Form = QueryForm.Sql, Text = "Patient?name=Smith" };
+
+        Assert.Equal(CopyKind.Query, Copying.First(workbench.Direction, workbench.Form, workbench.Result, false));
     }
 
     [Fact]
@@ -154,7 +162,8 @@ public class ToolTests
     [InlineData(Direction.ToQuery, QueryForm.Readable, FhirVersion.R4, "FHIR query")]
     [InlineData(Direction.ToQuery, QueryForm.Post, FhirVersion.R5, "FHIR query · R5")]
     [InlineData(Direction.ToQuery, QueryForm.Sql, FhirVersion.Stu3, "BigQuery SQL · STU3")]
-    [InlineData(Direction.ToEnglish, QueryForm.Sql, FhirVersion.R4, "In English")]
+    [InlineData(Direction.ToEnglish, QueryForm.Readable, FhirVersion.R4, "In English")]
+    [InlineData(Direction.ToEnglish, QueryForm.Sql, FhirVersion.R4, "BigQuery SQL")]
     public void The_caption_names_the_answer(Direction direction, QueryForm form, FhirVersion version, string expected) =>
         Assert.Equal(expected, Labels.Caption(direction, form, version));
 
