@@ -216,7 +216,7 @@
 
 <ParameterList Version="_bench.Version" SearchType="@result.ResourceType" Statement="_statement" />
 
-<RecentList Items="_recent.Items" OnPick="PickRecentAsync" OnClear="() => _recent.Clear()" />
+<RecentList Items="_recent.Items" OnPick="PickRecentAsync" OnClear="ClearRecent" />
 
 <TryList OnPick="PickAsync" />
 
@@ -439,6 +439,13 @@
         _readAs = ReadAsChoice.For(example.Text, example.Direction);
         Change(() => _bench.Load(example));
         await Js.InvokeVoidAsync("hotsearch.reveal", "work", "text");
+    }
+
+    // Clearing removes the list with its button. The focus goes to the examples so that it is not lost.
+    private void ClearRecent()
+    {
+        _recent.Clear();
+        _focusNext = "try-title";
     }
 
     private async Task PickRecentAsync(RecentText item)

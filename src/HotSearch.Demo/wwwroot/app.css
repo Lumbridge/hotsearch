@@ -774,6 +774,8 @@ h2 {
     color: var(--muted);
     font: .8125rem/1.5 var(--mono);
     text-align: right;
+    min-width: 0;
+    overflow-wrap: anywhere;
 }
 
 .fold-body {
@@ -1388,5 +1390,12 @@ kbd {
 
     .bar .theme::after {
         transition: background-position .15s ease;
+    }
+}
+
+/* iOS Safari zooms into a field whose text is under 16px. On a touch screen the fields keep 16px. */
+@media (pointer: coarse) {
+    .is-query .echo, .is-query textarea, select, .field :is(input:not([type="file"]), textarea) {
+        font-size: 1rem;
     }
 }

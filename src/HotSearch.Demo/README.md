@@ -37,7 +37,7 @@ the home page, while a static web server, such as GitHub Pages, answers it with 
 - Settings, in one fold: the FHIR version, the form of the query, the Google Cloud Healthcare check, your server's
   address and its capability statement (the JSON of `[base]/metadata`, from a file or pasted). Every query is checked
   against the statement. The search parameters are marked by what it lists.
-- BigQuery SQL is a form of the query. It is the SQL for the tables that the Google Cloud Healthcare API exports from a
+- BigQuery SQL is the other answer under Answer in Settings. It is the SQL for the tables that the Google Cloud Healthcare API exports from a
   FHIR STU3, R4 or R5 store. Settings then has the dataset and two files: column mappings (JSON) and the column list of
   the dataset. Each is loaded from a file or pasted. The page reads them in the browser and sends nothing. A file that
   is not good is named in Settings. A query is still read in English while it is fixed.
@@ -68,7 +68,7 @@ demo changes on `main`. It starts to do that when Pages is turned on: Settings, 
 | `Translator.razor`, `Editor.razor`, `TryList.razor` | The translator, its box and the examples. |
 | `Tool/*.cs` | The guess, the labels, the URL and curl, the server's statement, the settings, the recent list. |
 | `Tool/ServerFields.razor`, `Tool/BigQueryFields.razor`, `Tool/ParameterList.razor`, `Tool/RecentList.razor` | The parts of Settings, the search parameters and the recent list. |
-| `wwwroot/command-line`, `wwwroot/bigquery` | The command line and BigQuery pages. The command line page's runs are checked by `tests/HotSearch.Tests/Cli/CommandLinePageTests.cs`. |
+| `wwwroot/command-line`, `wwwroot/bigquery` | The command line and BigQuery pages. The command line page's runs are checked by `tests/HotSearch.Tests/Cli/CommandLinePageTests.cs`. The BigQuery page's SQL is checked by `tests/HotSearch.Demo.Tests/BigQueryPageTests.cs`. |
 | `wwwroot/app.css`, `wwwroot/theme.js` | The colours, light and dark, named once at the top; and the switch between them. A test checks that every colour reads on its background, in both. |
 | `Marks.cs`, `QueryParts.cs` | The words to underline and the parts of a query. |
 

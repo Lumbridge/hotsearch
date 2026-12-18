@@ -12,8 +12,8 @@ window.hotsearch = {
 
     /**
      * Offers the text of the box with this id. Where the pointer can hover, the focus goes there with the text
-     * selected. On a phone it does not: the keyboard stays closed. Until a person types in the box, putting the focus
-     * there selects the text. Either way the first key replaces it.
+     * selected. On a phone it does not: the keyboard stays closed. While the box still holds that text, putting the
+     * focus there selects it. Either way the first key replaces it.
      */
     offer(id) {
         const box = document.getElementById(id);
@@ -21,7 +21,13 @@ window.hotsearch = {
             return;
         }
 
+        const sample = box.value;
         const select = () => {
+            if (box.value !== sample) {
+                box.removeEventListener("focus", select);
+                return;
+            }
+
             box.select();
             // A click puts the caret where it ends. This keeps the text selected.
             box.addEventListener("mouseup", e => e.preventDefault(), { once: true });
