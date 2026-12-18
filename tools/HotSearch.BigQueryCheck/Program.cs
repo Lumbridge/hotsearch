@@ -17,8 +17,10 @@ const string Usage = """
       export --dataset <healthcare dataset> --store <fhir store> --to <bigquery dataset>
           Creates the BigQuery dataset if missing. Exports with the ANALYTICS_V2 schema. Waits for the end.
       stream --dataset <healthcare dataset> --store <fhir store> --to <bigquery dataset>
+          Fails if the store already has a stream config. The tool will not replace one.
           Creates the BigQuery dataset if missing. Sets one stream config on the store: every resource type
           with the ANALYTICS_V2 schema and recursion depth 2. Prints the config that the store returns.
+          The Healthcare service agent needs BigQuery roles during the stream. The tool does not grant them.
       history --to <bigquery dataset> --type <resource type>
           Reads the table of the type and each view whose name starts with the type. Prints one line for each row:
           id, meta.versionId, meta.lastUpdated, the system and code of each meta.tag and commitTimestamp.
@@ -342,6 +344,19 @@ internal sealed partial class Commands(Dictionary<string, string> options)
         var token = await Google.TokenAsync();
         var projectId = Uri.EscapeDataString(Project);
         var datasetId = Target;
+
+        // The PATCH replaces every stream config of the store. Look first.
+        using (var store = await Google.SendAsync(
+            token, HttpMethod.Get, $"{Healthcare}/{StorePath}/{Uri.EscapeDataString(Store)}"))
+        {
+            if (store.RootElement.TryGetProperty("streamConfigs", out var existingConfigs)
+                && existingConfigs.ValueKind == JsonValueKind.Array
+                && existingConfigs.GetArrayLength() > 0)
+            {
+                throw new CheckException("The store already has a stream config. The tool will not replace it. Nothing was changed.");
+            }
+        }
+
         var (status, found) = await Google.TrySendAsync(
             token, HttpMethod.Get, $"{BigQuery}/projects/{projectId}/datasets/{datasetId}");
         using (found)

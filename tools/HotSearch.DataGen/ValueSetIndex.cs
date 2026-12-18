@@ -63,7 +63,7 @@ internal sealed class ValueSetIndex
     }
 
     /// <summary>
-    /// One code of the value set, or null when the file gives none. It is the first of <see cref="Codes"/> when the
+    /// One code of the value set. It is null when the file gives none. It is the first of <see cref="Codes"/> when the
     /// file gives all of them. Otherwise it is the first code of the first include that the file can give. An include
     /// of other value sets gives their codes. A value set with an exclude gives no code here. R5's
     /// version-independent-all-resource-types includes all-resource-types and a code system of old types.

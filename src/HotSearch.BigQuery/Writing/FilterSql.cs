@@ -94,7 +94,7 @@ internal static class FilterSql
     // tests there name its children.
     private sealed record Place(string Row, IReadOnlyDictionary<string, Child>? Children = null);
 
-    // An item of the walk: an expression with its count of NOTs above it, or text to write.
+    // An item of the walk. It is an expression with its count of NOTs above it. Otherwise it is text to write.
     private readonly record struct Item(FilterExpression? Expression, int Nots, string? Text);
 
     /// <summary>Writes the filter.</summary>
@@ -352,7 +352,7 @@ internal static class FilterSql
             ? TryWriteParameter(context, row, child.Definition, child.Paths, test, negated, sql)
             : context.Error(BigQueryMessageCodes.NotInSql, $"_filter has no SQL for {code}. It is not a name of the filter-only name.");
 
-    // Writes the test of a parameter on a row: with its own paths, or with the paths given below an element.
+    // Writes the test of a parameter on a row. It uses the paths of the parameter or the paths given below an element.
     private static bool TryWriteParameter(
         WriterContext context, string row, ParameterDefinition definition, IReadOnlyList<ColumnPath>? paths, FilterTest test, bool negated, SqlText sql)
     {

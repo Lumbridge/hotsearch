@@ -71,7 +71,7 @@ internal static class Links
     /// <param name="context">The context.</param>
     /// <param name="row">The row that the chain starts at.</param>
     /// <param name="referenceCode">The reference parameter of the row's type.</param>
-    /// <param name="targetType">The one type to follow, or null for each type that the reference allows.</param>
+    /// <param name="targetType">The one type to follow. Null means each type that the reference allows.</param>
     /// <param name="fits">Whether a target type takes the rest. A type that does not is skipped.</param>
     /// <param name="rest">Writes the rest on the target's table row. It returns false after adding an error.</param>
     /// <param name="sql">The text to write to.</param>

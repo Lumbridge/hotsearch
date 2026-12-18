@@ -118,6 +118,19 @@ public partial class StreamTests
         Assert.DoesNotContain(sql.Parameters, p => p.Value is "CREATE" or "UPDATE" or "DELETE" && !query.Contains(p.Value));
     }
 
+    [Theory]
+    [InlineData("Patient?_filter=_tag ne http://example.org/tags|x", "EXISTS (SELECT 1 FROM UNNEST(t.meta.tag) AS c1 WHERE {c1} AND (c1.system IS NOT NULL AND c1.code IS NOT NULL AND NOT IFNULL(LOWER(c1.system) = LOWER('http://example.org/tags') AND LOWER(c1.code) = LOWER('x'), FALSE)))")]
+    [InlineData("Patient?_filter=not (_tag eq http://example.org/tags|x)", "NOT IFNULL(EXISTS (SELECT 1 FROM UNNEST(t.meta.tag) AS c1 WHERE {c1} AND LOWER(c1.system) = LOWER('http://example.org/tags') AND LOWER(c1.code) = LOWER('x')), FALSE)")]
+    [InlineData("Patient?_tag:text=x", "EXISTS (SELECT 1 FROM UNNEST(t.meta.tag) AS c1 WHERE {c1} AND STARTS_WITH(LOWER(REGEXP_REPLACE(NORMALIZE(c1.display, NFD), r'\\pM', '')), LOWER(REGEXP_REPLACE(NORMALIZE('x', NFD), r'\\pM', ''))))")]
+    public void Stream_tags_are_not_the_users_in_other_tests(string query, string where)
+    {
+        var sql = Sql.Query(query + "&_summary=count", Stream).Sql!;
+        Assert.Equal(
+            "SELECT COUNT(*) AS count\nFROM `my-project.fhir_export.PatientView` AS t\nWHERE " + where.Replace("{c1}", Own("c1")),
+            sql.Readable);
+        Assert.Contains(Own("c1"), sql.Parameterized);
+    }
+
     [Fact]
     public void Stream_tags_are_not_the_users_in_a_chain()
     {

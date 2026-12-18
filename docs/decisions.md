@@ -459,6 +459,8 @@ open.
   these tags. In stream mode a `_tag` search, `_tag:missing`, a sort and a group by `_tag` skip every tag with no
   system and one of those codes. The codes are constants of the code. They are never values of the request. A user's
   own tag with no system and one of those codes is skipped too. The owner accepted that.
+  Google's view leaves out an id whose latest version has any tag with the code `DELETE`, whatever its system. A live
+  resource with a user tag whose code is `DELETE` is left out by Google's view. Stream mode does not find it.
 - **R249** The STU3 and R5 layouts come from the generator that made R4's. Where Google's export of a version differs,
   check 5 says so and the generator follows it. R5's `integer64` is INT64. R5's CodeableReference is a struct of
   `concept` and `reference`, as its definition has it. Its `reference` has the fields of a Reference to any type:

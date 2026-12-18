@@ -762,6 +762,8 @@ WHERE t.gender = 'male'
 - Google adds one tag to every version. It has no system. Its code is `CREATE`, `UPDATE` or `DELETE`. In stream mode
   a `_tag` search, `_tag:missing`, a sort and a group by `_tag` skip these tags. A tag of the user with no system and
   one of those codes is skipped too.
+- Google's view leaves out an id whose latest version has any tag with the code `DELETE`, whatever its system. A live
+  resource with a user tag whose code is `DELETE` is left out by Google's view. Stream mode does not find it.
 - A column list for a stream lists the views.
 
 ## STU3 and R5

@@ -261,7 +261,7 @@
     };
 
     private string SqlLabel => _bench.SetupProblem is not null ? "needs a fix"
-        : string.IsNullOrWhiteSpace(_bench.Dataset) ? "default" : _bench.Dataset.Trim();
+        : (string.IsNullOrWhiteSpace(_bench.Dataset) ? "default" : _bench.Dataset.Trim()) + (_bench.Stream ? ", stream" : "");
 
     /// <inheritdoc />
     public void Dispose()
