@@ -62,6 +62,60 @@ internal sealed class ValueSetIndex
         return codes.Count == 0 ? null : codes.Order(StringComparer.Ordinal).ToList();
     }
 
+    /// <summary>
+    /// One code of the value set, or null when the file gives none. It is the first of <see cref="Codes"/> when the
+    /// file gives all of them. Otherwise it is the first code of the first include that the file can give. An include
+    /// of other value sets gives their codes. A value set with an exclude gives no code here. R5's
+    /// version-independent-all-resource-types includes all-resource-types and a code system of old types.
+    /// </summary>
+    public string? FirstCode(string valueSetUrl) => FirstCode(valueSetUrl, []);
+
+    private string? FirstCode(string valueSetUrl, HashSet<string> seen)
+    {
+        if (Codes(valueSetUrl) is [var first, ..])
+        {
+            return first;
+        }
+
+        if (!seen.Add(valueSetUrl) || !_valueSets.TryGetValue(valueSetUrl, out var vs)
+            || !vs.TryGetProperty("compose", out var compose) || compose.TryGetProperty("exclude", out _)
+            || !compose.TryGetProperty("include", out var includes))
+        {
+            return null;
+        }
+
+        foreach (var include in includes.EnumerateArray())
+        {
+            string? code = null;
+            if (include.TryGetProperty("valueSet", out var included))
+            {
+                // Codes in every one of the value sets. One value set with no system or concepts is that value set.
+                if (included.GetArrayLength() == 1 && !include.TryGetProperty("system", out _)
+                    && !include.TryGetProperty("concept", out _) && !include.TryGetProperty("filter", out _))
+                {
+                    code = FirstCode(Unversioned(included[0].GetString()!), seen);
+                }
+            }
+            else if (ComponentCodes(include) is [var head, ..])
+            {
+                code = head;
+            }
+
+            if (code is not null)
+            {
+                return code;
+            }
+        }
+
+        return null;
+    }
+
+    private static string Unversioned(string url)
+    {
+        var bar = url.IndexOf('|', StringComparison.Ordinal);
+        return bar >= 0 ? url[..bar] : url;
+    }
+
     private List<string>? ComponentCodes(JsonElement component)
     {
         if (component.TryGetProperty("filter", out _) || component.TryGetProperty("valueSet", out _))

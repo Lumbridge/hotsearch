@@ -226,9 +226,9 @@ internal static class MinimalBundleWriter
         {
             if (element.RequiredValueSet is { } url)
             {
-                if (valueSets.Codes(url) is { Count: > 0 } codes)
+                if (valueSets.FirstCode(url) is { } code)
                 {
-                    return codes[0];
+                    return code;
                 }
 
                 Notes.Add(string.Create(CultureInfo.InvariantCulture, $"{element.Path}: required value set has no code list, wrote \"x\""));
