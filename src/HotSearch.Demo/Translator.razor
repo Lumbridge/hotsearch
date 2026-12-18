@@ -216,6 +216,10 @@
 
 <ParameterList Version="_bench.Version" SearchType="@result.ResourceType" Statement="_statement" />
 
+@* A grip along the bottom. Dragging it, or its arrow keys, makes the box and the answer taller. app.js does the work. *@
+<div class="grow" role="separator" aria-orientation="horizontal" aria-controls="work" aria-label="Height of the translator"
+     tabindex="0" title="Drag to make it taller. Double-click to reset."></div>
+
 <RecentList Items="_recent.Items" OnPick="PickRecentAsync" OnClear="ClearRecent" />
 
 <TryList OnPick="PickAsync" />

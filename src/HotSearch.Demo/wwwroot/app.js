@@ -160,6 +160,64 @@ window.hotsearch = {
     },
 };
 
+// The grip under the translator. Dragging it adds height to the box and the answer, kept for the next visit. Up and down
+// keys move it by 2rem, Home and a double-click put it back.
+(() => {
+    const key = "hotsearch-grow";
+    const step = 32;
+    let grow = 0;
+
+    const set = px => {
+        grow = Math.max(0, Math.min(Math.round(px), 4000));
+        document.documentElement.style.setProperty("--grow", `${grow}px`);
+    };
+
+    const keep = () => window.hotsearch.keep(key, grow > 0 ? String(grow) : null);
+
+    set(Number(window.hotsearch.kept(key)) || 0);
+
+    document.addEventListener("pointerdown", e => {
+        const grip = e.target instanceof Element ? e.target.closest(".grow") : null;
+        if (!grip || e.button !== 0) {
+            return;
+        }
+
+        e.preventDefault();
+        const startY = e.clientY;
+        const start = grow;
+        grip.setPointerCapture(e.pointerId);
+        grip.classList.add("dragging");
+        const move = m => set(start + m.clientY - startY);
+        const end = () => {
+            grip.removeEventListener("pointermove", move);
+            grip.classList.remove("dragging");
+            keep();
+        };
+        grip.addEventListener("pointermove", move);
+        grip.addEventListener("lostpointercapture", end, { once: true });
+    });
+
+    document.addEventListener("dblclick", e => {
+        if (e.target instanceof Element && e.target.closest(".grow")) {
+            set(0);
+            keep();
+        }
+    });
+
+    document.addEventListener("keydown", e => {
+        if (!(e.target instanceof Element) || !e.target.matches(".grow")) {
+            return;
+        }
+
+        const next = { ArrowDown: grow + step, ArrowUp: grow - step, Home: 0 }[e.key];
+        if (next !== undefined) {
+            e.preventDefault();
+            set(next);
+            keep();
+        }
+    });
+})();
+
 // Where this file is, so that the formatter is found from any page.
 const appScript = document.currentScript.src;
 let sqlFormatterLoad = null;

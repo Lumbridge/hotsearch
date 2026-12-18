@@ -393,7 +393,7 @@ h2 {
 .echo, .editor textarea {
     grid-area: 1 / 1;
     min-width: 0;
-    min-height: 7.5rem;
+    min-height: calc(7.5rem + var(--grow, 0px));
     margin: 0;
     padding: .875rem 1rem;
     border: 0;
@@ -542,7 +542,7 @@ h2 {
 /* Long SQL scrolls in the pane and does not push the page down. */
 .answer-side .query-text.sql {
     display: block;
-    max-height: 22rem;
+    max-height: calc(22rem + var(--grow, 0px));
     overflow-y: auto;
     font-size: .8125rem;
     line-height: 1.6;
@@ -854,6 +854,37 @@ h2 {
 #parameters {
     margin-left: -1px;
     border-bottom-right-radius: 6px;
+}
+
+/* The grip under the translator. It is a short bar in the middle of a strip that is easy to catch. */
+.grow {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    height: 1rem;
+    cursor: ns-resize;
+    touch-action: none;
+}
+
+.grow::before {
+    content: "";
+    width: 2.5rem;
+    height: 4px;
+    border-radius: 2px;
+    background: var(--line);
+}
+
+.grow:hover::before, .grow.dragging::before {
+    background: var(--muted);
+}
+
+.grow:focus-visible {
+    outline: none;
+}
+
+.grow:focus-visible::before {
+    outline: 3px solid var(--focus);
+    outline-offset: 2px;
 }
 
 .fold:not([open]) > summary {
