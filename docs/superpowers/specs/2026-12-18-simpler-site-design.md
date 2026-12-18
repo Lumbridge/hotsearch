@@ -110,7 +110,7 @@ The app (`Translator.razor`):
      answer is SQL its caption has the link "Show the FHIR query", which goes back to the last FHIR form.
    - **The check line**, only when a server or Google is checked: "As far as Hotsearch knows, your server supports
      everything in this query." (or names Google Cloud Healthcare). Otherwise the check's messages.
-5. Under the work row, the full width of the page:
+5. Under the work row, in this order (The look says how they sit):
    1. **Settings**, a `details` element. Its summary always shows the state, such as "Settings: R4 · readable · no
       server". The form is readable, encoded, POST or BigQuery SQL. The server is its host or "no server". "Google
       check" is added when it is on. Inside, each group has a visible legend:
@@ -257,7 +257,8 @@ paper and pink carbon copy entirely.
 - Dark first, like a code editor: a graphite page, panes a shade darker, crisp 1px borders, compact spacing. The light
   mode is a soft light editor theme with the same roles retuned. The site opens dark. The switch in the bar turns it
   light and every page keeps that choice **(call: the owner picked the look in dark; a first visit no longer follows
-  the device)**. The switch keeps its markup (the bar test pins it) and looks like the mockup's switch.
+  the device)**. A page whose script did not run is dark too. The switch keeps its markup (the bar test pins it) and
+  looks like the mockup's switch.
 - Type: a system sans for prose and controls. System mono ("Cascadia Code", "SF Mono", Menlo, Consolas) for the box
   while it holds a query, the query, SQL, commands and code.
 - The query is syntax-coloured, as in the mockup: the resource type, the parameter names, the values and the
@@ -266,8 +267,9 @@ paper and pink carbon copy entirely.
 - The translator is a split pane as in the mockup: the box on the left with its status line under it (the read-as
   line and Clear), the answer on the right with the copy buttons. One column on a phone.
 - A problem in the box has a wavy underline in the colour of its message (error, warning, note).
-- Layout: one column of at most 72rem, lined up with the bar. Prose keeps a 44rem measure. Two columns only in the
-  work row, from 56rem.
+- Layout: one column of at most 72rem, lined up with the bar. Prose keeps a 44rem measure. The work row has two
+  columns from 56rem. As in the mockup, Settings and Search parameters hang under it side by side as one tray. The
+  lists of examples have two columns from 64rem. Below 56rem everything is one column.
 - Colour: the two palettes in `app.css` get new names for these roles (page, pane, bar, lines, text, muted text, focus,
   link, button, the syntax colours, error, warning, note). Light and dark name the same colours. No colour is written
   outside them. The contrast test's pairs follow the new names: text at least 4.5:1, marks at least 3:1.

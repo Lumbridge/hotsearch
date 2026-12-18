@@ -23,4 +23,17 @@ public class QueryPartsTests
     [InlineData("&?=")]
     public void The_parts_joined_are_the_query(string query) =>
         Assert.Equal(query, string.Concat(QueryParts.Split(query).Select(p => p.Text)));
+
+    [Theory]
+    [InlineData("gt1980", 2)]
+    [InlineData("le2020-01-31", 2)]
+    [InlineData("ap5.4", 2)]
+    [InlineData("gentle", 0)]
+    [InlineData("eq", 0)]
+    [InlineData("gtx", 0)]
+    [InlineData("GT1980", 0)]
+    [InlineData("1980", 0)]
+    [InlineData("", 0)]
+    public void A_prefix_counts_only_before_a_digit(string value, int length) =>
+        Assert.Equal(length, QueryParts.PrefixLength(value));
 }

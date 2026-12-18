@@ -30,10 +30,11 @@
     --mono: "Cascadia Code", "SF Mono", Menlo, Consolas, "Liberation Mono", ui-monospace, monospace;
 }
 
-/* The dark theme, which the site opens in: a graphite page with its panes a shade darker. Only on a screen: a printer
-   leaves the dark out and prints the light colours on white paper. */
+/* The dark theme, which the site opens in: a graphite page with its panes a shade darker. A page is dark until the
+   switch makes it light. Without script it stays dark. Only on a screen: a printer leaves the dark out and prints the
+   light colours on white paper. */
 @media screen {
-    :root[data-theme="dark"] {
+    :root:not([data-theme="light"]) {
         color-scheme: dark;
         --page: #202227;
         --pane: #18191d;
@@ -298,7 +299,7 @@ h2 {
 }
 
 /* The translator: two panes side by side, the box and its notes on the left and the answer on the right. The box
-   grows with the answer. That way the two status lines are level. */
+   grows with the answer. While there are no notes the two status lines are level. */
 #app > main {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
@@ -354,7 +355,7 @@ h2 {
 }
 
 /* The box. A copy of the text lies under it and underlines the words that messages are about. Both have the same
-   type, so that the lines fall in the same places. */
+   type. That way the lines fall in the same places. */
 .editor {
     flex: 1;
     display: grid;
@@ -529,7 +530,8 @@ h2 {
     font-size: .9375rem;
 }
 
-/* The meanings, numbered for Alt+1 to Alt+9 */
+/* The meanings, numbered for Alt+1 to Alt+9. The whole row picks its meaning, as a row of examples does: the number,
+   the query and the notes let the pointer through to the English. A fix and SQL that scrolls keep it. */
 .readings {
     padding: 0 1rem 1rem;
     list-style: none;
@@ -537,10 +539,12 @@ h2 {
 }
 
 .reading {
+    position: relative;
+    isolation: isolate;
     display: grid;
     grid-template-columns: 1.375rem minmax(0, 1fr);
     row-gap: .125rem;
-    padding: .5rem 0;
+    padding: .5rem .25rem .5rem 0;
     border-top: 1px solid var(--line-soft);
     counter-increment: reading;
 }
@@ -556,6 +560,14 @@ h2 {
 
 .reading > * {
     grid-column: 2;
+}
+
+.reading:has(> .phrase)::before, .reading:has(> .phrase) > :not(.phrase) {
+    pointer-events: none;
+}
+
+.reading :is(.fix, .copy-block:has(.sql)) {
+    pointer-events: auto;
 }
 
 .reading .copy-block {
@@ -678,7 +690,7 @@ h2 {
     font-weight: 600;
 }
 
-:is(.actions button, .messages .fix, .box-line .link, .caption .link)::after {
+:is(.actions button, .messages .fix, .box-line .link, .caption .link, .hint .link, .recent .aside .link)::after {
     content: "";
     position: absolute;
     inset: 50% 0 auto;
@@ -969,6 +981,12 @@ label.check input {
     vertical-align: top;
 }
 
+/* The type stays in its field, as the filter does. A long type is cut short until the list opens. */
+#parameters select {
+    width: 100%;
+    min-width: 0;
+}
+
 #parameters .fold-body > .aside {
     margin-top: .25rem;
 }
@@ -1023,7 +1041,7 @@ label.check input {
     color: var(--path);
 }
 
-/* Lists of texts to put in the box: the examples and Recent. The whole row is the button. */
+/* Lists of texts to put in the box: the examples and Recent. The whole row is the button. A meaning's row is too. */
 .recent, .try {
     margin-top: 2.5rem;
 }
@@ -1060,7 +1078,7 @@ label.check input {
     cursor: pointer;
 }
 
-:is(.examples, .recent ol) .phrase::after {
+:is(.examples, .recent ol, .readings) .phrase::after {
     content: "";
     position: absolute;
     z-index: -1;
@@ -1068,11 +1086,11 @@ label.check input {
     border-radius: 4px;
 }
 
-:is(.examples, .recent ol) .phrase:focus-visible {
+:is(.examples, .recent ol, .readings) .phrase:focus-visible {
     outline: none;
 }
 
-:is(.examples, .recent ol) .phrase:focus-visible::after {
+:is(.examples, .recent ol, .readings) .phrase:focus-visible::after {
     outline: 3px solid var(--focus);
     outline-offset: -1px;
 }
@@ -1104,8 +1122,9 @@ label.check input {
     column-gap: 2rem;
 }
 
+/* Room enough that the hit area of Clear the list stays off the last row */
 .recent .aside {
-    padding-top: .5rem;
+    padding-top: .625rem;
     border-top: 1px solid var(--line-soft);
     color: var(--muted);
     font-size: .8125rem;
@@ -1137,7 +1156,7 @@ label.check input {
 @media (hover: hover) {
     .actions button:hover, .messages .fix:hover, input[type="file"]::file-selector-button:hover,
     .box-line [data-key="clear"]:hover, .fold > summary:hover, .choice label:hover :not(:checked) + span,
-    :is(.examples, .recent ol) .phrase:hover::after {
+    :is(.examples, .recent ol, .readings) .phrase:hover::after {
         background: var(--hover);
     }
 
@@ -1155,7 +1174,7 @@ label.check input {
     }
 }
 
-/* What it leaves to you, and the package and the tool */
+/* What it leaves to you. The package and the tool. */
 .limits, .elsewhere {
     margin-top: 3rem;
 }
@@ -1265,7 +1284,8 @@ kbd {
     }
 }
 
-/* One column for everything. The bar takes two lines: the name and the switch, then the links. */
+/* One column for everything. The bar takes two lines: the name and the switch on the first, the links on the
+   second. */
 @media (max-width: 56rem) {
     body {
         padding: 0 1rem 1.5rem;
@@ -1323,7 +1343,8 @@ kbd {
         min-height: 6.5rem;
     }
 
-    .answer-side .query-text {
+    /* The answer's query. The queries of the meanings keep their small size. */
+    .answer-side > .copy-block .query-text:not(.sql) {
         font-size: 1.125rem;
     }
 

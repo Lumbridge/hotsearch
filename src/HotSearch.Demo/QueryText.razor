@@ -2,7 +2,7 @@
    has a colour of its own. A long query breaks between parameters. *@
 <code class="query-text">@foreach (var part in QueryParts.Split(Query))
 {
-    var prefix = part.Kind == QueryPartKind.Value ? PrefixLength(part.Text) : 0;
+    var prefix = part.Kind == QueryPartKind.Value ? QueryParts.PrefixLength(part.Text) : 0;
     if (prefix > 0)
     {
         <span class="prefix">@part.Text[..prefix]</span><span class="value">@part.Text[prefix..]</span>
@@ -18,16 +18,9 @@
 }</code>
 
 @code {
-    // The prefixes that FHIR puts before a date, a number or a quantity.
-    private static readonly string[] Prefixes = ["eq", "ne", "gt", "lt", "ge", "le", "sa", "eb", "ap"];
-
     /// <summary>The query.</summary>
     [Parameter, EditorRequired]
     public string Query { get; set; } = "";
 
     private static string Class(QueryPart part) => part.Kind.ToString().ToLowerInvariant();
-
-    // Two letters of a prefix count only before a digit: gt1980 has one, gentle has none.
-    private static int PrefixLength(string value) =>
-        value.Length > 2 && char.IsAsciiDigit(value[2]) && Prefixes.Contains(value[..2], StringComparer.Ordinal) ? 2 : 0;
 }

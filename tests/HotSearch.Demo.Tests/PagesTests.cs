@@ -1,3 +1,4 @@
+using System.Net;
 using System.Text.RegularExpressions;
 
 namespace HotSearch.Demo.Tests;
@@ -125,6 +126,35 @@ public partial class PagesTests
         }
     }
 
+    [Fact]
+    public void A_printed_query_has_the_colours_of_the_translator()
+    {
+        // The command line page colours its printed queries by hand. Each must have the colours that the translator
+        // gives it.
+        var printed = PrintedQuery().Matches(Html("command-line/index.html"));
+
+        Assert.NotEmpty(printed);
+        foreach (Match match in printed)
+        {
+            var code = match.Groups[1].Value;
+            Assert.Equal(Coloured(WebUtility.HtmlDecode(Markup().Replace(code, ""))), code);
+        }
+    }
+
+    // A query as QueryText draws it: each part in a span of its kind, the prefix of a value in a span of its own and a
+    // break after each separator.
+    private static string Coloured(string query) =>
+        string.Concat(QueryParts.Split(query).Select(part =>
+        {
+            var prefix = part.Kind == QueryPartKind.Value ? QueryParts.PrefixLength(part.Text) : 0;
+            var spans = prefix > 0
+                ? Span("prefix", part.Text[..prefix]) + Span("value", part.Text[prefix..])
+                : Span(part.Kind.ToString().ToLowerInvariant(), part.Text);
+            return part.Kind == QueryPartKind.Separator ? spans + "<wbr>" : spans;
+        }));
+
+    private static string Span(string kind, string text) => $"<span class=\"{kind}\">{WebUtility.HtmlEncode(text)}</span>";
+
     // The bar of a page of the site, as it is in the repository.
     private static string Bar(string page) => Assert.Single(NavBar().Matches(Html(page))).Value;
 
@@ -158,4 +188,11 @@ public partial class PagesTests
 
     [GeneratedRegex("<head>(.*?)</head>", RegexOptions.Singleline | RegexOptions.CultureInvariant)]
     private static partial Regex Head();
+
+    // The code of a printed query on the command line page.
+    [GeneratedRegex("<pre class=\"printed query\"><code>(.*?)</code></pre>", RegexOptions.Singleline | RegexOptions.CultureInvariant)]
+    private static partial Regex PrintedQuery();
+
+    [GeneratedRegex("<[^>]*>", RegexOptions.CultureInvariant)]
+    private static partial Regex Markup();
 }

@@ -24,6 +24,9 @@ public sealed record QueryPart(QueryPartKind Kind, string Text);
 /// </summary>
 public static class QueryParts
 {
+    // The prefixes that FHIR puts before a date, a number or a quantity.
+    private static readonly string[] Prefixes = ["eq", "ne", "gt", "lt", "ge", "le", "sa", "eb", "ap"];
+
     /// <summary>The parts in order. Joined again they are always the query.</summary>
     /// <param name="query">A query or a POST: the path, a new line and the form body.</param>
     public static IReadOnlyList<QueryPart> Split(string query)
@@ -57,6 +60,17 @@ public static class QueryParts
         }
 
         return parts;
+    }
+
+    /// <summary>
+    /// How long the prefix at the start of a value is, such as gt in gt1980. Zero when it has none. The two letters of
+    /// a prefix count only before a digit: gt1980 has one, gentle has none.
+    /// </summary>
+    /// <param name="value">The value of a parameter.</param>
+    public static int PrefixLength(string value)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        return value.Length > 2 && char.IsAsciiDigit(value[2]) && Prefixes.Contains(value[..2], StringComparer.Ordinal) ? 2 : 0;
     }
 
     private static void Add(List<QueryPart> parts, QueryPartKind kind, string text)

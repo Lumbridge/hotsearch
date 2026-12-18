@@ -76,13 +76,14 @@ public partial class ThemeTests
 
     [Fact]
     public void The_dark_palette_is_only_for_the_screen() =>
-        // A printer leaves the dark backgrounds out, and pale text would be lost on white paper.
+        // A printer leaves the dark backgrounds out. Pale text would be lost on white paper. On a screen a page is dark
+        // until the switch makes it light. A page whose script did not run is dark too.
         Assert.Matches(DarkForTheScreen(), Comment().Replace(Css("app.css"), ""));
 
     [Fact]
-    public void The_switch_is_underlined_on_hover_only_with_a_mouse()
+    public void The_switch_changes_on_hover_only_with_a_mouse()
     {
-        // On a touch screen a tap leaves the hover on, and the underline would show the switch half on.
+        // On a touch screen a tap leaves the hover on. The switch would keep its hover colour after a tap.
         var css = Comment().Replace(Css("app.css"), "");
         Assert.Equal(1, SwitchHover().Count(css));
         Assert.Matches(SwitchHoverForAMouse(), css);
@@ -142,11 +143,11 @@ public partial class ThemeTests
             .Where(d => d.Key.StartsWith("--", StringComparison.Ordinal) && Colour.IsMatch(d.Value))
             .ToDictionary(d => d.Key[2..], d => d.Value, StringComparer.Ordinal);
 
-    // What the palette's rule declares: :root for light, :root[data-theme="dark"] for dark.
+    // What the palette's rule declares: :root for light, :root:not([data-theme="light"]) for dark.
     private static Dictionary<string, string> Declarations(string theme)
     {
         var css = Comment().Replace(Css("app.css"), "");
-        var rule = Assert.Single(Root().Matches(css), m => m.Groups[1].Value == (theme == Dark ? "[data-theme=\"dark\"]" : ""));
+        var rule = Assert.Single(Root().Matches(css), m => m.Groups[1].Value == (theme == Dark ? ":not([data-theme=\"light\"])" : ""));
         return rule.Groups[2].Value.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .Select(d => d.Split(':', 2, StringSplitOptions.TrimEntries))
             .ToDictionary(d => d[0], d => d[1], StringComparer.Ordinal);
@@ -177,7 +178,7 @@ public partial class ThemeTests
     private static partial Regex Comment();
 
     // A palette's rule: its selector after :root, and its declarations.
-    [GeneratedRegex(@"(?<![\w-]):root(\[[^\]]*\])?\s*\{([^{}]*)\}")]
+    [GeneratedRegex(@"(?<![\w-]):root(\[[^\]]*\]|:not\(\[[^\]]*\]\))?\s*\{([^{}]*)\}")]
     private static partial Regex Root();
 
     // The declarations of a rule, without the rules around it.
@@ -187,7 +188,7 @@ public partial class ThemeTests
     [GeneratedRegex(@"#blazor-error-ui a:focus-visible\s*\{\s*outline-color:\s*var\(--([\w-]+)\);\s*\}")]
     private static partial Regex ErrorBarFocus();
 
-    [GeneratedRegex(@"@media screen\s*\{\s*:root\[data-theme=""dark""\]")]
+    [GeneratedRegex(@"@media screen\s*\{\s*:root:not\(\[data-theme=""light""\]\)\s*\{")]
     private static partial Regex DarkForTheScreen();
 
     [GeneratedRegex(@":root:not\(\[data-theme\]\) \.bar \.theme\s*\{\s*display:\s*none;\s*\}")]
