@@ -539,12 +539,40 @@ h2 {
 }
 
 /* SQL keeps its lines and scrolls sideways when it is wide. */
+/* Long SQL scrolls in the pane and does not push the page down. */
 .answer-side .query-text.sql {
     display: block;
-    overflow-x: auto;
+    max-height: 22rem;
+    overflow-y: auto;
     font-size: .8125rem;
     line-height: 1.6;
-    white-space: pre;
+}
+
+/* Each line of SQL keeps its indent. A long line wraps and the rest of it hangs four spaces further in. */
+.sql-line {
+    display: block;
+    padding-left: calc(var(--indent, 0ch) + 4ch);
+    text-indent: calc(-1 * (var(--indent, 0ch) + 4ch));
+    white-space: pre-wrap;
+    overflow-wrap: break-word;
+}
+
+.sql .sql-keyword {
+    color: var(--name);
+    font-weight: 600;
+}
+
+.sql .sql-function {
+    color: var(--prefix);
+}
+
+.sql .sql-table {
+    color: var(--path);
+    font-weight: 700;
+}
+
+.sql .sql-value {
+    color: var(--value);
 }
 
 .answer {
@@ -607,9 +635,6 @@ h2 {
     font-size: .8125rem;
 }
 
-.reading .query-text.sql {
-    white-space: pre;
-}
 
 .reading .copy-block:has(.sql) {
     overflow-x: auto;

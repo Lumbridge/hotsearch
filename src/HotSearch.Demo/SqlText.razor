@@ -1,0 +1,33 @@
+@* SQL with its words, functions, tables and values each in its colour. Each line is a block that keeps its indent. A
+   long line wraps, after a space or a bracket, and the rest of it hangs further in. *@
+<code class="query-text sql">@foreach (var line in SqlParts.Lines(Sql))
+{
+    <span class="sql-line" style="--indent: @(line.Indent)ch">@if (line.Indent > 0) { @(new string(' ', line.Indent)) }@foreach (var part in line.Parts)
+        {
+            if (part.Kind == SqlPartKind.Plain)
+            {
+                // A line may break after a bracket, so that a run of calls does not break inside a name.
+                var pieces = part.Text.Split('(');
+                for (var p = 0; p < pieces.Length; p++)
+                {
+                    if (p > 0)
+                    {
+                        @("(")<wbr />
+                    }
+                    @pieces[p]
+                }
+            }
+            else
+            {
+                <span class="@Class(part)">@part.Text</span>
+            }
+        }</span>
+}</code>
+
+@code {
+    /// <summary>The SQL.</summary>
+    [Parameter, EditorRequired]
+    public string Sql { get; set; } = "";
+
+    private static string Class(SqlPart part) => "sql-" + part.Kind.ToString().ToLowerInvariant();
+}

@@ -36,7 +36,7 @@
             @switch (result.Kind)
             {
                 case ResultKind.Done when sql:
-                    <div class="copy-block"><code class="query-text sql">@result.Query</code></div>
+                    <div class="copy-block"><SqlText Sql="@(result.Query!)" /></div>
                     <div class="actions">
                         @CopyButton(CopyKind.Query, "Copy", true)
                     </div>
@@ -90,7 +90,7 @@
                 @if (sql && result.Query is not null)
                 {
                     <p class="caption">@Labels.Caption(Direction.ToQuery, QueryForm.Sql, _bench.Version)</p>
-                    <div class="copy-block"><code class="query-text sql">@result.Query</code></div>
+                    <div class="copy-block"><SqlText Sql="@(result.Query!)" /></div>
                     <div class="actions">
                         @CopyButton(CopyKind.Query, "Copy SQL", false)
                     </div>
@@ -126,7 +126,7 @@
                             <div class="copy-block">
                                 @if (sql)
                                 {
-                                    <code class="query-text sql">@reading.Query</code>
+                                    <SqlText Sql="@reading.Query" />
                                 }
                                 else
                                 {
