@@ -22,8 +22,8 @@ public partial class ThemeTests
         .. Each(["text", "muted", "faint", "link"], ["page", "pane", "bar", "hover"]),
         // The colours of a query: in the answer's pane, in a code block and in a row of examples.
         .. Each(["path", "name", "value", "prefix"], ["page", "pane", "bar", "hover"]),
-        // Messages: in the notes, in the answer's status line and in Settings.
-        .. Each(["error", "warning", "note"], ["page", "pane", "bar"]),
+        // Messages: in the notes, in the answer's status line, in Settings and in a meaning under the pointer.
+        .. Each(["error", "warning", "note"], ["page", "pane", "bar", "hover"]),
         // The filled button and the chosen part of a choice. The error bar.
         ("button-text", "button"), ("button-text", "button-hover"), ("page", "error"),
     ];

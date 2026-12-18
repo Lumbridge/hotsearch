@@ -677,10 +677,16 @@ h2 {
     cursor: pointer;
 }
 
+/* A fix's label can be long. It wraps inside its message so that it never widens the page. */
 .messages .fix {
+    max-width: 100%;
     margin: .125rem 0;
+    padding-block: .25rem;
     vertical-align: middle;
     font-size: .8125rem;
+    text-align: start;
+    white-space: normal;
+    overflow-wrap: anywhere;
 }
 
 .actions .primary {
@@ -723,10 +729,6 @@ h2 {
     border-radius: 4px;
     color: var(--muted);
     text-decoration: none;
-}
-
-.hint, .check {
-    color: var(--muted);
 }
 
 /* The folds. A fold's summary has a turning marker. */
