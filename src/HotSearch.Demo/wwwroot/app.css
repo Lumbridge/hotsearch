@@ -159,6 +159,19 @@ button, input, select, textarea {
     background: var(--path);
 }
 
+/* The cursor blinks as a terminal's does: on, then off, with no fade. It stays on for people who ask for less motion. */
+@media (prefers-reduced-motion: no-preference) {
+    .wordmark::after {
+        animation: blink 1.06s steps(1) infinite;
+    }
+}
+
+@keyframes blink {
+    50% {
+        opacity: 0;
+    }
+}
+
 .bar ul {
     justify-self: end;
     display: flex;
