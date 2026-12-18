@@ -25,8 +25,8 @@ const string Usage = """
           Use it on synthetic data only. It keeps nothing.
       columns --to <bigquery dataset> --out <csv>
           Writes table_name,field_path,data_type for every column of the dataset.
-      dry-run --to <bigquery dataset> --queries <file>[,<file>...] [--out <tsv>] [--mapping <file>] [--samples no] [--stream yes]
-          Writes SQL for one criterion of every R4 search parameter and for each query in the files.
+      dry-run --to <bigquery dataset> --queries <file>[,<file>...] [--out <tsv>] [--mapping <file>] [--samples no] [--stream yes] [--fhir stu3|r4|r5]
+          Writes SQL for one criterion of every search parameter of the version (R4 when --fhir is left out) and for each query in the files.
           With --samples no it leaves out the search parameters and writes SQL for the files only.
           Sends the readable SQL and the parameterized SQL of each as a free dry run. Lists every one that BigQuery
           rejects. A line of a file is a FHIR query or an English sentence. A line that starts with # is ignored.
@@ -69,7 +69,7 @@ var required = args[0] switch
 string[] optional = args[0] switch
 {
     "create-store" => ["version"],
-    "dry-run" => ["out", "mapping", "samples", "stream"],
+    "dry-run" => ["out", "mapping", "samples", "stream", "fhir"],
     "compare" => ["out"],
     "rows" => ["mapping", "stream"],
     _ => [],
@@ -164,6 +164,7 @@ internal sealed partial class Commands(Dictionary<string, string> options)
         }
 
         _ = Version;
+        _ = Fhir;
     }
 
     private string Project => Checked("project", ProjectName());

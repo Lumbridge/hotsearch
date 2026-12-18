@@ -20,14 +20,14 @@ hotsearch "patients named Smith"           prints the query
 hotsearch explain "Patient?name=Smith"     prints the query in English
 hotsearch                                  asks for one text on each line, until exit
 hotsearch params Patient                   lists the search parameters of a type
-hotsearch sql "how many patients"          prints BigQuery SQL (R4)
+hotsearch sql "how many patients"          prints BigQuery SQL
 hotsearch --help                           shows all the options
 ```
 
 The `sql` command writes one BigQuery `SELECT` for the tables that the Google Cloud Healthcare API exports. It takes
 English or a query. `--dataset my-project.fhir_export` names the dataset. Without it the SQL has bare table
 names such as `Patient`, for a job that sets a default dataset. `--mapping <file>` gives columns for search parameters. `--columns <file>` gives the columns
-of the dataset. `--stream` reads the views of a stream (the current version of each resource, such as `PatientView`) and not the tables of an export. `--parameterized` prints the SQL with query parameters, a blank line and one `name TYPE value` line for
+of the dataset. `--fhir stu3|r4|r5` picks the version (R4 when left out). `--stream` reads the views of a stream (the current version of each resource, such as `PatientView`) and not the tables of an export. `--parameterized` prints the SQL with query parameters, a blank line and one `name TYPE value` line for
 each parameter. Each value is written as JSON: a string in quotes, a number or a boolean as it is.
 
 ```

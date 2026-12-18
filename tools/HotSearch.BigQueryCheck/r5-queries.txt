@@ -1,0 +1,44 @@
+# FHIR queries and English for dry-run --fhir r5. One per line. A line that starts with # is ignored.
+# UK Core is R4. The values are plain SNOMED CT codes and NHS numbers in the test range 9000000xxx.
+# Every parameter type, a chain, a reverse chain, a _filter and a breakdown. Each line has SQL.
+Patient?birthdate=gt1980
+Patient?birthdate=1975-02
+Encounter?date=ap2024-01-10
+Observation?date=ge2024-01-10T09:00:00Z
+Patient?_lastUpdated=gt2024-01-10T09:00:00Z
+Patient?gender=male
+Patient?gender:not=male
+Observation?code=http://snomed.info/sct|364075005
+Condition?code=http://snomed.info/sct|44054006
+Patient?identifier=https://fhir.nhs.uk/Id/nhs-number|9000000009
+Patient?active:missing=false
+Patient?name=smith
+Patient?family:exact=Smith
+Patient?address:contains=leeds
+Observation?value-quantity=5.4|http://unitsofmeasure.org|mg
+Observation?value-quantity=gt90
+Invoice?totalnet=gt100
+Invoice?totalgross=5.4|urn:iso:std:iso:4217|GBP
+MedicationRequest?code=http://snomed.info/sct|387517004
+MedicationRequest?medication:identifier=https://example.org/fhir/medication|MED1
+ServiceRequest?code-reference:identifier=https://example.org/fhir/service|SVC1
+ServiceRequest?code-concept=http://snomed.info/sct|16310003
+ChargeItem?price-override=lt50
+ChargeItem?quantity=3
+RiskAssessment?probability=lt0.5
+ValueSet?url:below=http://example.org/fhir
+Observation?subject=Patient/9000000009
+Observation?patient:identifier=https://fhir.nhs.uk/Id/nhs-number|9000000009
+Observation?patient.family=Smith
+Encounter?practitioner.active=true
+Patient?_has:Observation:patient:code=http://snomed.info/sct|364075005
+Patient?_has:Observation:patient:_has:Observation:has-member:status=final
+Observation?code-value-quantity=http://snomed.info/sct|364075005$gt100
+Patient/9000000009/Observation?code=http://snomed.info/sct|364075005&_summary=count
+Patient?_filter=family sw "smi" and gender eq male
+Patient?_filter=not (gender eq male)
+Observation?_filter=subject[gender eq female].name sw "Jones"
+Patient?_sort=-birthdate&_count=5
+patients with gender male or born after 1980
+how many patients by gender
+how many observations with code SNOMED 364075005 by month

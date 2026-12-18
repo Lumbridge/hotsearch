@@ -15,7 +15,7 @@ public static class Program
           hotsearch [options]                                Asks for one text on each line, until exit.
           hotsearch [options] explain "Patient?name=Smith"   Prints the query in English.
           hotsearch [options] params Patient                 Lists the search parameters of a resource type.
-          hotsearch [options] sql "how many patients"        Prints BigQuery SQL for a text or a query. R4 only.
+          hotsearch [options] sql "how many patients"        Prints BigQuery SQL for a text or a query.
 
         Put the whole text in quotes. Put -- before a text that starts with a dash.
         At the prompt, a line explain <query> prints the query in English.

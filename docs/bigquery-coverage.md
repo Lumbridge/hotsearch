@@ -764,6 +764,45 @@ WHERE t.gender = 'male'
   one of those codes is skipped too.
 - A column list for a stream lists the views.
 
+## STU3 and R5
+
+STU3, R4 and R5 each have a layout of their own. It comes from the same generator. It is checked against a real
+export of each version. `--fhir stu3|r4|r5` on the command line and the version of the translator pick it. The rules
+of this page are R4's. Here is what differs.
+
+- R5 has the type `integer64`. Its column is `INT64`. R4 and STU3 have no such type.
+- An R5 `CodeableReference` is a struct of `concept` and `reference`. A token search reads the `concept` such as
+  `MedicationRequest?code=http://snomed.info/sct|387517004`. A search with `:identifier` reads
+  `reference.identifier`. A search by id or URL through `reference` has no SQL. The `reference` has `resourceId` and
+  no typed ids. It is a Reference to any type. See the lists below.
+- STU3 Money is searched as a Quantity. It has the fields of one. R5 Money has a `value` and a `currency`. Its search
+  takes the currency system `urn:iso:std:iso:4217` only.
+- A STU3 reference has no `type` column. A search that needs it has no SQL.
+- STU3 has no column for a resource held in an element. `Parameters.parameter.resource` is one.
+- R5 modifiers and a parameter that only R5 has give no SQL. They are `:code-text` and `:text-advanced`. On a reference
+  they are `:above` and `:below`. The parameter is `_in`. Each is a `not-in-sql` error.
+- `_include` with `:iterate` has no SQL in any version.
+- The filter-only names of `_filter` (`relatesTo`, `characteristic` and the others) are R4's. STU3 and R5 give
+  `not-in-sql` for them.
+- Every other rule is the same. The sections above show R4. Table names and columns follow the version.
+
+```text
+# MedicationRequest?code=http://snomed.info/sct|387517004 in R5
+SELECT t.*
+FROM `my-project.fhir_export.MedicationRequest` AS t
+WHERE EXISTS (SELECT 1 FROM UNNEST(t.medication.concept.coding) AS c1 WHERE c1.system = 'http://snomed.info/sct' AND c1.code = '387517004')
+```
+
+```text
+# Account?balance=gt100 in STU3
+SELECT t.*
+FROM `my-project.fhir_export.Account` AS t
+WHERE CASE WHEN t.balance.comparator IS NULL THEN t.balance.value > 100 WHEN t.balance.comparator = '<' THEN t.balance.value > 100 WHEN t.balance.comparator = '<=' THEN t.balance.value > 100 WHEN t.balance.comparator = '>=' THEN t.balance.value IS NOT NULL WHEN t.balance.comparator = '>' THEN t.balance.value IS NOT NULL ELSE FALSE END
+```
+
+The lists of parameters with no SQL for STU3 and R5 are at the end of this page. The check tool sends SQL for a version
+to BigQuery with `dry-run --fhir stu3|r4|r5`. The files `stu3-queries.txt` and `r5-queries.txt` hold queries for each.
+
 ## Where Google's FHIR search differs
 
 The SQL finds what R4 says a search finds. The search of a Google FHIR store does not always do the same. The check

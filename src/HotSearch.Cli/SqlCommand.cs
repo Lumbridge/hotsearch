@@ -104,7 +104,7 @@ internal static class SqlCommand
         {
             Fail(error, Display.Clean(WithoutParameterName(e)));
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or NotSupportedException)
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
             Fail(error, Display.Clean(e.Message));
         }

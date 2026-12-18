@@ -555,8 +555,19 @@ time.
    column list; the command line and the browser tool.
 3. Breakdowns: the core model, the English parser and writer, and the FHIR error. Then the SQL.
 4. `_filter` in SQL.
+   **Built 2026-12-18** (R242 to R246). The tree is a WHERE of tests that each type's writer gives. A NOT is
+   `NOT IFNULL(..., FALSE)`. A test that SQL leaves out under an odd number of NOTs is an error. The filter-only names
+   of the R4 page have SQL where their children share one element. English with `or` between parameters gives a
+   `_filter`.
 5. Streaming, after check 4.
+   **Built 2026-12-18** (R247 and R248). `BigQueryOptions.Source` is `Export` or `Stream`. With `Stream` every table is
+   the view of its type. Google's operation tags are never the user's. The command line has `--stream`. The tool has a
+   setting for it. The check tool has `stream`, `history` and `--stream yes`.
 6. STU3 and R5, after check 5.
+   **Built 2026-12-18** (R249 and R250). The layouts come from the generator and equal the fixtures of check 5. R5 has
+   no SQL for its own modifiers and for `_in`. The filter-only names have none in STU3 and R5. The generator also
+   writes minimal bundles of each version for the check tool. That is not in this document. The command line has
+   `--fhir stu3|r4|r5` for `sql`. The `dry-run` of the check tool has it too.
 7. Packages are published only when the owner asks, as for the core. `release.yml` packs the new package too.
 
 ## Left to the builder

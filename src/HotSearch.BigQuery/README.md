@@ -199,7 +199,7 @@ dataset that a stream fills. `hotsearch sql` takes `--stream`.
 
 ## Limits
 
-- R4 only. STU3 and R5 give `NotSupportedException` when the translator is built.
+- STU3, R4 and R5 have layouts of their own. [The coverage page](https://github.com/Lumbridge/hotsearch/blob/main/docs/bigquery-coverage.md#stu3-and-r5) says where they differ from R4.
 - The SQL is written for the layout of `ANALYTICS_V2`. A dataset exported with another schema is not supported.
 - A part of a search that SQL on these tables cannot give is an error with the code `not-in-sql`. It is never a
   wider match.

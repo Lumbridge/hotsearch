@@ -23,7 +23,7 @@ internal sealed partial class Commands
             throw new CheckException("--samples takes yes or no.");
         }
 
-        var sampled = samples is null or "yes" ? ParameterSamples() : [];
+        var sampled = samples is null or "yes" ? ParameterSamples(Fhir) : [];
         foreach (var query in sampled.Concat(ReadQueries(options["queries"])))
         {
             var translation = Translate(translator, query);
@@ -523,7 +523,7 @@ internal sealed partial class Commands
         }
 
         var source = stream == "yes" ? BigQuerySource.Stream : BigQuerySource.Export;
-        return new(FhirVersion.R4, new BigQueryOptions { Dataset = $"{Project}.{Target}", Mappings = mappings, Source = source });
+        return new(Fhir, new BigQueryOptions { Dataset = $"{Project}.{Target}", Mappings = mappings, Source = source });
     }
 
     // A line is a FHIR query or English. QueryLook tells which.
@@ -536,10 +536,19 @@ internal sealed partial class Commands
                 ? File.ReadLines(file).Select(l => l.Trim()).Where(l => l.Length > 0 && !l.StartsWith('#'))
                 : throw new CheckException("A queries file was not found."));
 
-    // One criterion for every search parameter of every R4 resource type, as a FHIR query.
-    private static IEnumerable<string> ParameterSamples()
+    // The version that --fhir names. R4 when it is left out.
+    private FhirVersion Fhir => options.GetValueOrDefault("fhir", "r4") switch
     {
-        var definitions = FhirDefinitions.For(FhirVersion.R4);
+        "stu3" => FhirVersion.Stu3,
+        "r4" => FhirVersion.R4,
+        "r5" => FhirVersion.R5,
+        _ => throw new CheckException("The value of --fhir must be stu3, r4 or r5."),
+    };
+
+    // One criterion for every search parameter of every resource type of the version, as a FHIR query.
+    private static IEnumerable<string> ParameterSamples(FhirVersion version)
+    {
+        var definitions = FhirDefinitions.For(version);
         foreach (var type in definitions.ResourceTypes)
         {
             foreach (var parameter in definitions.ParametersFor(type))

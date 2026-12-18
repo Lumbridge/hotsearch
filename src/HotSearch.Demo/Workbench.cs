@@ -266,10 +266,6 @@ public sealed class Workbench(TimeProvider? clock = null)
         {
             _setupProblem = Reason(e);
         }
-        catch (NotSupportedException)
-        {
-            // There is no SQL for this version. The result says so.
-        }
     }
 
     // The message of an exception with a parameter name ends with that name: "(Parameter 'options')". The reason is the
@@ -317,7 +313,7 @@ public sealed class Workbench(TimeProvider? clock = null)
         EnsureSql();
         if (_sqlTranslator is null)
         {
-            var text = _setupProblem ?? "BigQuery SQL cannot be written for this version.";
+            var text = _setupProblem ?? string.Empty;
             var message = new Message(Severity.Error, "no-sql", text, 0, 0, []);
             return new Result(ResultKind.Failed, null, null, [new ShownMessage(message, "", [])], [], Marks.Split(Text, []), false, []);
         }

@@ -34,7 +34,7 @@
                 <p class="lead">It turns plain English or a FHIR search into SQL for the FHIR tables that the Google Cloud Healthcare API exports to BigQuery.</p>
             </div>
             <div class="about">
-                <p>The SQL is one SELECT over a FHIR R4 export.</p>
+                <p>The SQL is one SELECT over a FHIR STU3, R4 or R5 export.</p>
                 <p>It is in the <a href="tool/index.html">Tool</a> on this site, in the <a href="command-line/index.html">command line</a> and in a .NET package.</p>
             </div>
         </div>
@@ -146,6 +146,7 @@ ORDER BY 1 ASC NULLS LAST, 2 ASC NULLS LAST, 3 ASC NULLS LAST, 4 ASC NULLS LAST<
                 <div class="english">
                     <h2 id="in-the-tool-title">In the tool</h2>
                     <p>Open the <a href="tool/index.html">Tool</a> and write a sentence or a search. Under Form of the query choose BigQuery SQL. The SQL appears where the search did.</p>
+                    <p>The version of the Tool picks the layout. STU3, R4 and R5 all work.</p>
                     <p>The BigQuery panel takes the dataset and a mappings file. It also takes a column list and a choice of streamed tables (the current version of each resource). Load a file or paste its text. They stay in your browser and nothing is sent anywhere.</p>
                 </div>
             </div>
@@ -197,6 +198,7 @@ if (result.Outcome == Outcome.Success)
     Console.WriteLine(result.Sql!.Readable);       // values written as literals
     Console.WriteLine(result.Sql.Parameterized);   // values as @p1, @p2 ...
 }</code></pre>
+                    <p>Give <code>FhirVersion.Stu3</code> or <code>FhirVersion.R5</code> for another version. The tables and columns follow it.</p>
                     <p>A text with two meanings gives each reading with its English, its search and its SQL.</p>
                 </div>
             </div>
@@ -236,7 +238,7 @@ FROM `my-project.fhir_export`.INFORMATION_SCHEMA.COLUMN_FIELD_PATHS</code></pre>
                 <div class="english">
                     <h2 id="what-it-covers-title">What it covers</h2>
                     <p>The SQL never matches more than FHIR search would. When Hotsearch cannot write exact SQL it gives no SQL and says why. When it leaves a part out it adds a note.</p>
-                    <p>The <a href="https://github.com/Lumbridge/hotsearch/blob/main/docs/bigquery-coverage.md">coverage page</a> lists each part of FHIR search with its SQL or its error. Its section on <a href="https://github.com/Lumbridge/hotsearch/blob/main/docs/bigquery-coverage.md#where-googles-fhir-search-differs">where Google&rsquo;s FHIR search differs</a> shows where a Google FHIR store and the SQL find different records. It says why for each one.</p>
+                    <p>The <a href="https://github.com/Lumbridge/hotsearch/blob/main/docs/bigquery-coverage.md">coverage page</a> lists each part of FHIR search with its SQL or its error. Its section on <a href="https://github.com/Lumbridge/hotsearch/blob/main/docs/bigquery-coverage.md#stu3-and-r5">STU3 and R5</a> says what differs from R4. Its section on <a href="https://github.com/Lumbridge/hotsearch/blob/main/docs/bigquery-coverage.md#where-googles-fhir-search-differs">where Google&rsquo;s FHIR search differs</a> shows where a Google FHIR store and the SQL find different records. It says why for each one.</p>
                 </div>
             </div>
         </section>
