@@ -2,14 +2,14 @@ using System.Globalization;
 
 namespace HotSearch.BigQueryCheck;
 
-/// <summary>One case of the rows command: an English line and the rows its SQL should give.</summary>
+/// <summary>One case of the rows command: a FHIR query or an English line and the rows its SQL should give.</summary>
 internal sealed record RowCase(string English, IReadOnlyList<string[]> Rows);
 
 /// <summary>Reads a case file and compares rows. It touches no file and no network.</summary>
 internal static class Cases
 {
     /// <summary>
-    /// A case is an English line. Then come the expected rows, one for each line (cells separated by a tab,
+    /// A case is a FHIR query or an English line. Then come the expected rows, one for each line (cells separated by a tab,
     /// <c>NULL</c> for a null). A blank line ends it. A line that starts with <c>#</c> is ignored. A case may have no rows.
     /// </summary>
     public static IReadOnlyList<RowCase> Parse(IEnumerable<string> lines)

@@ -24,8 +24,9 @@ const string Usage = """
           rejects. A line of a file is a FHIR query or an English sentence. A line that starts with # is ignored.
           The mapping file holds column mappings, such as uk-core-mappings.json.
       rows --to <bigquery dataset> --cases <file> [--mapping <file>]
-          Runs the readable SQL of each case and compares the rows with the expected rows. A case is an English
-          line. Then come the expected rows, one for each line (cells separated by a tab, NULL for a null). A blank
+          Runs the readable SQL of each case and compares the rows with the expected rows. A case is a FHIR query
+          or an English line, told apart as in the query files of dry-run. Then come the expected rows, one for
+          each line (cells separated by a tab, NULL for a null). A blank
           line ends it. Prints same or different for each case and the totals. It keeps nothing.
       compare --dataset <healthcare dataset> --store <fhir store> --to <bigquery dataset> --queries <file> [--out <tsv>]
           Runs each FHIR query of the file as a search on the store and as SQL on the export. Prints one line for each.

@@ -129,6 +129,14 @@ What the SQL does:
 [What the SQL covers](https://github.com/Lumbridge/hotsearch/blob/main/docs/bigquery-coverage.md#breakdowns) lists each
 case with its SQL or its error.
 
+## _filter
+
+A `_filter` search gives SQL. So does English with `or` between parameters, such as `patients named Smith or with
+gender male`. Each test is written like the search of its type. `not` keeps a record with no value. `ne` does not
+match one. A pair of operator and type that has no SQL is a `not-in-sql` error. The
+[coverage page](https://github.com/Lumbridge/hotsearch/blob/main/docs/bigquery-coverage.md#_filter) lists the operators
+and the SQL of each.
+
 ## Mappings
 
 Google names a column after the extension's URL. Data that does not follow that naming needs a mapping from a search
@@ -183,7 +191,7 @@ batch export. Streaming the changes also works. This package has no option for t
 
 ## Limits
 
-- `_filter` and streaming views are not here yet.
+- Streaming views are not here yet.
 - R4 only. STU3 and R5 give `NotSupportedException` when the translator is built.
 - The SQL is written for the layout of `ANALYTICS_V2`. A dataset exported with another schema is not supported.
 - A part of a search that SQL on these tables cannot give is an error with the code `not-in-sql`. It is never a

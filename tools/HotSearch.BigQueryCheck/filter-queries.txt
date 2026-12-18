@@ -1,0 +1,89 @@
+# FHIR queries and English for dry-run: _filter. One per line. A line that starts with # is ignored.
+# Run with the mapping uk-core-mappings.json. Each line has SQL. The first group is the examples of
+# docs/bigquery-coverage.md. The second group adds each operator on each type it works on, not, nested brackets,
+# chains, a bracket on a chain step, the filter-only names with SQL, a TIMESTAMP and a mapping.
+Patient?_filter=family sw "smi"
+Patient?_filter=name co "mit"
+Patient?_filter=family eq "Smith"
+Patient?_filter=family ne "Smith"
+Patient?_filter=family ew "son"
+Patient?_filter=name ne "Smith"
+Patient?_filter=gender eq male
+Patient?_filter=gender ne male
+Observation?_filter=code eq snomed|271649006
+Observation?_filter=code ne snomed|271649006
+ValueSet?_filter=url eq "http://example.org/fhir/ValueSet/a"
+ValueSet?_filter=url ne "http://example.org/fhir/ValueSet/a"
+Patient?_filter=birthdate eq 1975-02
+Patient?_filter=birthdate ne 1975-02
+Patient?_filter=birthdate gt 1980
+Patient?_filter=birthdate sa 2000-01
+Encounter?_filter=date co 2024-01-10
+Encounter?_filter=date po 2024-01
+Patient?_filter=_lastUpdated eq 2024-01-10T09:00:00Z
+Observation?_filter=value-quantity gt 90
+RiskAssessment?_filter=probability le 0.5
+Observation?_filter=subject re Patient/1
+Patient?_filter=birthdate pr true
+Patient?_filter=gender pr false
+Patient?_filter=not (gender eq male)
+Patient?_filter=not (gender ne male)
+Patient?_filter=gender eq female and (family sw "Smith" or birthdate gt 1980)
+Observation?_filter=subject.name co "pet"
+Observation?_filter=subject[gender eq female].name sw "Jones"
+DocumentReference?_filter=relatesTo[code eq replaces].target re DocumentReference/1
+Group?_filter=characteristic[code eq snomed|263495000].value eq true
+patients with gender male or born after 1980
+patients named Smith or with gender male
+patients without a gender or named Smith
+
+Organization?_filter=name sw "leeds"
+Organization?_filter=name co "general"
+Organization?_filter=name eq "Leeds Teaching Hospitals"
+Organization?_filter=name ne "Leeds Teaching Hospitals"
+Organization?_filter=name ew "trust"
+Patient?_filter=identifier eq https://fhir.nhs.uk/Id/nhs-number|9000000009
+Patient?_filter=identifier ne https://fhir.nhs.uk/Id/nhs-number|9000000009
+Patient?_filter=address-city eq "Leeds"
+Patient?_filter=address ne "Leeds"
+Patient?_filter=active pr true
+Patient?_filter=ethnic-category eq https://fhir.hl7.org.uk/CodeSystem/UKCore-EthnicCategoryEngland|A
+Patient?_filter=ethnic-category ne https://fhir.hl7.org.uk/CodeSystem/UKCore-EthnicCategoryEngland|A
+Observation?_filter=code eq loinc|8480-6
+Observation?_filter=code eq http://snomed.info/sct|364075005 and value-quantity ap 72
+MedicationRequest?_filter=code eq rxnorm|197361
+Observation?_filter=value-quantity eq 72
+Observation?_filter=value-quantity ne 72
+Observation?_filter=value-quantity lt 100 and value-quantity ge 50
+Observation?_filter=value-quantity sa 70
+Observation?_filter=value-quantity eb 100
+RiskAssessment?_filter=probability eq 0.5
+RiskAssessment?_filter=probability ne 0.5
+RiskAssessment?_filter=probability gt 0.1 or probability lt 0.01
+Encounter?_filter=date co 2024-01-28T09:00:00Z
+Encounter?_filter=date po 2024-01-28T09:00:00Z
+Encounter?_filter=date gt 2024-01 and date lt 2024-03
+Encounter?_filter=class ne http://terminology.hl7.org/CodeSystem/v3-ActCode|IMP
+Observation?_filter=date po 2024-01-10
+Observation?_filter=date sa 2024-01-10
+Patient?_filter=_lastUpdated gt 2024-01-10T09:00:00Z
+Patient?_filter=_lastUpdated ne 2024-01-10T09:10+01:00
+Patient?_filter=_lastUpdated eq 2024-02
+Patient?_filter=_id eq uk-pat-1
+Patient?_filter=_id eq UK-PAT-1
+Patient?_filter=not (gender eq male or birthdate gt 1980)
+Patient?_filter=not (not (gender eq male))
+Patient?_filter=(gender eq female and (birthdate lt 1980 or (family sw "Syn" and not (active eq false))))
+Patient?_filter=not (gender eq male) and birthdate pr true
+Patient?gender=female&_filter=family sw "Syn" or birthdate gt 1980
+Patient?_summary=count&_filter=gender eq female or birthdate gt 1980
+Patient?_filter=family sw "Syn"&_count=10
+Observation?_filter=patient.general-practitioner.name sw "jones"
+Observation?_filter=patient.birthdate pr false
+Observation?_filter=subject[gender eq female or birthdate gt 1980].name sw "Syn"
+Observation?_filter=subject[not (gender eq male)].name sw "Syn"
+Observation?_filter=subject.name sw "Syn" or code eq http://snomed.info/sct|364075005
+DocumentReference?_filter=not (relatesTo[code eq replaces].target re DocumentReference/1)
+DocumentReference?_filter=relatesTo[code eq transforms].target re DocumentReference/2
+Group?_filter=characteristic[code eq snomed|263495000].value eq true
+Observation?_filter=value-quantity gt "90|ucum|mm[Hg]"

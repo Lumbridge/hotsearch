@@ -435,14 +435,15 @@ open.
 - **R243** In `_filter` a token is compared with case ignored, except the resource id. A string `eq`, `ne` and `ew`
   fold case and accents as a string search does. `ne` is "an item has an unequal value": a record with no value does
   not match. A token item needs a value in each part that `ne` compares: the system when the value has one and the
-  code or value when the value has one. In a CodeableConcept the item is a coding. A uri `eq` is the uri search and a uri `ne` is unequal text.
-  The `_filter` page has no column for uris. Their other operators have no SQL. String order operators, `co` on
-  numbers, terminology operators and composites have no SQL.
+  code or value when the value has one. In a CodeableConcept the item is a coding. A uri `eq` is the uri search and a
+  uri `ne` is unequal text. The `_filter` page has no column for uris. Their other operators have no SQL. String
+  order operators, `co` on numbers, terminology operators and composites have no SQL.
 - **R244** A date `eq` in `_filter` needs the same precision and time zone. It is a text match with `Z` and `+00:00`
   as one. A TIMESTAMP is compared at the value's precision in UTC, with a note. `ne` is `eq` negated on an item with a
   value. `co` is a stored range that contains the value's range. It is compared in microseconds. A stored time is
-  then its own range and not its whole day. An open end of a Period is open. `po` is an overlap of the two ranges. A Period and a Timing are left out of `eq` and `ne`. A TIMESTAMP is one point. It is left out of
-  `co`.
+  then its own range and not its whole day. A date-only `co` value is read as a UTC day and compared to the
+  microsecond. That is an exception to R219. An open end of a Period is open. `po` is an overlap of the two ranges. A
+  Period and a Timing are left out of `eq` and `ne`. A TIMESTAMP is one point. It is left out of `co`.
 - **R245** A path left out of a `_filter` test under an odd number of NOTs is an error, `not-in-sql`. Leaving it out
   there would find more. So is any other warning that the test gives. A note is allowed.
 - **R246** A chain in `_filter` is a semi-join as in R218. A bracket on a chain step holds on the same target record as

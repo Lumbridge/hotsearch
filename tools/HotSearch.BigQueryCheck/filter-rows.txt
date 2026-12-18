@@ -1,0 +1,107 @@
+# Cases for the rows command: _filter on the dataset of the UK Core bundle (Bundles/uk-core.json) with the mapping
+# uk-core-mappings.json. A case is a FHIR query or an English line. Then come the expected rows, one for each line
+# (tab-separated, NULL for a null). A blank line ends it. A line that starts with # is ignored.
+#
+# The bundle has these records and no others:
+#   Patient uk-pat-1: female, born 1975-06-15, family name Synthetic, given name Alex, one NHS number, ethnic
+#     category A. It has no active element.
+#   Observation uk-obs-hr: code 364075005, subject Patient/uk-pat-1, effectiveDateTime 2024-01-10T23:30:00-05:00
+#     (2024-01-11T04:30Z), value 72.
+#   Observation uk-obs-sys: code 271649006, subject Patient/uk-pat-1, effectivePeriod 2024-01-10T09:00Z to 09:05Z,
+#     value 128.
+#   Observation uk-obs-bp: code 75367002, subject Patient/uk-pat-1, effectiveDateTime 2024-01-10T09:00:00+00:00. It
+#     has two components and no value of its own.
+#   Observation uk-obs-abs: code 364075005, subject https://example.org/fhir/Patient/uk-pat-2 (no such record),
+#     effectiveDateTime 2024-01-11, value 64.
+#   Encounter uk-enc-1: class IMP, period 2024-01-28T09:00Z to 2024-02-03T16:00Z.
+# Each query case ends in _elements=id and a sort by id. The ids sort as uk-enc-1, uk-obs-abs, uk-obs-bp, uk-obs-hr,
+# uk-obs-sys and uk-pat-1.
+
+# The patient is female.
+Patient?_filter=gender eq female&_elements=id&_sort=_id
+uk-pat-1
+
+# The patient has a gender. It is not male. ne finds it.
+Patient?_filter=gender ne male&_elements=id&_sort=_id
+uk-pat-1
+
+# Not male is true for the patient as well.
+Patient?_filter=not (gender eq male)&_elements=id&_sort=_id
+uk-pat-1
+
+# ne on the value that the patient has finds nothing.
+Patient?_filter=gender ne female&_elements=id&_sort=_id
+
+# The patient has no active element. not finds it.
+Patient?_filter=not (active eq true)&_elements=id&_sort=_id
+uk-pat-1
+
+# ne needs a value. The patient has none for active.
+Patient?_filter=active ne true&_elements=id&_sort=_id
+
+# An id keeps its case. The family name does not.
+Patient?_filter=_id eq UK-PAT-1&_elements=id&_sort=_id
+
+Patient?_filter=family eq "SYNTHETIC"&_elements=id&_sort=_id
+uk-pat-1
+
+# The given name Alex differs from Synthetic. ne on a name finds the patient.
+Patient?_filter=name ne "Synthetic"&_elements=id&_sort=_id
+uk-pat-1
+
+# uk-obs-hr and uk-obs-abs have code 364075005. The other two have another code. ne needs the system and the code.
+Observation?_filter=code eq snomed|364075005&_elements=id&_sort=_id
+uk-obs-abs
+uk-obs-hr
+
+Observation?_filter=code ne snomed|364075005&_elements=id&_sort=_id
+uk-obs-bp
+uk-obs-sys
+
+# Only uk-obs-sys has a value over 100. uk-obs-bp has no value of its own. not keeps it.
+Observation?_filter=value-quantity gt 100&_elements=id&_sort=_id
+uk-obs-sys
+
+Observation?_filter=not (value-quantity gt 100)&_elements=id&_sort=_id
+uk-obs-abs
+uk-obs-bp
+uk-obs-hr
+
+# Z is +00:00. Only uk-obs-bp has that time. The Period of uk-obs-sys is left out of eq.
+Observation?_filter=date eq 2024-01-10T09:00:00Z&_elements=id&_sort=_id
+uk-obs-bp
+
+# co reads 2024-01-10 as a UTC day. uk-obs-bp and the Period of uk-obs-sys are inside it. uk-obs-hr is on the 10th
+# in its own time zone and on the 11th in UTC. uk-obs-abs is on the 11th.
+Observation?_filter=date co 2024-01-10&_elements=id&_sort=_id
+uk-obs-bp
+uk-obs-sys
+
+# The stay overlaps February 2024 and does not overlap March.
+Encounter?_filter=date po 2024-02&_elements=id&_sort=_id
+uk-enc-1
+
+Encounter?_filter=date po 2024-03&_elements=id&_sort=_id
+
+# Three observations have the subject Patient/uk-pat-1. A bracket on the chain step holds on the patient.
+Observation?_filter=subject[gender eq female].name sw "Syn"&_elements=id&_sort=_id
+uk-obs-bp
+uk-obs-hr
+uk-obs-sys
+
+Observation?_filter=code eq snomed|364075005 and subject.name sw "Syn"&_elements=id&_sort=_id
+uk-obs-hr
+
+# The patient has the NHS number. ne on that number finds nothing.
+Patient?_filter=identifier ne https://fhir.nhs.uk/Id/nhs-number|9000000009&_elements=id&_sort=_id
+
+# English with or. The patient was born before 1980. The patient has a gender and the name Synthetic. The patient is
+# female and was born in 1975.
+how many patients with gender male or born before 1980
+1
+
+how many patients without a gender or named Synthetic
+1
+
+how many patients with gender male or born after 1980
+0

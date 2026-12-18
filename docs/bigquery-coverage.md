@@ -448,6 +448,280 @@ WHERE t.id IN (SELECT t2.subject.patientId FROM `my-project.fhir_export.Observat
 - A chain through a reference to any type, such as `focus`, has no SQL. The reference has no typed id.
 - A chain or a `_has` through a parameter with no SQL gives the error of that parameter.
 
+## _filter
+
+A `_filter` is its tree in the `WHERE`. One condition is a test. `and` and `or` give `AND` and `OR` in brackets.
+Each test is written by the writer of its parameter's type as a search with one value. The `_filter` page is
+https://hl7.org/fhir/R4/search_filter.html.
+
+| Type | Operators | Meaning |
+|---|---|---|
+| String | `sw`, `co` | The same as a search with no modifier and with `:contains`. |
+| String | `eq`, `ne`, `ew` | Equal, not equal and ends with. Case and accents are folded as in a string search. |
+| Token | `eq`, `ne` | Equal and not equal. Case is ignored. The resource id keeps its case. |
+| Uri | `eq`, `ne` | Equal and not equal. `eq` is the uri search. `ne` is unequal text. |
+| Date | `eq`, `ne` | The same precision and time zone. `Z` and `+00:00` are the same. |
+| Date | `co`, `po` | The stored range contains the value's range. The ranges overlap. |
+| Date | `gt`, `lt`, `ge`, `le`, `ap`, `sa`, `eb` | The same as the search prefixes. |
+| Number, Quantity | `eq`, `ne`, `gt`, `lt`, `ge`, `le`, `ap`, `sa`, `eb` | The same as the search prefixes. |
+| Reference | `re` | The same as a reference search. |
+| Any but composite | `pr` | `pr true` is "has a value". `pr false` is "has none". It is `:missing`. |
+
+The other pairs have no SQL. They are string `gt`, `lt`, `ge` and `le`. They are `co` on a token, a number or a
+quantity and `po` on any type but date. They are `ss`, `sb`, `in` and `ni`, which need terminology. They are every
+operator but `pr` on a composite. A pair with no SQL gives `not-in-sql`. The message names the operator and the
+parameter. It never repeats a value. The core's warnings that a server may not support `_filter` are left out. The
+SQL does not ask a server.
+
+### Not
+
+A record with no value for a test is not found by the test. In FHIR `not` is true when the test is false. So
+`not (gender eq male)` finds a patient who has no gender. The SQL is `NOT IFNULL(..., FALSE)`. A bare `NOT` of `NULL`
+would drop that patient.
+
+```sql
+-- Patient?_filter=not (gender eq male)
+WHERE NOT IFNULL(LOWER(t.gender) = LOWER('male'), FALSE)
+```
+
+### ne
+
+`ne` means "an item has an unequal value". It is not `not (... eq ...)`.
+
+- A record with no value does not match `ne`. A patient with no gender does not match `gender ne male`. The patient
+  does match `not (gender eq male)`.
+- A token `ne` needs every part that it compares. A value with a system and a code needs both in the stored item.
+  A coding with a code and no system does not match.
+- In a CodeableConcept the item is a coding. A condition with the codings A and B matches `code ne A` because B
+  differs.
+- A string `ne` on a name or an address matches when any part differs. A part is the text, the family name or one of
+  the given names and so on. So `name ne "Smith"` matches nearly every patient. It is nearly never what a person
+  means. Use `not (name sw "Smith")` for a patient with no such name.
+
+```sql
+-- Patient?_filter=gender ne male
+WHERE (t.gender IS NOT NULL AND NOT IFNULL(LOWER(t.gender) = LOWER('male'), FALSE))
+```
+
+```sql
+-- Patient?_filter=not (gender ne male)
+WHERE NOT IFNULL((t.gender IS NOT NULL AND NOT IFNULL(LOWER(t.gender) = LOWER('male'), FALSE)), FALSE)
+```
+
+```sql
+-- Observation?_filter=code ne snomed|271649006
+WHERE EXISTS (SELECT 1 FROM UNNEST(t.code.coding) AS c1 WHERE (c1.system IS NOT NULL AND c1.code IS NOT NULL AND NOT IFNULL(LOWER(c1.system) = LOWER('http://snomed.info/sct') AND LOWER(c1.code) = LOWER('271649006'), FALSE)))
+```
+
+```sql
+-- Patient?_filter=name ne "Smith"
+WHERE EXISTS (SELECT 1 FROM UNNEST(t.name) AS c1 WHERE (LOWER(REGEXP_REPLACE(NORMALIZE(c1.text, NFD), r'\pM', '')) <> LOWER(REGEXP_REPLACE(NORMALIZE('Smith', NFD), r'\pM', '')) OR LOWER(REGEXP_REPLACE(NORMALIZE(c1.family, NFD), r'\pM', '')) <> LOWER(REGEXP_REPLACE(NORMALIZE('Smith', NFD), r'\pM', '')) OR EXISTS (SELECT 1 FROM UNNEST(c1.given) AS c2 WHERE LOWER(REGEXP_REPLACE(NORMALIZE(c2, NFD), r'\pM', '')) <> LOWER(REGEXP_REPLACE(NORMALIZE('Smith', NFD), r'\pM', ''))) OR EXISTS (SELECT 1 FROM UNNEST(c1.prefix) AS c3 WHERE LOWER(REGEXP_REPLACE(NORMALIZE(c3, NFD), r'\pM', '')) <> LOWER(REGEXP_REPLACE(NORMALIZE('Smith', NFD), r'\pM', ''))) OR EXISTS (SELECT 1 FROM UNNEST(c1.suffix) AS c4 WHERE LOWER(REGEXP_REPLACE(NORMALIZE(c4, NFD), r'\pM', '')) <> LOWER(REGEXP_REPLACE(NORMALIZE('Smith', NFD), r'\pM', '')))))
+```
+
+### Strings, tokens and uris
+
+```sql
+-- Patient?_filter=family sw "smi"
+WHERE EXISTS (SELECT 1 FROM UNNEST(t.name) AS c1 WHERE STARTS_WITH(LOWER(REGEXP_REPLACE(NORMALIZE(c1.family, NFD), r'\pM', '')), LOWER(REGEXP_REPLACE(NORMALIZE('smi', NFD), r'\pM', ''))))
+```
+
+```sql
+-- Patient?_filter=name co "mit"
+WHERE EXISTS (SELECT 1 FROM UNNEST(t.name) AS c1 WHERE (STRPOS(LOWER(REGEXP_REPLACE(NORMALIZE(c1.text, NFD), r'\pM', '')), LOWER(REGEXP_REPLACE(NORMALIZE('mit', NFD), r'\pM', ''))) > 0 OR STRPOS(LOWER(REGEXP_REPLACE(NORMALIZE(c1.family, NFD), r'\pM', '')), LOWER(REGEXP_REPLACE(NORMALIZE('mit', NFD), r'\pM', ''))) > 0 OR EXISTS (SELECT 1 FROM UNNEST(c1.given) AS c2 WHERE STRPOS(LOWER(REGEXP_REPLACE(NORMALIZE(c2, NFD), r'\pM', '')), LOWER(REGEXP_REPLACE(NORMALIZE('mit', NFD), r'\pM', ''))) > 0) OR EXISTS (SELECT 1 FROM UNNEST(c1.prefix) AS c3 WHERE STRPOS(LOWER(REGEXP_REPLACE(NORMALIZE(c3, NFD), r'\pM', '')), LOWER(REGEXP_REPLACE(NORMALIZE('mit', NFD), r'\pM', ''))) > 0) OR EXISTS (SELECT 1 FROM UNNEST(c1.suffix) AS c4 WHERE STRPOS(LOWER(REGEXP_REPLACE(NORMALIZE(c4, NFD), r'\pM', '')), LOWER(REGEXP_REPLACE(NORMALIZE('mit', NFD), r'\pM', ''))) > 0)))
+```
+
+```sql
+-- Patient?_filter=family eq "Smith"
+WHERE EXISTS (SELECT 1 FROM UNNEST(t.name) AS c1 WHERE LOWER(REGEXP_REPLACE(NORMALIZE(c1.family, NFD), r'\pM', '')) = LOWER(REGEXP_REPLACE(NORMALIZE('Smith', NFD), r'\pM', '')))
+```
+
+```sql
+-- Patient?_filter=family ne "Smith"
+WHERE EXISTS (SELECT 1 FROM UNNEST(t.name) AS c1 WHERE LOWER(REGEXP_REPLACE(NORMALIZE(c1.family, NFD), r'\pM', '')) <> LOWER(REGEXP_REPLACE(NORMALIZE('Smith', NFD), r'\pM', '')))
+```
+
+```sql
+-- Patient?_filter=family ew "son"
+WHERE EXISTS (SELECT 1 FROM UNNEST(t.name) AS c1 WHERE ENDS_WITH(LOWER(REGEXP_REPLACE(NORMALIZE(c1.family, NFD), r'\pM', '')), LOWER(REGEXP_REPLACE(NORMALIZE('son', NFD), r'\pM', ''))))
+```
+
+```sql
+-- Patient?_filter=gender eq male
+WHERE LOWER(t.gender) = LOWER('male')
+```
+
+```sql
+-- Observation?_filter=code eq snomed|271649006
+WHERE EXISTS (SELECT 1 FROM UNNEST(t.code.coding) AS c1 WHERE LOWER(c1.system) = LOWER('http://snomed.info/sct') AND LOWER(c1.code) = LOWER('271649006'))
+```
+
+```sql
+-- ValueSet?_filter=url eq "http://example.org/fhir/ValueSet/a"
+WHERE t.url = 'http://example.org/fhir/ValueSet/a'
+```
+
+```sql
+-- ValueSet?_filter=url ne "http://example.org/fhir/ValueSet/a"
+WHERE t.url <> 'http://example.org/fhir/ValueSet/a'
+```
+
+- A token `eq` or `ne` ignores case. The resource id is the exception.
+- The systems `loinc`, `snomed`, `rxnorm` and `ucum` stand for their URLs.
+
+### Dates
+
+- A date `eq` needs the same precision and the same time zone. `1975-02` does not match `1975-02-10`.
+- A TIMESTAMP column is compared at the precision of the value in UTC. A note says so.
+- A Period or a Timing alone is left out of `eq` and `ne` with a warning. A Period is a range. A search finds fewer
+  records.
+- `ne` is `eq` negated on an item that has a value.
+- `co` is a stored range that contains the value's range. It is compared to the microsecond. A stored time is its own
+  range and not its whole day. An open end of a Period is open. A date-only `co` value is read as a UTC day and
+  compared to the microsecond. That is an exception to the rule for a date-only search above (R219).
+- `po` is an overlap of the two ranges.
+- A TIMESTAMP is one point. It is left out of `co`.
+
+```sql
+-- Patient?_filter=birthdate eq 1975-02
+WHERE t.birthDate = '1975-02'
+```
+
+```sql
+-- Patient?_filter=birthdate ne 1975-02
+WHERE t.birthDate <> '1975-02'
+```
+
+```sql
+-- Encounter?_filter=date co 2024-01-10
+WHERE ((CASE LENGTH(t.period.start) WHEN 4 THEN TIMESTAMP(SAFE.PARSE_DATE('%Y', t.period.start), 'UTC') WHEN 7 THEN TIMESTAMP(SAFE.PARSE_DATE('%Y-%m', t.period.start), 'UTC') WHEN 10 THEN TIMESTAMP(SAFE.PARSE_DATE('%Y-%m-%d', SUBSTR(t.period.start, 1, 10)), 'UTC') ELSE SAFE.PARSE_TIMESTAMP('%Y-%m-%dT%H:%M:%E*S%Ez', REPLACE(t.period.start, 'Z', '+00:00')) END < TIMESTAMP '2024-01-10 00:00:00.000001+00:00' OR (t.period.start IS NULL AND t.period.`end` IS NOT NULL)) AND (CASE LENGTH(t.period.`end`) WHEN 4 THEN TIMESTAMP_ADD(TIMESTAMP(LAST_DAY(SAFE.PARSE_DATE('%Y', t.period.`end`), YEAR), 'UTC'), INTERVAL 86399999999 MICROSECOND) WHEN 7 THEN TIMESTAMP_ADD(TIMESTAMP(LAST_DAY(SAFE.PARSE_DATE('%Y-%m', t.period.`end`), MONTH), 'UTC'), INTERVAL 86399999999 MICROSECOND) WHEN 10 THEN TIMESTAMP_ADD(TIMESTAMP(SAFE.PARSE_DATE('%Y-%m-%d', SUBSTR(t.period.`end`, 1, 10)), 'UTC'), INTERVAL 86399999999 MICROSECOND) ELSE TIMESTAMP_ADD(SAFE.PARSE_TIMESTAMP('%Y-%m-%dT%H:%M:%E*S%Ez', REPLACE(t.period.`end`, 'Z', '+00:00')), INTERVAL (CAST(POW(10, 6 - LEAST(IFNULL(LENGTH(REGEXP_EXTRACT(t.period.`end`, r'\.([0-9]+)')), 0), 6)) AS INT64) - 1) MICROSECOND) END >= TIMESTAMP '2024-01-10 23:59:59.999999+00:00' OR (t.period.`end` IS NULL AND t.period.start IS NOT NULL)))
+```
+
+```sql
+-- Encounter?_filter=date po 2024-01
+WHERE ((CASE LENGTH(t.period.start) WHEN 4 THEN SAFE.PARSE_DATE('%Y', t.period.start) WHEN 7 THEN SAFE.PARSE_DATE('%Y-%m', t.period.start) ELSE SAFE.PARSE_DATE('%Y-%m-%d', SUBSTR(t.period.start, 1, 10)) END < DATE '2024-02-01' OR (t.period.start IS NULL AND t.period.`end` IS NOT NULL)) AND (CASE LENGTH(t.period.`end`) WHEN 4 THEN LAST_DAY(SAFE.PARSE_DATE('%Y', t.period.`end`), YEAR) WHEN 7 THEN LAST_DAY(SAFE.PARSE_DATE('%Y-%m', t.period.`end`), MONTH) ELSE SAFE.PARSE_DATE('%Y-%m-%d', SUBSTR(t.period.`end`, 1, 10)) END >= DATE '2024-01-01' OR (t.period.`end` IS NULL AND t.period.start IS NOT NULL)))
+```
+
+```sql
+-- Patient?_filter=birthdate gt 1980
+WHERE CASE LENGTH(t.birthDate) WHEN 4 THEN LAST_DAY(SAFE.PARSE_DATE('%Y', t.birthDate), YEAR) WHEN 7 THEN LAST_DAY(SAFE.PARSE_DATE('%Y-%m', t.birthDate), MONTH) ELSE SAFE.PARSE_DATE('%Y-%m-%d', SUBSTR(t.birthDate, 1, 10)) END >= DATE '1981-01-01'
+```
+
+```sql
+-- Patient?_filter=birthdate sa 2000-01
+WHERE CASE LENGTH(t.birthDate) WHEN 4 THEN SAFE.PARSE_DATE('%Y', t.birthDate) WHEN 7 THEN SAFE.PARSE_DATE('%Y-%m', t.birthDate) ELSE SAFE.PARSE_DATE('%Y-%m-%d', SUBSTR(t.birthDate, 1, 10)) END >= DATE '2000-02-01'
+```
+
+```sql
+-- Patient?_filter=_lastUpdated eq 2024-01-10T09:00:00Z
+WHERE (t.meta.lastUpdated >= TIMESTAMP '2024-01-10 09:00:00+00:00' AND t.meta.lastUpdated < TIMESTAMP '2024-01-10 09:00:01+00:00')
+```
+
+### Numbers, quantities, references and presence
+
+```sql
+-- RiskAssessment?_filter=probability le 0.5
+WHERE (EXISTS (SELECT 1 FROM UNNEST(t.prediction) AS c1 WHERE c1.probability.decimal <= 0.5) OR EXISTS (SELECT 1 FROM UNNEST(t.prediction) AS c2 WHERE (c2.probability.`range`.low.value <= 0.5 OR (c2.probability.`range`.low.value IS NULL AND c2.probability.`range`.high.value IS NOT NULL))))
+```
+
+```sql
+-- Observation?_filter=value-quantity gt 90
+WHERE (CASE WHEN t.value.quantity.comparator IS NULL THEN t.value.quantity.value > 90 WHEN t.value.quantity.comparator = '<' THEN t.value.quantity.value > 90 WHEN t.value.quantity.comparator = '<=' THEN t.value.quantity.value > 90 WHEN t.value.quantity.comparator = '>=' THEN t.value.quantity.value IS NOT NULL WHEN t.value.quantity.comparator = '>' THEN t.value.quantity.value IS NOT NULL ELSE FALSE END)
+```
+
+```sql
+-- Observation?_filter=subject re Patient/1
+WHERE t.subject.patientId = '1'
+```
+
+```sql
+-- Patient?_filter=birthdate pr true
+WHERE t.birthDate IS NOT NULL
+```
+
+```sql
+-- Patient?_filter=gender pr false
+WHERE t.gender IS NULL
+```
+
+### Under an odd number of nots
+
+A test can leave a path out and give a warning. A date `eq` on `Observation.effective[x]` leaves out the Period. That
+finds fewer records. Under `not` it would find more. Under an odd number of `not`s every test that would give a
+warning is an error with the code `not-in-sql`. This holds for a left-out path and for an assumed extension name. A
+note is allowed. Under an even number the warning stays a warning.
+
+For example `Observation?_filter=not (date eq 2024-01-10)` has no SQL. The same test without the `not` has SQL and a
+warning.
+
+### Brackets
+
+`and` and `or` have no order of their own. A run of them is read from left to right. Put in brackets to group.
+
+```sql
+-- Patient?_filter=gender eq female and (family sw "Smith" or birthdate gt 1980)
+WHERE (LOWER(t.gender) = LOWER('female') AND (EXISTS (SELECT 1 FROM UNNEST(t.name) AS c1 WHERE STARTS_WITH(LOWER(REGEXP_REPLACE(NORMALIZE(c1.family, NFD), r'\pM', '')), LOWER(REGEXP_REPLACE(NORMALIZE('Smith', NFD), r'\pM', '')))) OR CASE LENGTH(t.birthDate) WHEN 4 THEN LAST_DAY(SAFE.PARSE_DATE('%Y', t.birthDate), YEAR) WHEN 7 THEN LAST_DAY(SAFE.PARSE_DATE('%Y-%m', t.birthDate), MONTH) ELSE SAFE.PARSE_DATE('%Y-%m-%d', SUBSTR(t.birthDate, 1, 10)) END >= DATE '1981-01-01'))
+```
+
+### Chains
+
+A chain in `_filter` is a semi-join as in a search chain. A bracket after a chain step holds on the same target
+record as the rest of the chain.
+
+```sql
+-- Observation?_filter=subject.name co "pet"
+WHERE (t.subject.patientId IN (SELECT t2.id FROM `my-project.fhir_export.Patient` AS t2 WHERE EXISTS (SELECT 1 FROM UNNEST(t2.name) AS c1 WHERE (STRPOS(LOWER(REGEXP_REPLACE(NORMALIZE(c1.text, NFD), r'\pM', '')), LOWER(REGEXP_REPLACE(NORMALIZE('pet', NFD), r'\pM', ''))) > 0 OR STRPOS(LOWER(REGEXP_REPLACE(NORMALIZE(c1.family, NFD), r'\pM', '')), LOWER(REGEXP_REPLACE(NORMALIZE('pet', NFD), r'\pM', ''))) > 0 OR EXISTS (SELECT 1 FROM UNNEST(c1.given) AS c2 WHERE STRPOS(LOWER(REGEXP_REPLACE(NORMALIZE(c2, NFD), r'\pM', '')), LOWER(REGEXP_REPLACE(NORMALIZE('pet', NFD), r'\pM', ''))) > 0) OR EXISTS (SELECT 1 FROM UNNEST(c1.prefix) AS c3 WHERE STRPOS(LOWER(REGEXP_REPLACE(NORMALIZE(c3, NFD), r'\pM', '')), LOWER(REGEXP_REPLACE(NORMALIZE('pet', NFD), r'\pM', ''))) > 0) OR EXISTS (SELECT 1 FROM UNNEST(c1.suffix) AS c4 WHERE STRPOS(LOWER(REGEXP_REPLACE(NORMALIZE(c4, NFD), r'\pM', '')), LOWER(REGEXP_REPLACE(NORMALIZE('pet', NFD), r'\pM', ''))) > 0)))) OR t.subject.locationId IN (SELECT t3.id FROM `my-project.fhir_export.Location` AS t3 WHERE (STRPOS(LOWER(REGEXP_REPLACE(NORMALIZE(t3.name, NFD), r'\pM', '')), LOWER(REGEXP_REPLACE(NORMALIZE('pet', NFD), r'\pM', ''))) > 0 OR EXISTS (SELECT 1 FROM UNNEST(t3.alias) AS c5 WHERE STRPOS(LOWER(REGEXP_REPLACE(NORMALIZE(c5, NFD), r'\pM', '')), LOWER(REGEXP_REPLACE(NORMALIZE('pet', NFD), r'\pM', ''))) > 0))))
+```
+
+```sql
+-- Observation?_filter=subject[gender eq female].name sw "Jones"
+WHERE t.subject.patientId IN (SELECT t2.id FROM `my-project.fhir_export.Patient` AS t2 WHERE (LOWER(t2.gender) = LOWER('female') AND EXISTS (SELECT 1 FROM UNNEST(t2.name) AS c1 WHERE (STARTS_WITH(LOWER(REGEXP_REPLACE(NORMALIZE(c1.text, NFD), r'\pM', '')), LOWER(REGEXP_REPLACE(NORMALIZE('Jones', NFD), r'\pM', ''))) OR STARTS_WITH(LOWER(REGEXP_REPLACE(NORMALIZE(c1.family, NFD), r'\pM', '')), LOWER(REGEXP_REPLACE(NORMALIZE('Jones', NFD), r'\pM', ''))) OR EXISTS (SELECT 1 FROM UNNEST(c1.given) AS c2 WHERE STARTS_WITH(LOWER(REGEXP_REPLACE(NORMALIZE(c2, NFD), r'\pM', '')), LOWER(REGEXP_REPLACE(NORMALIZE('Jones', NFD), r'\pM', '')))) OR EXISTS (SELECT 1 FROM UNNEST(c1.prefix) AS c3 WHERE STARTS_WITH(LOWER(REGEXP_REPLACE(NORMALIZE(c3, NFD), r'\pM', '')), LOWER(REGEXP_REPLACE(NORMALIZE('Jones', NFD), r'\pM', '')))) OR EXISTS (SELECT 1 FROM UNNEST(c1.suffix) AS c4 WHERE STARTS_WITH(LOWER(REGEXP_REPLACE(NORMALIZE(c4, NFD), r'\pM', '')), LOWER(REGEXP_REPLACE(NORMALIZE('Jones', NFD), r'\pM', ''))))))))
+```
+
+### Filter-only names
+
+The R4 page has names that are not search parameters. Each tests its bracket and the name after it on one element.
+`relatesTo[code eq replaces].target re DocumentReference/1` does not find a document whose `replaces` points elsewhere
+while another `relatesTo` points at 1.
+
+| Name | Resource | SQL |
+|---|---|---|
+| `relatesTo` | DocumentReference | Yes. |
+| `characteristic` | Group | Yes. |
+| `related` | Observation | No. Its children have no parameter. |
+| `event`, `item`, `item-event` | ServiceRequest | No. Their children share no element. |
+
+STU3 and R5 have none of these names.
+
+```sql
+-- DocumentReference?_filter=relatesTo[code eq replaces].target re DocumentReference/1
+WHERE EXISTS (SELECT 1 FROM UNNEST(t.relatesTo) AS c1 WHERE LOWER(c1.code) = LOWER('replaces') AND c1.target.documentReferenceId = '1')
+```
+
+```sql
+-- Group?_filter=characteristic[code eq snomed|263495000].value eq true
+WHERE EXISTS (SELECT 1 FROM UNNEST(t.characteristic) AS c1 WHERE EXISTS (SELECT 1 FROM UNNEST(c1.code.coding) AS c2 WHERE LOWER(c2.system) = LOWER('http://snomed.info/sct') AND LOWER(c2.code) = LOWER('263495000')) AND (EXISTS (SELECT 1 FROM UNNEST(c1.value.codeableConcept.coding) AS c3 WHERE LOWER(c3.code) = LOWER('true')) OR c1.value.boolean = TRUE))
+```
+
+### English
+
+A sentence with `or` between parameters gives a `_filter`. The SQL for the three sentences below is the SQL of the
+tests joined with `OR`.
+
+```sql
+-- patients with gender male or born after 1980
+WHERE (LOWER(t.gender) = LOWER('male') OR CASE LENGTH(t.birthDate) WHEN 4 THEN LAST_DAY(SAFE.PARSE_DATE('%Y', t.birthDate), YEAR) WHEN 7 THEN LAST_DAY(SAFE.PARSE_DATE('%Y-%m', t.birthDate), MONTH) ELSE SAFE.PARSE_DATE('%Y-%m-%d', SUBSTR(t.birthDate, 1, 10)) END >= DATE '1981-01-01')
+```
+
+```sql
+-- patients named Smith or with gender male
+WHERE (EXISTS (SELECT 1 FROM UNNEST(t.name) AS c1 WHERE (STARTS_WITH(LOWER(REGEXP_REPLACE(NORMALIZE(c1.text, NFD), r'\pM', '')), LOWER(REGEXP_REPLACE(NORMALIZE('Smith', NFD), r'\pM', ''))) OR STARTS_WITH(LOWER(REGEXP_REPLACE(NORMALIZE(c1.family, NFD), r'\pM', '')), LOWER(REGEXP_REPLACE(NORMALIZE('Smith', NFD), r'\pM', ''))) OR EXISTS (SELECT 1 FROM UNNEST(c1.given) AS c2 WHERE STARTS_WITH(LOWER(REGEXP_REPLACE(NORMALIZE(c2, NFD), r'\pM', '')), LOWER(REGEXP_REPLACE(NORMALIZE('Smith', NFD), r'\pM', '')))) OR EXISTS (SELECT 1 FROM UNNEST(c1.prefix) AS c3 WHERE STARTS_WITH(LOWER(REGEXP_REPLACE(NORMALIZE(c3, NFD), r'\pM', '')), LOWER(REGEXP_REPLACE(NORMALIZE('Smith', NFD), r'\pM', '')))) OR EXISTS (SELECT 1 FROM UNNEST(c1.suffix) AS c4 WHERE STARTS_WITH(LOWER(REGEXP_REPLACE(NORMALIZE(c4, NFD), r'\pM', '')), LOWER(REGEXP_REPLACE(NORMALIZE('Smith', NFD), r'\pM', '')))))) OR LOWER(t.gender) = LOWER('male'))
+```
+
+```sql
+-- patients without a gender or named Smith
+WHERE (t.gender IS NULL OR EXISTS (SELECT 1 FROM UNNEST(t.name) AS c1 WHERE (STARTS_WITH(LOWER(REGEXP_REPLACE(NORMALIZE(c1.text, NFD), r'\pM', '')), LOWER(REGEXP_REPLACE(NORMALIZE('Smith', NFD), r'\pM', ''))) OR STARTS_WITH(LOWER(REGEXP_REPLACE(NORMALIZE(c1.family, NFD), r'\pM', '')), LOWER(REGEXP_REPLACE(NORMALIZE('Smith', NFD), r'\pM', ''))) OR EXISTS (SELECT 1 FROM UNNEST(c1.given) AS c2 WHERE STARTS_WITH(LOWER(REGEXP_REPLACE(NORMALIZE(c2, NFD), r'\pM', '')), LOWER(REGEXP_REPLACE(NORMALIZE('Smith', NFD), r'\pM', '')))) OR EXISTS (SELECT 1 FROM UNNEST(c1.prefix) AS c3 WHERE STARTS_WITH(LOWER(REGEXP_REPLACE(NORMALIZE(c3, NFD), r'\pM', '')), LOWER(REGEXP_REPLACE(NORMALIZE('Smith', NFD), r'\pM', '')))) OR EXISTS (SELECT 1 FROM UNNEST(c1.suffix) AS c4 WHERE STARTS_WITH(LOWER(REGEXP_REPLACE(NORMALIZE(c4, NFD), r'\pM', '')), LOWER(REGEXP_REPLACE(NORMALIZE('Smith', NFD), r'\pM', '')))))))
+```
+
 ## Compartments
 
 `Patient/1/Observation` gives the compartment's parameters for the type joined with `OR`.
@@ -468,7 +742,8 @@ A search of every type in a compartment (`Patient/1/*`) has no SQL.
 | `_tag`, `_security` | A token search on `meta.tag` and `meta.security`. |
 | `_profile` | A canonical search on `meta.profile`. |
 | `_source` | `t.meta.source = '...'`. |
-| `_content`, `_text`, `_list`, `_query`, `_filter` | No SQL. See the table below. |
+| `_filter` | A tree of tests. See the `_filter` section. |
+| `_content`, `_text`, `_list`, `_query` | No SQL. See the table below. |
 
 ## Where Google's FHIR search differs
 
@@ -514,7 +789,7 @@ In the tables a row `*.name` stands for the parameter `name` of every resource t
 | Parameter | Reason |
 |---|---|
 | `*._content` | It needs a search of the text of the whole resource. |
-| `*._filter` | The `_filter` parameter is not written to SQL yet. |
+| `*._filter` | Its value is a tree of tests. The sample is not one. See the `_filter` section above. |
 | `*._has` | A reverse chain is written as a step before a parameter. See the section above. It has no form of its own. |
 | `*._list` | Search the List resource for its entries instead. |
 | `*._query` | Only the server knows what a named query does. |
