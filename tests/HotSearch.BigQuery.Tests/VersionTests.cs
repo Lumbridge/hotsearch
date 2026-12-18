@@ -50,11 +50,23 @@ public class VersionTests
         Assert.Contains("UNNEST(t.medication.concept.coding)", sql, StringComparison.Ordinal);
     }
 
+    // Check 5: the reference of a CodeableReference has the fields of a Reference to any type. It has resourceId and no
+    // typed ids, even where the CodeableReference names its targets (R249). A search by id has no SQL there.
     [Fact]
-    public void R5_codeable_reference_has_typed_ids()
+    public void R5_codeable_reference_has_no_typed_ids()
     {
-        var sql = Readable(FhirVersion.R5, "MedicationRequest?medication=Medication/1");
-        Assert.Contains("t.medication.reference.medicationId = '1'", sql, StringComparison.Ordinal);
+        NotInSql(FhirVersion.R5, "MedicationRequest?medication=Medication/1");
+        var rows = Layout.For(FhirVersion.R5).Rows("MedicationRequest").Select(r => r.FieldPath).ToList();
+        Assert.Contains("medication.reference.resourceId", rows);
+        Assert.Contains("medication.reference.type", rows);
+        Assert.DoesNotContain("medication.reference.medicationId", rows);
+    }
+
+    [Fact]
+    public void R5_codeable_reference_is_searched_by_identifier()
+    {
+        var sql = Readable(FhirVersion.R5, "MedicationRequest?medication:identifier=http://example.org/meds|123");
+        Assert.Contains("t.medication.reference.identifier", sql, StringComparison.Ordinal);
     }
 
     // Condition.evidence is a CodeableReference to any type. Its reference has only resourceId.
@@ -72,7 +84,7 @@ public class VersionTests
         var rows = Layout.For(FhirVersion.R5).Rows("MedicationRequest").ToDictionary(r => r.FieldPath, r => r.DataType);
         Assert.StartsWith("STRUCT<concept STRUCT<", rows["medication"], StringComparison.Ordinal);
         Assert.Contains(", reference STRUCT<", rows["medication"], StringComparison.Ordinal);
-        Assert.Equal("STRING", rows["medication.reference.medicationId"]);
+        Assert.Equal("STRING", rows["medication.reference.resourceId"]);
     }
 
     [Fact]

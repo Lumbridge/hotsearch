@@ -5,20 +5,29 @@ namespace HotSearch.BigQuery.Tests;
 
 public class LayoutTests
 {
-    [Fact]
-    public void Generated_layout_matches_the_export_for_every_table()
+    [Theory]
+    [InlineData(FhirVersion.Stu3, "stu3-columns.csv")]
+    [InlineData(FhirVersion.R4, "r4-columns.csv")]
+    [InlineData(FhirVersion.R5, "r5-columns.csv")]
+    public void Generated_layout_matches_the_export_for_every_table(FhirVersion version, string fixture)
     {
-        var definitions = FhirDefinitions.For(FhirVersion.R4);
-        var expected = Fixture.Columns("r4-columns.csv"); // (Table, FieldPath, DataType) rows
+        var definitions = FhirDefinitions.For(version);
+        var expected = Fixture.Columns(fixture); // (Table, FieldPath, DataType) rows
+        var differences = new List<string>();
         foreach (var table in expected.Select(r => r.Table).Distinct())
         {
             // Extension and contained columns depend on the data. Only core columns are compared.
             var core = definitions.RootElements(table).Append("commitTimestamp").ToHashSet(StringComparer.Ordinal);
-            Assert.Equal(
-                expected.Where(r => r.Table == table && core.Contains(r.FieldPath.Split('.')[0]) && r.FieldPath != "contained")
-                    .Select(r => (r.FieldPath, r.DataType)).Order(),
-                Layout.For(FhirVersion.R4).Rows(table).Order());
+            var export = expected
+                .Where(r => r.Table == table && core.Contains(r.FieldPath.Split('.')[0]) && r.FieldPath != "contained")
+                .Select(r => (r.FieldPath, r.DataType))
+                .ToHashSet();
+            var generated = Layout.For(version).Rows(table).ToHashSet();
+            differences.AddRange(export.Except(generated).Order().Select(r => $"{table} export only: {r.FieldPath} {r.DataType}"));
+            differences.AddRange(generated.Except(export).Order().Select(r => $"{table} layout only: {r.FieldPath} {r.DataType}"));
         }
+
+        Assert.True(differences.Count == 0, $"{differences.Count} differences:\n" + string.Join("\n", differences));
     }
 
     [Fact]

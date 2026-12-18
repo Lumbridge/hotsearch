@@ -43,15 +43,17 @@ internal sealed partial class BigQueryLayoutWriter
     private static readonly IReadOnlyDictionary<string, string> NoProfiles = new Dictionary<string, string>();
 
     private readonly StructureIndex _structures;
+    private readonly string _version;
     private readonly SortedDictionary<string, SortedDictionary<string, LayoutField>> _types = new(StringComparer.Ordinal);
     private readonly Dictionary<string, SortedDictionary<string, LayoutField>> _resources = new(StringComparer.Ordinal);
 
     // Why the last part could not be followed, for the summary.
     private string _failure = "";
 
-    public BigQueryLayoutWriter(StructureIndex structures)
+    public BigQueryLayoutWriter(StructureIndex structures, string version)
     {
         _structures = structures;
+        _version = version;
         foreach (var resource in structures.Resources)
         {
             _resources[resource.Name] = Fields(resource, resource.Type, true);
@@ -170,7 +172,7 @@ internal sealed partial class BigQueryLayoutWriter
             {
                 // Google has no field named id below the root. So a choice of every type, such as
                 // Parameters.parameter.value[x], has no field for the type id.
-                var types = element.Types.Select(t => t.Code).Distinct().Where(t => !(choice && t == "id")).ToList();
+                var types = element.Types.Select(HeldType).Distinct().Where(t => !(choice && t == "id")).ToList();
                 if (types.Count == 0)
                 {
                     throw new InvalidOperationException($"{element.Path} has no type.");
@@ -185,13 +187,26 @@ internal sealed partial class BigQueryLayoutWriter
     }
 
     /// <summary>
-    /// Elements that Google's export leaves out although the definitions have them. The test export showed them and
+    /// Elements that Google's export leaves out although the definitions have them. The test exports showed them and
     /// no general rule explains them.
     /// </summary>
-    private static bool IsLeftOut(StructureInfo structure, ElementInfo element) =>
-        // A Bundle has no column for the resources it holds: entry.resource and entry.response.outcome. Elsewhere a
-        // resource held in an element is a column, such as Parameters.parameter.resource.
-        structure.Name == "Bundle" && element.Types is [{ Code: "Resource" }];
+    private bool IsLeftOut(StructureInfo structure, ElementInfo element) =>
+        element.Types is [{ Code: "Resource" } held]
+        && (
+            // STU3 has no column for a resource held in an element, such as Parameters.parameter.resource.
+            _version == "STU3"
+
+            // A Bundle has no column for a resource of any type that it holds: entry.resource and
+            // entry.response.outcome. R5's Bundle.issues is an OperationOutcome. It is a column. Elsewhere a resource
+            // held in an element is a column, such as Parameters.parameter.resource.
+            || (structure.Name == "Bundle" && HeldType(held) == "Resource"));
+
+    /// <summary>
+    /// The type of a field. A resource held in an element whose profile is one resource type, such as R5's
+    /// Bundle.issues, has that type's columns. So its type is the resource type.
+    /// </summary>
+    private string HeldType(ElementType type) =>
+        type is { Code: "Resource", Profile: { } profile } && _structures.Get(profile) is { IsResource: true } ? profile : type.Code;
 
     /// <summary>
     /// The profiles of the element's types that constrain a data type, such as SimpleQuantity. Google gives such a
@@ -214,7 +229,7 @@ internal sealed partial class BigQueryLayoutWriter
 
     /// <summary>
     /// The target types of a Reference. A Reference to any type has "Resource". R5's CodeableReference has targets
-    /// too. They are those of its reference field.
+    /// too. Google's export does not use them. The reference of a CodeableReference is a Reference to any type.
     /// </summary>
     private List<string> Targets(ElementInfo element)
     {
@@ -610,12 +625,7 @@ internal sealed partial class BigQueryLayoutWriter
             else
             {
                 var type = field.Types.Single();
-
-                // The reference of a CodeableReference has the targets of the CodeableReference. Its own field is a
-                // Reference to any type. So this case comes first.
-                var targets = at.Type == "CodeableReference" && name == "reference" ? at.Targets
-                    : HasTargets(type) ? field.Targets
-                    : [];
+                var targets = HasTargets(type) ? field.Targets : [];
                 next.Add(new Position(at.Resource, steps, type, targets, FieldsOf(field.Profiles.GetValueOrDefault(type) ?? type)));
             }
         }

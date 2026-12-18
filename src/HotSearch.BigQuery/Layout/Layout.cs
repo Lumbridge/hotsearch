@@ -90,7 +90,7 @@ internal sealed class Layout
 
         var fields = _types.Values.Concat(_resources.Values).SelectMany(AllFields).ToList();
         var unknown = fields.SelectMany(f => f.Types.Concat(f.Profiles.Values))
-            .FirstOrDefault(t => !Primitives.ContainsKey(t) && !_types.ContainsKey(t) && t != "Resource");
+            .FirstOrDefault(t => !Primitives.ContainsKey(t) && !_types.ContainsKey(t) && !_resources.ContainsKey(t) && t != "Resource");
         if (unknown is not null)
         {
             throw new InvalidOperationException($"The {versionName} layout names the unknown type {unknown}.");
@@ -279,7 +279,7 @@ internal sealed class Layout
                     : NoProfiles,
                 false,
                 false,
-                t is "Reference" or "CodeableReference" ? field.Targets : [],
+                t == "Reference" ? field.Targets : [],
                 null,
                 null,
                 false));
@@ -290,10 +290,13 @@ internal sealed class Layout
         {
             "Reference" => _types["Reference"].Values.Concat(TypedIds(field.Targets)),
 
-            // R5's CodeableReference is a struct of concept and reference. The reference has its targets.
-            "CodeableReference" => _types["CodeableReference"].Values
-                .Select(f => f.Name == "reference" ? f with { Targets = field.Targets } : f),
+            // R5's CodeableReference is a struct of concept and reference. Google gives the reference the fields of a
+            // Reference to any type. It has resourceId and no typed ids, whatever the targets.
+            "CodeableReference" => _types["CodeableReference"].Values,
             "Resource" => HeldResource,
+
+            // A resource of one type held in an element, such as R5's Bundle.issues, has the columns of that type.
+            _ when _resources.TryGetValue(type, out var held) => held.Values,
             _ => _types.TryGetValue(field.Profiles.GetValueOrDefault(type) ?? type, out var fields) ? fields.Values : null,
         };
     }

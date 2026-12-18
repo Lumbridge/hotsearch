@@ -101,7 +101,7 @@ static void WriteLayout(string version, string file, StructureIndex structures, 
         return;
     }
 
-    var layout = new BigQueryLayoutWriter(structures);
+    var layout = new BigQueryLayoutWriter(structures, version);
     var path = Path.Combine(root.FullName, "src", "HotSearch.BigQuery", "Data", file + ".json");
     layout.Write(path, version, data.SearchParameters.RootElement, data.Compartments.Select(c => c.RootElement));
     Console.WriteLine($"{version}: BigQuery layout written. {layout.Unresolved.Count} parameters have no columns.");

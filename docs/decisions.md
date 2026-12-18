@@ -460,10 +460,13 @@ open.
   system and one of those codes. The codes are constants of the code. They are never values of the request. A user's
   own tag with no system and one of those codes is skipped too. The owner accepted that.
 - **R249** The STU3 and R5 layouts come from the generator that made R4's. Where Google's export of a version differs,
-  check 5 says so and the generator follows it. Three rules are calls that check 5 confirms. R5's `integer64` is
-  INT64. R5's CodeableReference is a struct of `concept` and `reference`, as its definition has it. Its `reference`
-  has the typed ids of the CodeableReference's targets. STU3's Money is a profile of Quantity with Quantity's fields.
-  It is searched as a Quantity.
+  check 5 says so and the generator follows it. R5's `integer64` is INT64. R5's CodeableReference is a struct of
+  `concept` and `reference`, as its definition has it. Its `reference` has the fields of a Reference to any type:
+  `resourceId` and no typed ids, whatever targets the element allows. A search by id or URL through it has no SQL, as
+  on any such Reference. STU3's Money is a profile of Quantity with Quantity's fields. It is searched as a Quantity.
+  STU3's Reference has no `type`. STU3 has no column for a resource held in an element, such as
+  `Parameters.parameter.resource`. R5's `Bundle.issues` holds an OperationOutcome. Its column has that resource's
+  columns.
 - **R250** Modifiers and parameters that only R5 has get no SQL unless a later plan adds it. They are `:code-text`,
   `:text-advanced`, `:above` and `:below` on a reference and the parameter `_in`. Each is `not-in-sql`. An include
   with `:iterate` has no SQL in any version. It is refused as every include is.

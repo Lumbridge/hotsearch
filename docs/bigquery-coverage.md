@@ -1039,12 +1039,24 @@ below have no SQL for their sample.
 
 ### A reference to any type
 
+A CodeableReference keeps its reference as a reference to any type. Its `reference` field has `resourceId` and no
+typed ids, whatever types the element allows. So its parameters are in this table too.
+
 | Parameter | Expression |
 |---|---|
+| `AllergyIntolerance.manifestation-reference` | `AllergyIntolerance.reaction.manifestation.reference` |
+| `Appointment.reason-reference` | `Appointment.reason.reference` |
+| `Appointment.service-type-reference` | `Appointment.serviceType.reference` |
 | `Appointment.supporting-info` | `Appointment.supportingInformation` |
 | `AuditEvent.entity` | `AuditEvent.entity.what` |
 | `Basic.subject` | `Basic.subject` |
+| `CarePlan.condition` | `CarePlan.addresses.reference` |
+| `ChargeItem.service` | `ChargeItem.service.reference` |
+| `ClinicalImpression.finding-ref` | `ClinicalImpression.finding.item.reference` |
 | `ClinicalImpression.supporting-info` | `ClinicalImpression.supportingInfo` |
+| `ClinicalUseDefinition.contraindication-reference` | `ClinicalUseDefinition.contraindication.diseaseSymptomProcedure.reference` |
+| `ClinicalUseDefinition.effect-reference` | `ClinicalUseDefinition.undesirableEffect.symptomConditionEffect.reference` |
+| `ClinicalUseDefinition.indication-reference` | `ClinicalUseDefinition.indication.diseaseSymptomProcedure.reference` |
 | `Communication.based-on` | `Communication.basedOn` |
 | `Communication.part-of` | `Communication.partOf` |
 | `CommunicationRequest.based-on` | `CommunicationRequest.basedOn` |
@@ -1056,30 +1068,70 @@ below have no SQL for their sample.
 | `Consent.data` | `Consent.provision.data.reference` |
 | `Contract.subject` | `Contract.subject` |
 | `DetectedIssue.implicated` | `DetectedIssue.implicated` |
+| `Device.definition` | `Device.definition.reference` |
 | `DeviceRequest.based-on` | `DeviceRequest.basedOn` |
+| `DeviceRequest.device` | `DeviceRequest.code.reference` |
+| `DeviceRequest.performer` | `DeviceRequest.performer.reference` |
+| `DocumentReference.bodysite-reference` | `DocumentReference.bodySite.reference` |
 | `DocumentReference.event-reference` | `DocumentReference.event.reference` |
 | `DocumentReference.subject` | `DocumentReference.subject` |
+| `Encounter.diagnosis-reference` | `Encounter.diagnosis.condition.reference` |
+| `Encounter.reason-reference` | `Encounter.reason.value.reference` |
+| `EpisodeOfCare.diagnosis-reference` | `EpisodeOfCare.diagnosis.condition.reference` |
+| `EpisodeOfCare.reason-reference` | `EpisodeOfCare.reason.value.reference` |
 | `GenomicStudy.focus` | `GenomicStudy.analysis.focus` |
 | `Group.characteristic-reference` | `(Group.characteristic.value.ofType(Reference))` |
+| `ImagingSelection.body-structure` | `ImagingSelection.bodySite.reference` |
+| `ImagingStudy.body-structure` | `ImagingStudy.series.bodySite.reference` |
+| `Immunization.manufacturer` | `Immunization.manufacturer.reference` |
+| `Immunization.reaction` | `Immunization.reaction.manifestation.reference` |
+| `Immunization.reason-reference` | `Immunization.reason.reference` |
 | `ImmunizationRecommendation.information` | `ImmunizationRecommendation.recommendation.supportingPatientInformation` |
 | `ImplementationGuide.resource` | `ImplementationGuide.definition.resource.reference` |
+| `Ingredient.substance` | `Ingredient.substance.code.reference` |
+| `Ingredient.substance-definition` | `Ingredient.substance.code.reference` |
+| `InventoryReport.item-reference` | `InventoryReport.inventoryListing.item.item.reference` |
 | `Linkage.item` | `Linkage.item.resource` |
 | `Linkage.source` | `Linkage.item.resource` |
 | `List.item` | `List.entry.item` |
 | `List.subject` | `List.subject` |
 | `MeasureReport.evaluated-resource` | `MeasureReport.evaluatedResource` |
+| `Medication.ingredient` | `Medication.ingredient.item.reference` |
+| `MedicationAdministration.device` | `MedicationAdministration.device.reference` |
+| `MedicationAdministration.medication` | `MedicationAdministration.medication.reference` |
+| `MedicationAdministration.performer` | `MedicationAdministration.performer.actor.reference` |
+| `MedicationAdministration.reason-given` | `MedicationAdministration.reason.reference` |
+| `MedicationDispense.medication` | `MedicationDispense.medication.reference` |
+| `MedicationKnowledge.ingredient` | `MedicationKnowledge.definitional.ingredient.item.reference` |
+| `MedicationRequest.medication` | `MedicationRequest.medication.reference` |
+| `MedicationStatement.medication` | `MedicationStatement.medication.reference` |
 | `MessageHeader.focus` | `MessageHeader.focus` |
 | `MolecularSequence.focus` | `MolecularSequence.focus` |
 | `Observation.focus` | `Observation.focus` |
+| `PackagedProductDefinition.biological` | `PackagedProductDefinition.packaging.containedItem.item.reference` |
+| `PackagedProductDefinition.contained-item` | `PackagedProductDefinition.packaging.containedItem.item.reference` |
+| `PackagedProductDefinition.device` | `PackagedProductDefinition.packaging.containedItem.item.reference` |
+| `PackagedProductDefinition.manufactured-item` | `PackagedProductDefinition.packaging.containedItem.item.reference` |
+| `PackagedProductDefinition.medication` | `PackagedProductDefinition.packaging.containedItem.item.reference` |
+| `PackagedProductDefinition.nutrition` | `PackagedProductDefinition.packaging.containedItem.item.reference` |
+| `PackagedProductDefinition.package` | `PackagedProductDefinition.packaging.containedItem.item.reference` |
 | `PaymentNotice.request` | `PaymentNotice.request` |
 | `PaymentNotice.response` | `PaymentNotice.response` |
+| `Procedure.reason-reference` | `Procedure.reason.reference` |
 | `Provenance.entity` | `Provenance.entity.what` |
 | `Provenance.target` | `Provenance.target` |
 | `QuestionnaireResponse.subject` | `QuestionnaireResponse.subject` |
 | `RequestOrchestration.based-on` | `RequestOrchestration.basedOn` |
+| `ResearchStudy.focus-reference` | `ResearchStudy.focus.reference` |
+| `Schedule.service-type-reference` | `Schedule.serviceType.reference` |
+| `ServiceRequest.code-reference` | `ServiceRequest.code.reference` |
+| `Slot.service-type-reference` | `Slot.serviceType.reference` |
+| `Specimen.bodysite` | `Specimen.collection.bodySite.reference` |
+| `Substance.code-reference` | `Substance.code.reference` |
 | `Task.based-on` | `Task.basedOn` |
 | `Task.focus` | `Task.focus` |
 | `Task.output` | `Task.output.value.ofType(Reference)` |
+| `Task.requestedperformer-reference` | `Task.requestedPerformer.reference` |
 | `Task.subject` | `Task.for` |
 | `TestPlan.scope` | `TestPlan.scope` |
 | `VerificationResult.target` | `VerificationResult.target` |

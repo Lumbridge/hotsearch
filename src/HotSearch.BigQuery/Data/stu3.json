@@ -1865,7 +1865,7 @@
 "implicitRules": {"type":"uri"},
 "language": {"type":"code"},
 "meta": {"type":"Meta"},
-"parameter": {"repeats":true,"fields":{"name":{"type":"string"},"part":{"repeats":true,"ref":"parameter"},"resource":{"type":"Resource"},"value":{"type":["base64Binary","boolean","code","date","dateTime","decimal","instant","integer","markdown","oid","positiveInt","string","time","unsignedInt","uri","Address","Age","Annotation","Attachment","CodeableConcept","Coding","ContactPoint","Count","Distance","Duration","HumanName","Identifier","Money","Period","Quantity","Range","Ratio","Reference","SampledData","Signature","Timing","Meta"],"targets":["Resource"]}}}
+"parameter": {"repeats":true,"fields":{"name":{"type":"string"},"part":{"repeats":true,"ref":"parameter"},"value":{"type":["base64Binary","boolean","code","date","dateTime","decimal","instant","integer","markdown","oid","positiveInt","string","time","unsignedInt","uri","Address","Age","Annotation","Attachment","CodeableConcept","Coding","ContactPoint","Count","Distance","Duration","HumanName","Identifier","Money","Period","Quantity","Range","Ratio","Reference","SampledData","Signature","Timing","Meta"],"targets":["Resource"]}}}
 },
 "Patient": {
 "active": {"type":"boolean"},
