@@ -24,6 +24,8 @@ On Windows without .NET, download `hotsearch-<version>-win-x64.zip` (or `-win-ar
 [releases](https://github.com/Lumbridge/hotsearch/releases). Unzip it and run `hotsearch.exe`.
 
 The library is the package [HotSearch](https://www.nuget.org/packages/HotSearch): `dotnet add package HotSearch`.
+The BigQuery SQL is the package [HotSearch.BigQuery](https://www.nuget.org/packages/HotSearch.BigQuery):
+`dotnet add package HotSearch.BigQuery`.
 
 ### From source
 

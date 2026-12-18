@@ -177,6 +177,7 @@ jobs:
               echo '```'
               echo "dotnet tool install --global HotSearch.Cli --version $VERSION"
               echo "dotnet add package HotSearch --version $VERSION"
+              echo "dotnet add package HotSearch.BigQuery --version $VERSION"
               echo '```'
             fi
             if [ -n "$WINGET_PACKAGE" ] && [ "$PRERELEASE" = false ]; then
