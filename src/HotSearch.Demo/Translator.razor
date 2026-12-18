@@ -78,7 +78,10 @@
         }
         else
         {
-            <p class="caption">@Labels.Caption(_bench.Direction, _bench.Form, _bench.Version)</p>
+            <div class="caption">
+                <span>@Labels.Caption(_bench.Direction, _bench.Form, _bench.Version)</span>
+                @AnswerChoice()
+            </div>
             @if (result.English is { } english)
             {
                 <p class="answer">@english</p>
@@ -173,15 +176,6 @@
                 <option value="@FhirVersion.R5">R5 (less tested)</option>
             </select>
         </fieldset>
-
-        @* While the box holds English the choice is over the answer. While it holds a query it is here. *@
-        @if (!toQuery)
-        {
-            <fieldset class="group">
-                <legend>Answer</legend>
-                @AnswerChoice()
-            </fieldset>
-        }
 
         @if (!sql)
         {
@@ -358,10 +352,11 @@
         @<button type="button" class="@(first ? "primary" : null)" aria-keyshortcuts="@(first ? "Control+Enter" : null)"
                  @onclick="() => first ? CopyFirstAsync() : CopyAsync(kind)">@(_copied == kind ? _copyNote : label)</button>;
 
-    // A FHIR query or BigQuery SQL. Only one of these is in the page at a time.
+    // A FHIR query or BigQuery SQL, or for a query in the box its English or BigQuery SQL. Only one of these is in the
+    // page at a time.
     private RenderFragment AnswerChoice() =>
         @<div class="choice" role="radiogroup" aria-label="Answer">
-            <label><input type="radio" name="answer" checked="@(_bench.Form != QueryForm.Sql)" @onchange="ShowFhirAsync" /><span>FHIR query</span></label>
+            <label><input type="radio" name="answer" checked="@(_bench.Form != QueryForm.Sql)" @onchange="ShowFhirAsync" /><span>@(_bench.Direction == Direction.ToEnglish ? "English" : "FHIR query")</span></label>
             <label><input type="radio" name="answer" checked="@(_bench.Form == QueryForm.Sql)" @onchange="() => SetFormAsync(QueryForm.Sql)" /><span>BigQuery SQL</span></label>
         </div>;
 
