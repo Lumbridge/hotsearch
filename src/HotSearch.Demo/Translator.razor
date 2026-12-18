@@ -29,11 +29,10 @@
     <div class="answer-side">
         @if (toQuery)
         {
-            <p class="caption">@Labels.Caption(_bench.Direction, _bench.Form, _bench.Version)@if (sql)
-                {
-                    @(" ")
-                    <button type="button" class="link" @onclick="ShowFhirAsync">Show the FHIR query</button>
-                }</p>
+            <div class="caption">
+                <span>@Labels.Caption(_bench.Direction, _bench.Form, _bench.Version)</span>
+                @AnswerChoice()
+            </div>
             @switch (result.Kind)
             {
                 case ResultKind.Done when sql:
@@ -169,13 +168,14 @@
             </select>
         </fieldset>
 
-        <fieldset class="group">
-            <legend>Answer</legend>
-            <div class="choice">
-                <label><input type="radio" name="answer" checked="@(!sql)" @onchange="ShowFhirAsync" /><span>FHIR query</span></label>
-                <label><input type="radio" name="answer" checked="@sql" @onchange="() => SetFormAsync(QueryForm.Sql)" /><span>BigQuery SQL</span></label>
-            </div>
-        </fieldset>
+        @* While the box holds English the choice is over the answer. While it holds a query it is here. *@
+        @if (!toQuery)
+        {
+            <fieldset class="group">
+                <legend>Answer</legend>
+                @AnswerChoice()
+            </fieldset>
+        }
 
         @if (!sql)
         {
@@ -345,6 +345,13 @@
     private RenderFragment CopyButton(CopyKind kind, string label, bool first) =>
         @<button type="button" class="@(first ? "primary" : null)" aria-keyshortcuts="@(first ? "Control+Enter" : null)"
                  @onclick="() => first ? CopyFirstAsync() : CopyAsync(kind)">@(_copied == kind ? _copyNote : label)</button>;
+
+    // A FHIR query or BigQuery SQL. Only one of these is in the page at a time.
+    private RenderFragment AnswerChoice() =>
+        @<div class="choice" role="radiogroup" aria-label="Answer">
+            <label><input type="radio" name="answer" checked="@(_bench.Form != QueryForm.Sql)" @onchange="ShowFhirAsync" /><span>FHIR query</span></label>
+            <label><input type="radio" name="answer" checked="@(_bench.Form == QueryForm.Sql)" @onchange="() => SetFormAsync(QueryForm.Sql)" /><span>BigQuery SQL</span></label>
+        </div>;
 
     private RenderFragment ServerCheck(Result result) => __builder =>
     {

@@ -367,6 +367,22 @@ h2 {
     font-size: .8125rem;
 }
 
+/* The choice of answer sits at the end of the answer's head, as tall as the head. */
+.caption .choice {
+    margin-left: auto;
+    color: var(--text);
+}
+
+.caption .choice label {
+    padding: .3125rem 0;
+}
+
+.caption .choice span {
+    min-height: 1.625rem;
+    padding: 0 .625rem;
+    font-size: .75rem;
+}
+
 /* The box. A copy of the text lies under it and underlines the words that messages are about. Both have the same
    type. That way the lines fall in the same places. */
 .editor {
