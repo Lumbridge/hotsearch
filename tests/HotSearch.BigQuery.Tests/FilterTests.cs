@@ -133,10 +133,6 @@ public class FilterTests
         Assert.Equal("_filter has no SQL for po on gender.", NotInSql("Patient?_filter=gender po male").Text);
 
     [Fact]
-    public void A_chain_has_no_sql_yet() =>
-        Assert.StartsWith("_filter has no SQL for subject.name.", NotInSql("Observation?_filter=subject.name sw \"Smith\"").Text);
-
-    [Fact]
     public void A_test_with_no_sql_under_or_fails_the_whole_filter() =>
         NotInSql("Patient?_filter=name sw \"Smith\" or gender ss male");
 

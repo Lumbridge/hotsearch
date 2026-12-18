@@ -3,6 +3,10 @@ using HotSearch.Definitions;
 
 namespace HotSearch.BigQuery.Writing;
 
+/// <summary>Writes a condition on a row, such as the rest of a chain on its target's table row.</summary>
+/// <returns>False after adding an error.</returns>
+internal delegate bool RowCondition(WriterContext context, string row, SqlText sql);
+
 /// <summary>
 /// Writes chains, reverse chains (<c>_has</c>) and compartments. Each link to another table is a semi-join:
 /// <c>&lt;column&gt; IN (SELECT &lt;column&gt; FROM ...)</c>. The rest of the criterion is written on the new row by
@@ -55,8 +59,30 @@ internal static class Links
     {
         var step = (ChainStep)criterion.Steps[0];
         var rest = criterion with { Steps = [.. criterion.Steps.Skip(1)] };
-        var name = $"A chain through {step.Code}";
-        if (ReferencePaths(context, context.TableOf(row), step.Code, name) is not { } paths)
+        return TryWriteChainTo(
+            context, row, step.Code, step.TargetType, target => Continues(context, target, rest),
+            (c, r, s) => TryWriteRest(c, r, rest, s), sql, NextCode(rest));
+    }
+
+    /// <summary>
+    /// Writes a chain through a reference parameter whose rest is a delegate, such as a <c>_filter</c> chain step. It
+    /// writes the same semi-joins as <see cref="TryWriteChain"/> and gives the same errors.
+    /// </summary>
+    /// <param name="context">The context.</param>
+    /// <param name="row">The row that the chain starts at.</param>
+    /// <param name="referenceCode">The reference parameter of the row's type.</param>
+    /// <param name="targetType">The one type to follow, or null for each type that the reference allows.</param>
+    /// <param name="fits">Whether a target type takes the rest. A type that does not is skipped.</param>
+    /// <param name="rest">Writes the rest on the target's table row. It returns false after adding an error.</param>
+    /// <param name="sql">The text to write to.</param>
+    /// <param name="next">The name that the rest starts with, for a message. Null when there is none to give.</param>
+    /// <returns>False after adding an error.</returns>
+    internal static bool TryWriteChainTo(
+        WriterContext context, string row, string referenceCode, string? targetType, Func<string, bool> fits, RowCondition rest, SqlText sql,
+        string? next = null)
+    {
+        var name = $"A chain through {referenceCode}";
+        if (ReferencePaths(context, context.TableOf(row), referenceCode, name) is not { } paths)
         {
             return false;
         }
@@ -65,10 +91,10 @@ internal static class Links
         var allowed = false;
         foreach (var path in paths)
         {
-            foreach (var target in path.Targets.Where(t => step.TargetType is null || t == step.TargetType))
+            foreach (var target in path.Targets.Where(t => targetType is null || t == targetType))
             {
                 allowed = true;
-                if (Continues(context, target, rest))
+                if (context.Layout.ResourceTypes.Contains(target) && fits(target))
                 {
                     links.Add((path, target));
                 }
@@ -82,7 +108,9 @@ internal static class Links
 
         if (links.Count == 0)
         {
-            return context.Error(BigQueryMessageCodes.NotInSql, $"{name} has no SQL. No type that it can refer to has {NextCode(rest)}.");
+            return context.Error(BigQueryMessageCodes.NotInSql, next is null
+                ? $"{name} has no SQL. No type that it can refer to takes the rest."
+                : $"{name} has no SQL. No type that it can refer to has {next}.");
         }
 
         // A semi-join on the id needs a table row. Chains start from one.
@@ -100,7 +128,7 @@ internal static class Links
     /// Writes one link of a chain as a semi-join. Through a single reference it tests the typed id. Through a path with
     /// a repeating step it tests the row's id. The rest of the criterion follows on the target row.
     /// </summary>
-    private static bool TryWriteLink(WriterContext context, string row, ColumnPath path, string target, ParameterCriterion rest, SqlText sql)
+    private static bool TryWriteLink(WriterContext context, string row, ColumnPath path, string target, RowCondition rest, SqlText sql)
     {
         string inner;
         if (!path.Steps.Any(s => s.Repeats))
@@ -127,7 +155,7 @@ internal static class Links
             context.Column(sql, walk.Row, PathWalk.Join(walk.Field, ReferenceSql.TypedId(target))).Sql(" AND ");
         }
 
-        var written = TryWriteRest(context, inner, rest, sql);
+        var written = rest(context, inner, sql);
         sql.Sql(")");
         return written;
     }

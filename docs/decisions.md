@@ -445,6 +445,10 @@ open.
   `co`.
 - **R245** A path left out of a `_filter` test under an odd number of NOTs is an error, `not-in-sql`. Leaving it out
   there would find more. So is any other warning that the test gives. A note is allowed.
+- **R246** A chain in `_filter` is a semi-join as in R218. A bracket on a chain step holds on the same target record as
+  the rest. A filter-only name of the R4 page tests its bracket and the name after it on one element. The element is
+  the run of first steps that the paths of its children share, ending at a repeating step. It has no SQL where its
+  children have no parameters or no shared element. It has none in STU3 or R5.
 
 ## Tests
 
