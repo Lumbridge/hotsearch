@@ -18,6 +18,24 @@ public class FilterDateTests
         $"CASE LENGTH({x}) WHEN 4 THEN LAST_DAY(SAFE.PARSE_DATE('%Y', {x}), YEAR) WHEN 7 THEN LAST_DAY(SAFE.PARSE_DATE('%Y-%m', {x}), MONTH) "
         + $"ELSE SAFE.PARSE_DATE('%Y-%m-%d', SUBSTR({x}, 1, 10)) END";
 
+    private static string Time(string x) => $"SAFE.PARSE_TIMESTAMP('%Y-%m-%dT%H:%M:%E*S%Ez', REPLACE({x}, 'Z', '+00:00'))";
+
+    // The stored value's range in microseconds: its first and its last microsecond. A dateTime reads its time.
+    private static string FirstInstant(string x, bool time) =>
+        $"CASE LENGTH({x}) WHEN 4 THEN TIMESTAMP(SAFE.PARSE_DATE('%Y', {x}), 'UTC') WHEN 7 THEN TIMESTAMP(SAFE.PARSE_DATE('%Y-%m', {x}), 'UTC') "
+        + (time
+            ? $"WHEN 10 THEN TIMESTAMP(SAFE.PARSE_DATE('%Y-%m-%d', SUBSTR({x}, 1, 10)), 'UTC') ELSE {Time(x)} END"
+            : $"ELSE TIMESTAMP(SAFE.PARSE_DATE('%Y-%m-%d', SUBSTR({x}, 1, 10)), 'UTC') END");
+
+    private static string LastInstant(string x, bool time) =>
+        $"CASE LENGTH({x}) "
+        + $"WHEN 4 THEN TIMESTAMP_ADD(TIMESTAMP(LAST_DAY(SAFE.PARSE_DATE('%Y', {x}), YEAR), 'UTC'), INTERVAL 86399999999 MICROSECOND) "
+        + $"WHEN 7 THEN TIMESTAMP_ADD(TIMESTAMP(LAST_DAY(SAFE.PARSE_DATE('%Y-%m', {x}), MONTH), 'UTC'), INTERVAL 86399999999 MICROSECOND) "
+        + (time
+            ? $"WHEN 10 THEN TIMESTAMP_ADD(TIMESTAMP(SAFE.PARSE_DATE('%Y-%m-%d', SUBSTR({x}, 1, 10)), 'UTC'), INTERVAL 86399999999 MICROSECOND) "
+              + $"ELSE TIMESTAMP_ADD({Time(x)}, INTERVAL (CAST(POW(10, 6 - LEAST(IFNULL(LENGTH(REGEXP_EXTRACT({x}, r'\\.([0-9]+)')), 0), 6)) AS INT64) - 1) MICROSECOND) END"
+            : $"ELSE TIMESTAMP_ADD(TIMESTAMP(SAFE.PARSE_DATE('%Y-%m-%d', SUBSTR({x}, 1, 10)), 'UTC'), INTERVAL 86399999999 MICROSECOND) END");
+
     private static BigQueryTranslation Query(string query, BigQueryOptions? options = null)
     {
         var translation = Sql.Query(query, options);
@@ -100,12 +118,52 @@ public class FilterDateTests
     public void Eq_on_a_period_alone_has_no_sql() =>
         Assert.Equal("date has no SQL. SQL cannot search its Period values.", NotInSql("Encounter?_filter=date eq 2024").Text);
 
+    // co is in microseconds. A stored time is its own range. A Period from 12:00 to 13:00 does not contain the day.
     [Fact]
     public void Contains() =>
         Assert.Equal(
-            $"(({FirstDay(Start)} < DATE '2024-01-11' OR ({Start} IS NULL AND {End} IS NOT NULL))"
-            + $" AND ({LastDay(End)} >= DATE '2024-01-10' OR ({End} IS NULL AND {Start} IS NOT NULL)))",
+            $"(({FirstInstant(Start, time: true)} < TIMESTAMP '2024-01-10 00:00:00.000001+00:00' OR ({Start} IS NULL AND {End} IS NOT NULL))"
+            + $" AND ({LastInstant(End, time: true)} >= TIMESTAMP '2024-01-10 23:59:59.999999+00:00' OR ({End} IS NULL AND {Start} IS NOT NULL)))",
             Where("Encounter?_filter=date co 2024-01-10"));
+
+    // Review: a stored dateTime with a time is read with its time. 2024-01-10T09:00:00Z starts after midnight. It does
+    // not contain the day. A stored 2024-01-10 is the whole day: its first point is midnight and its last 23:59:59.999999.
+    [Fact]
+    public void Contains_reads_a_stored_time_exactly()
+    {
+        var where = Where("Observation?_filter=date co 2024-01-10");
+        Assert.Contains(
+            $"({FirstInstant("t.effective.dateTime", time: true)} < TIMESTAMP '2024-01-10 00:00:00.000001+00:00'"
+            + $" AND {LastInstant("t.effective.dateTime", time: true)} >= TIMESTAMP '2024-01-10 23:59:59.999999+00:00')",
+            where,
+            StringComparison.Ordinal);
+        Assert.DoesNotContain("SAFE.PARSE_DATE('%Y-%m-%d', SUBSTR(t.effective.dateTime, 1, 10)) <", where, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Contains_with_a_time() =>
+        Assert.Contains(
+            $"({FirstInstant("t.effective.dateTime", time: true)} < TIMESTAMP '2024-01-10 09:10:00.000001+00:00'"
+            + $" AND {LastInstant("t.effective.dateTime", time: true)} >= TIMESTAMP '2024-01-10 09:10:59.999999+00:00')",
+            Where("Observation?_filter=date co 2024-01-10T09:10Z"),
+            StringComparison.Ordinal);
+
+    [Fact]
+    public void Overlaps_with_a_time() =>
+        Assert.Contains(
+            $"({FirstInstant("t.effective.dateTime", time: true)} < TIMESTAMP '2024-01-10 09:11:00+00:00'"
+            + $" AND {LastInstant("t.effective.dateTime", time: true)} >= TIMESTAMP '2024-01-10 09:10:00+00:00')",
+            Where("Observation?_filter=date po 2024-01-10T09:10Z"),
+            StringComparison.Ordinal);
+
+    // A Period with no end is open at the end: it can contain the value and overlap it. It needs a start.
+    [Fact]
+    public void A_period_with_no_end_is_open()
+    {
+        var open = $"OR ({End} IS NULL AND {Start} IS NOT NULL))";
+        Assert.EndsWith($"{LastInstant(End, time: true)} >= TIMESTAMP '2024-12-31 23:59:59.999999+00:00' {open})", Where("Encounter?_filter=date co 2024"));
+        Assert.EndsWith($"{LastDay(End)} >= DATE '2024-01-01' {open})", Where("Encounter?_filter=date po 2024"));
+    }
 
     [Fact]
     public void Overlaps() =>
@@ -117,7 +175,8 @@ public class FilterDateTests
     [Fact]
     public void Contains_on_a_date() =>
         Assert.Equal(
-            $"({FirstDay("t.birthDate")} < DATE '1980-02-02' AND {LastDay("t.birthDate")} >= DATE '1980-02-29')",
+            $"({FirstInstant("t.birthDate", time: false)} < TIMESTAMP '1980-02-01 00:00:00.000001+00:00'"
+            + $" AND {LastInstant("t.birthDate", time: false)} >= TIMESTAMP '1980-02-29 23:59:59.999999+00:00')",
             Where("Patient?_filter=birthdate co 1980-02"));
 
     // A TIMESTAMP keeps no precision. It cannot contain a range.

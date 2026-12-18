@@ -440,8 +440,8 @@ open.
   numbers, terminology operators and composites have no SQL.
 - **R244** A date `eq` in `_filter` needs the same precision and time zone. It is a text match with `Z` and `+00:00`
   as one. A TIMESTAMP is compared at the value's precision in UTC, with a note. `ne` is `eq` negated on an item with a
-  value. `co` is a stored range that contains the value's range. An open end of a Period is open. `po` is an overlap
-  of the two ranges. A Period and a Timing are left out of `eq` and `ne`. A TIMESTAMP is one point. It is left out of
+  value. `co` is a stored range that contains the value's range. It is compared in microseconds. A stored time is
+  then its own range and not its whole day. An open end of a Period is open. `po` is an overlap of the two ranges. A Period and a Timing are left out of `eq` and `ne`. A TIMESTAMP is one point. It is left out of
   `co`.
 - **R245** A path left out of a `_filter` test under an odd number of NOTs is an error, `not-in-sql`. Leaving it out
   there would find more. So is any other warning that the test gives. A note is allowed.

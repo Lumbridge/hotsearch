@@ -157,8 +157,9 @@ internal static partial class DateSql
     /// <c>+00:00</c> as one. A TIMESTAMP has lost the precision it was written with. It is compared at the value's
     /// precision in UTC, with a note. <c>ne</c> is <c>eq</c> negated on a value. A Period and a Timing have no single
     /// date. They are left out of <c>eq</c> and <c>ne</c>. <c>co</c> is a stored range that contains the value's range.
-    /// <c>po</c> is an overlap of the two ranges. A TIMESTAMP is one point. It has no range to contain a value. It is
-    /// left out of <c>co</c>.
+    /// It is compared in microseconds. A stored time is then its own range and not its whole day. <c>po</c> is an
+    /// overlap of the two ranges. A TIMESTAMP is one point. It has no range to contain a value. It is left out of
+    /// <c>co</c>.
     /// </summary>
     /// <returns>False after adding an error.</returns>
     internal static bool TryWriteFilter(WriterContext context, string row, ColumnPath path, ParameterCriterion criterion, FilterOperator op, SqlText sql)
@@ -208,7 +209,8 @@ internal static partial class DateSql
         {
             if (!same)
             {
-                Value(context, sql, leafRow, field, path.Type, range, FilterRule(op), now: 0);
+                // co needs the exact range of a stored time. On the scale of days a time would be its whole day.
+                Value(context, sql, leafRow, field, path.Type, range, FilterRule(op), now: 0, micros: op == FilterOperator.Co);
             }
             else if (path.Type == "instant")
             {
@@ -455,10 +457,12 @@ internal static partial class DateSql
         sql.Sql(", 'Z', '+00:00'))");
     }
 
-    // The condition of one search value on the value at a field by a rule: its terms joined with AND or OR.
-    private static void Value(WriterContext context, SqlText sql, string row, string field, string type, SearchRange range, Rule rule, long now)
+    // The condition of one search value on the value at a field by a rule: its terms joined with AND or OR. With
+    // micros the scale is microseconds whatever the value.
+    private static void Value(
+        WriterContext context, SqlText sql, string row, string field, string type, SearchRange range, Rule rule, long now, bool micros = false)
     {
-        var scale = range.HasTime || type == "instant" ? Scale.Micros : Scale.Days;
+        var scale = micros || range.HasTime || type == "instant" ? Scale.Micros : Scale.Days;
         if (rule.Terms.Length > 1)
         {
             sql.Sql("(");
