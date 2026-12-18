@@ -450,6 +450,15 @@ open.
   the rest. A filter-only name of the R4 page tests its bracket and the name after it on one element. The element is
   the run of first steps that the paths of its children share, ending at a repeating step. It has no SQL where its
   children have no parameters or no shared element. It has none in STU3 or R5.
+- **R247** With the stream option every table the SQL reads is the view of current versions that Google's stream
+  keeps. The view of a type is the type followed by `View`, such as `PatientView`. The main table, the chain and
+  `_has` semi-joins, the compartments and the breakdowns all read views. A column list for a stream lists the views.
+  The columns of a view count for its type.
+- **R248** The view leaves out a resource whose latest version is a delete. The SQL adds no condition for deletes.
+  Google adds a tag to every version. It has no system. Its code is `CREATE`, `UPDATE` or `DELETE`. The view keeps
+  these tags. In stream mode a `_tag` search, `_tag:missing`, a sort and a group by `_tag` skip every tag with no
+  system and one of those codes. The codes are constants of the code. They are never values of the request. A user's
+  own tag with no system and one of those codes is skipped too. The owner accepted that.
 - **R249** The STU3 and R5 layouts come from the generator that made R4's. Where Google's export of a version differs,
   check 5 says so and the generator follows it. Three rules are calls that check 5 confirms. R5's `integer64` is
   INT64. R5's CodeableReference is a struct of `concept` and `reference`, as its definition has it. Its `reference`

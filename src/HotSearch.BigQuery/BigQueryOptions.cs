@@ -17,6 +17,12 @@ public sealed record BigQueryOptions
     /// <summary>The columns of the dataset. With a list every column the SQL uses is checked. Null for none.</summary>
     public ColumnList? Columns { get; init; }
 
+    /// <summary>
+    /// Which tables the SQL reads: an export's tables or a stream's views of current versions. The default is
+    /// <see cref="BigQuerySource.Export"/>.
+    /// </summary>
+    public BigQuerySource Source { get; init; } = BigQuerySource.Export;
+
     /// <summary>The options of the core translator, such as the clock and extra search parameters.</summary>
     public TranslatorOptions Translator { get; init; } = new();
 }

@@ -18,7 +18,7 @@ public sealed class BigQueryTranslator
     /// <param name="options">The options. Null for the defaults.</param>
     /// <exception cref="ArgumentOutOfRangeException">The version is not a known value.</exception>
     /// <exception cref="ArgumentException">
-    /// One of these: the dataset is not a BigQuery dataset name; the translator options are null; the core's
+    /// One of these: the dataset is not a BigQuery dataset name; the source is not a known value; the translator options are null; the core's
     /// <see cref="SearchTranslator"/> rejects them; a mapping is not good. The message of a mapping starts
     /// <c>Mapping n:</c> with n from 1. It names the resource, the parameter and the column. It never names a request.
     /// </exception>
@@ -39,6 +39,17 @@ public sealed class BigQueryTranslator
         if (options.Translator.Clock is null || options.Translator.ExtraCodeSystems is null || options.Translator.ExtraParameters is null)
         {
             throw new ArgumentException("The clock, the extra code systems and the extra parameters cannot be null.", nameof(options));
+        }
+
+        if (!Enum.IsDefined(options.Source))
+        {
+            throw new ArgumentException("The source is not a known value.", nameof(options));
+        }
+
+        // A stream's SQL reads views. Each view's columns count for its type (R247).
+        if (options is { Source: BigQuerySource.Stream, Columns: { } columns })
+        {
+            options = options with { Columns = columns.Views() };
         }
 
         var layout = Layout.For(version);

@@ -375,11 +375,23 @@ internal static class GroupSql
             context.Column(sql.Sql(i == 0 ? "UNNEST(" : ", UNNEST("), unnests[i].Row, unnests[i].Field).Sql($") AS {unnests[i].Alias}");
         }
 
-        if (conditions.Count > 0 || tests.Count > 0)
+        // In a stream's view a tag that Google added is not a value (R248).
+        var google = unnests.Where(u => context.HasGoogleTags(u.Alias)).Select(u => u.Alias).ToList();
+        if (google.Count > 0 || conditions.Count > 0 || tests.Count > 0)
         {
             sql.Sql(" WHERE ");
-            Conditions();
-            AnySet(conditions.Count > 0 ? " AND " : string.Empty);
+            for (var i = 0; i < google.Count; i++)
+            {
+                context.OwnTag(sql.Sql(i == 0 ? string.Empty : " AND "), google[i]);
+            }
+
+            if (conditions.Count > 0)
+            {
+                sql.Sql(google.Count > 0 ? " AND " : string.Empty);
+                Conditions();
+            }
+
+            AnySet(google.Count > 0 || conditions.Count > 0 ? " AND " : string.Empty);
         }
 
         sql.Sql(")");
@@ -425,7 +437,7 @@ internal static class GroupSql
                 return;
             }
 
-            var bracket = conditions.Count > 0 && tests.Count > 1;
+            var bracket = before.Length > 0 && tests.Count > 1;
             sql.Sql(before + (bracket ? "(" : string.Empty));
             for (var i = 0; i < tests.Count; i++)
             {

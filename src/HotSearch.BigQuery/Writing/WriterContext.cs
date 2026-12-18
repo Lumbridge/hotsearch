@@ -63,6 +63,34 @@ internal sealed class WriterContext
     /// <summary>The clock, for dates relative to today.</summary>
     public TimeProvider Clock { get; }
 
+    /// <summary>Which tables the SQL reads: an export's tables or a stream's views.</summary>
+    public BigQuerySource Source => _options.Source;
+
+    /// <summary>
+    /// The name of the table that the SQL reads for a resource type. It is the type for an export. It is the type
+    /// followed by View for a stream, such as PatientView (R247). Every table that the SQL reads goes through it.
+    /// </summary>
+    public string TableName(string resourceType) =>
+        Source == BigQuerySource.Stream ? resourceType + "View" : resourceType;
+
+    /// <summary>
+    /// True when an alias of <see cref="NextUnnestAlias"/> stands for the tags of a stream's view. Google adds a tag
+    /// to each version there. Its own tags are then left out (R248).
+    /// </summary>
+    public bool HasGoogleTags(string alias) =>
+        Source == BigQuerySource.Stream && _rows[alias].FieldPath == "meta.tag";
+
+    /// <summary>
+    /// Writes the test that a tag under an alias is not one of Google's: it has a system or its code is not CREATE,
+    /// UPDATE or DELETE (R248). The codes are constants of the code. They are fixed text and never values. The test
+    /// is TRUE or FALSE and never NULL.
+    /// </summary>
+    public SqlText OwnTag(SqlText sql, string alias)
+    {
+        Column(sql.Sql("NOT ("), alias, "system").Sql(" IS NULL AND IFNULL(");
+        return Column(sql, alias, "code").Sql(" IN ('CREATE', 'UPDATE', 'DELETE'), FALSE))");
+    }
+
     /// <summary>The messages so far, each once, in the order they were added.</summary>
     public IReadOnlyList<Message> Messages => _messages;
 

@@ -127,7 +127,7 @@ internal sealed class RequestWriter
         {
             if (!columns.Has(table, fieldPath))
             {
-                context.Error(BigQueryMessageCodes.MissingColumn, $"The column list has no {fieldPath} in the {table} table.");
+                context.Error(BigQueryMessageCodes.MissingColumn, $"The column list has no {fieldPath} in the {context.TableName(table)} table.");
             }
         }
     }
@@ -175,7 +175,7 @@ internal sealed class RequestWriter
                 break;
         }
 
-        sql.Sql("\nFROM ").Table(_options.Dataset, type).Sql($" AS {row}");
+        sql.Sql("\nFROM ").Table(_options.Dataset, context.TableName(type)).Sql($" AS {row}");
         WriteWhere(context, request, type, row, sql);
     }
 

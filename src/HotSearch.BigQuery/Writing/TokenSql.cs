@@ -224,6 +224,11 @@ internal static class TokenSql
                     var alias = context.NextUnnestAlias(row, field);
                     sql.Sql("EXISTS (SELECT 1 FROM UNNEST(");
                     context.Column(sql, row, field).Sql($") AS {alias} WHERE ");
+                    if (context.HasGoogleTags(alias))
+                    {
+                        context.OwnTag(sql, alias).Sql(" AND ");
+                    }
+
                     foreach (var (guardField, condition) in guards)
                     {
                         Compare(row, Join(guardField, condition.Path), condition.EqualsValue);

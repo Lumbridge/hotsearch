@@ -63,6 +63,24 @@ public sealed class ColumnList
     public IEnumerable<string> FieldPaths(string table) =>
         table is not null && _tables.TryGetValue(table, out var t) ? t.Paths.ToArray() : [];
 
+    /// <summary>
+    /// The list as a stream's SQL reads it: the columns of each view, such as PatientView, count for its type, such as
+    /// Patient. A table that is not a view is left out (R247). The translator asks it with resource types.
+    /// </summary>
+    internal ColumnList Views()
+    {
+        var views = new ColumnList();
+        foreach (var (name, table) in _tables)
+        {
+            if (name.Length > "View".Length && name.EndsWith("View", StringComparison.Ordinal))
+            {
+                views._tables[name[..^"View".Length]] = table;
+            }
+        }
+
+        return views;
+    }
+
     private void Add(string table, string fieldPath, string dataType)
     {
         if (!_tables.TryGetValue(table, out var t))

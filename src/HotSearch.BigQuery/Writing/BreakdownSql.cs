@@ -203,7 +203,7 @@ internal static class BreakdownSql
         WriterContext context, SearchRequest request, string type, string row, MeasureSql.Measured? measured,
         List<(GroupSql.Group Group, string Alias)> joins, SqlText sql)
     {
-        sql.Sql("\nFROM ").Table(context.Dataset, type).Sql($" AS {row}");
+        sql.Sql("\nFROM ").Table(context.Dataset, context.TableName(type)).Sql($" AS {row}");
         if (measured?.Part is not null)
         {
             MeasureSql.WriteJoin(context, row, measured, sql);

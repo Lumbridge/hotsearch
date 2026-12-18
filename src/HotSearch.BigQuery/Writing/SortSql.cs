@@ -301,10 +301,21 @@ internal static class SortSql
             context.Column(sql, unnests[i].Row, unnests[i].Field).Sql($") AS {unnests[i].Alias}");
         }
 
-        if (conditions.Count > 0)
+        // In a stream's view a tag that Google added is not a value (R248).
+        var google = unnests.Where(u => context.HasGoogleTags(u.Alias)).Select(u => u.Alias).ToList();
+        if (google.Count > 0 || conditions.Count > 0)
         {
             sql.Sql(" WHERE ");
-            Conditions(context, sql, conditions);
+            for (var i = 0; i < google.Count; i++)
+            {
+                context.OwnTag(sql.Sql(i == 0 ? string.Empty : " AND "), google[i]);
+            }
+
+            if (conditions.Count > 0)
+            {
+                sql.Sql(google.Count > 0 ? " AND " : string.Empty);
+                Conditions(context, sql, conditions);
+            }
         }
 
         sql.Sql(")");

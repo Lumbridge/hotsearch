@@ -54,18 +54,21 @@ internal sealed class SqlText
         return this;
     }
 
-    /// <summary>Adds a table path in backticks: dataset.Type or just Type.</summary>
-    public SqlText Table(string? dataset, string resourceType)
+    /// <summary>
+    /// Adds a table path in backticks: dataset.name or just name. The name is the one that
+    /// <c>WriterContext.TableName</c> gives, such as Patient or PatientView.
+    /// </summary>
+    public SqlText Table(string? dataset, string name)
     {
         if (dataset is not null && !Names.IsDataset(dataset))
         {
             throw new ArgumentException("The dataset name is not valid.", nameof(dataset));
         }
-        if (!Names.IsField(resourceType))
+        if (!Names.IsField(name))
         {
-            throw new ArgumentException("The resource type is not a valid name.", nameof(resourceType));
+            throw new ArgumentException("The table name is not a valid name.", nameof(name));
         }
-        return Sql(dataset is null ? $"`{resourceType}`" : $"`{dataset}.{resourceType}`");
+        return Sql(dataset is null ? $"`{name}`" : $"`{dataset}.{name}`");
     }
 
     /// <summary>Adds a column or alias name. Reserved keywords get backticks.</summary>

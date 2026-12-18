@@ -105,11 +105,22 @@ internal static class MissingSql
                 sql.Sql("EXISTS (SELECT 1 FROM UNNEST(");
                 context.Column(sql, row, fields).Sql($") AS {element}");
 
-                // Any element has a value, unless more steps follow or only some types count.
+                // Any element has a value, unless more steps follow or only some types count. In a stream's view a
+                // tag that Google added is not a value (R248).
                 var more = !last || targets is not null;
-                if (step.Where is not null || more)
+                var google = context.HasGoogleTags(element);
+                if (step.Where is not null || more || google)
                 {
                     sql.Sql(" WHERE ");
+                    if (google)
+                    {
+                        context.OwnTag(sql, element);
+                        if (step.Where is not null || more)
+                        {
+                            sql.Sql(" AND ");
+                        }
+                    }
+
                     if (step.Where is { } where)
                     {
                         context.Column(sql, element, where.Path).Sql(" = ").Value(where.EqualsValue, SqlType.String);

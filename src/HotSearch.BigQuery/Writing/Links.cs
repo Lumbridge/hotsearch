@@ -137,7 +137,7 @@ internal static class Links
             WriteConditions(context, single, sql);
             context.Column(sql, single.Row, PathWalk.Join(single.Field, ReferenceSql.TypedId(target))).Sql(" IN (SELECT ");
             inner = context.NextTableAlias(target);
-            context.Column(sql, inner, "id").Sql(" FROM ").Table(context.Dataset, target).Sql($" AS {inner} WHERE ");
+            context.Column(sql, inner, "id").Sql(" FROM ").Table(context.Dataset, context.TableName(target)).Sql($" AS {inner} WHERE ");
         }
         else
         {
@@ -145,11 +145,11 @@ internal static class Links
             var table = context.TableOf(row);
             var self = context.NextTableAlias(table);
             context.Column(sql, row, "id").Sql(" IN (SELECT ");
-            context.Column(sql, self, "id").Sql(" FROM ").Table(context.Dataset, table).Sql($" AS {self}");
+            context.Column(sql, self, "id").Sql(" FROM ").Table(context.Dataset, context.TableName(table)).Sql($" AS {self}");
             var walk = Walk(context, self, path);
             WriteUnnests(context, walk, sql);
             inner = context.NextTableAlias(target);
-            sql.Sql(", ").Table(context.Dataset, target).Sql($" AS {inner} WHERE ");
+            sql.Sql(", ").Table(context.Dataset, context.TableName(target)).Sql($" AS {inner} WHERE ");
             WriteConditions(context, walk, sql);
             context.Column(sql, inner, "id").Sql(" = ");
             context.Column(sql, walk.Row, PathWalk.Join(walk.Field, ReferenceSql.TypedId(target))).Sql(" AND ");
@@ -245,7 +245,7 @@ internal static class Links
             var walk = Walk(context, inner, path);
             var id = PathWalk.Join(walk.Field, ReferenceSql.TypedId(type));
             context.Column(sql, row, "id").Sql(" IN (SELECT ");
-            context.Column(sql, walk.Row, id).Sql(" FROM ").Table(context.Dataset, step.SourceType).Sql($" AS {inner}");
+            context.Column(sql, walk.Row, id).Sql(" FROM ").Table(context.Dataset, context.TableName(step.SourceType)).Sql($" AS {inner}");
             WriteUnnests(context, walk, sql);
             sql.Sql(" WHERE ");
             WriteConditions(context, walk, sql);
