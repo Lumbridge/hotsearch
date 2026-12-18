@@ -149,4 +149,20 @@ public class ToolTests
         Assert.Equal(expected, readAs);
         Assert.Equal(direction, ReadAsChoice.DirectionOf(readAs, text));
     }
+
+    [Theory]
+    [InlineData(Direction.ToQuery, QueryForm.Readable, FhirVersion.R4, "FHIR query")]
+    [InlineData(Direction.ToQuery, QueryForm.Post, FhirVersion.R5, "FHIR query · R5")]
+    [InlineData(Direction.ToQuery, QueryForm.Sql, FhirVersion.Stu3, "BigQuery SQL · STU3")]
+    [InlineData(Direction.ToEnglish, QueryForm.Sql, FhirVersion.R4, "In English")]
+    public void The_caption_names_the_answer(Direction direction, QueryForm form, FhirVersion version, string expected) =>
+        Assert.Equal(expected, Labels.Caption(direction, form, version));
+
+    [Theory]
+    [InlineData(FhirVersion.R4, QueryForm.Readable, null, false, false, "R4 · readable · no server")]
+    [InlineData(FhirVersion.Stu3, QueryForm.Encoded, "example.org", true, false, "STU3 · encoded · example.org · Google check")]
+    [InlineData(FhirVersion.R5, QueryForm.Post, null, false, false, "R5 · POST · no server")]
+    [InlineData(FhirVersion.R4, QueryForm.Sql, null, false, true, "R4 · BigQuery SQL (needs a fix) · no server")]
+    public void The_summary_shows_the_settings(FhirVersion version, QueryForm form, string? server, bool google, bool problem, string expected) =>
+        Assert.Equal(expected, Labels.Summary(version, form, server, google, problem));
 }
