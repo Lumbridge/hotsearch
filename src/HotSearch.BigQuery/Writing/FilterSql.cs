@@ -11,9 +11,10 @@ namespace HotSearch.BigQuery.Writing;
 /// </summary>
 /// <remarks>
 /// The tree is walked with a stack of its own. A filter can be 100 brackets deep and a tree built in code can be
-/// deeper. Each test knows the number of NOTs above it, its polarity. A pair of type and operator that the table of
-/// ways does not have gives a <see cref="BigQueryMessageCodes.NotInSql"/> error. Its text names the operator and the
-/// parameter and never the value.
+/// deeper. Each test knows the number of NOTs above it, its polarity. Under an odd number a path left out or any other
+/// warning is an error (R245). A pair of type and operator that the table of ways does not have gives a
+/// <see cref="BigQueryMessageCodes.NotInSql"/> error. Its text names the operator and the parameter and never the
+/// value.
 /// </remarks>
 internal static class FilterSql
 {
@@ -39,6 +40,10 @@ internal static class FilterSql
             [(ParameterType.Token, FilterOperator.Ne)] = Filter(TokenSql.TryWriteFilter, FilterOperator.Ne),
             [(ParameterType.Uri, FilterOperator.Eq)] = Filter(UriSql.TryWriteFilter, FilterOperator.Eq),
             [(ParameterType.Uri, FilterOperator.Ne)] = Filter(UriSql.TryWriteFilter, FilterOperator.Ne),
+            [(ParameterType.Date, FilterOperator.Eq)] = Filter(DateSql.TryWriteFilter, FilterOperator.Eq),
+            [(ParameterType.Date, FilterOperator.Ne)] = Filter(DateSql.TryWriteFilter, FilterOperator.Ne),
+            [(ParameterType.Date, FilterOperator.Co)] = Filter(DateSql.TryWriteFilter, FilterOperator.Co),
+            [(ParameterType.Date, FilterOperator.Po)] = Filter(DateSql.TryWriteFilter, FilterOperator.Po),
         };
         FilterOperator[] prefixes =
         [
@@ -93,7 +98,7 @@ internal static class FilterSql
                     pending.Push(new Item(null, 0, "NOT IFNULL("));
                     break;
                 case FilterTest test:
-                    if (!TryWriteTest(context, row, test, sql))
+                    if (!TryWriteTest(context, row, test, nots % 2 == 1, sql))
                     {
                         return false;
                     }
@@ -117,7 +122,9 @@ internal static class FilterSql
         pending.Push(new Item(null, 0, "("));
     }
 
-    private static bool TryWriteTest(WriterContext context, string row, FilterTest test, SqlText sql)
+    // A negated test is under an odd number of NOTs. A warning means that its SQL finds fewer records. Under the NOT
+    // it would find more. So a negated test with a warning is an error (R245). A note is allowed.
+    private static bool TryWriteTest(WriterContext context, string row, FilterTest test, bool negated, SqlText sql)
     {
         var op = test.Operator.ToString().ToLowerInvariant();
         if (test.Path is not [{ Code: var code, Where: null }])
@@ -148,10 +155,16 @@ internal static class FilterSql
 
         var criterion = new ParameterCriterion([], code, way.Modifier, [value]);
         var before = sql.Mark();
+        var warnings = context.Warnings;
         // A writer that fails or writes nothing must say why. Without an error the SQL could match more.
-        if ((!RequestWriter.TryWriteCriterion(context, row, criterion, sql, way.Write) || sql.Mark() == before) && !context.HasErrors)
+        if ((!RequestWriter.TryWriteCriterion(context, row, criterion, sql, way.Write, negated) || sql.Mark() == before) && !context.HasErrors)
         {
             context.Error(BigQueryMessageCodes.NotInSql, noSql);
+        }
+
+        if (negated && context.Warnings != warnings && !context.HasErrors)
+        {
+            context.Error(BigQueryMessageCodes.NotInSql, $"_filter has no SQL for {code} under not. Its SQL has a warning. Under not it could find more.");
         }
 
         return !context.HasErrors;

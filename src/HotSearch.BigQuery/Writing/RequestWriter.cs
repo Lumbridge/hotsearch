@@ -289,8 +289,10 @@ internal sealed class RequestWriter
     /// The writer of each path in place of the type's own, such as one for a <c>_filter</c> operator that no search
     /// has. Null for the type's own.
     /// </param>
+    /// <param name="negated">True for a <c>_filter</c> test under an odd number of NOTs (R245).</param>
     /// <returns>False after adding an error.</returns>
-    internal static bool TryWriteCriterion(WriterContext context, string row, ParameterCriterion criterion, SqlText sql, PathWriter? write = null)
+    internal static bool TryWriteCriterion(
+        WriterContext context, string row, ParameterCriterion criterion, SqlText sql, PathWriter? write = null, bool negated = false)
     {
         if (criterion.Steps.Count > 0)
         {
@@ -335,12 +337,12 @@ internal sealed class RequestWriter
 
         if (write is not null)
         {
-            return TryWritePaths(context, row, paths, definition.Type, criterion, sql, write);
+            return TryWritePaths(context, row, paths, definition.Type, criterion, sql, write, negated);
         }
 
         return IsPlainId(criterion, paths)
             ? WriteId(context, row, criterion, sql)
-            : TryWritePaths(context, row, paths, definition.Type, criterion, sql, (c, r, p, k, s) => TryWritePath(c, r, p, definition.Type, k, s));
+            : TryWritePaths(context, row, paths, definition.Type, criterion, sql, (c, r, p, k, s) => TryWritePath(c, r, p, definition.Type, k, s), negated);
     }
 
     /// <summary>
@@ -369,14 +371,15 @@ internal sealed class RequestWriter
     /// <summary>
     /// Writes each path with <paramref name="write"/> and joins them. The paths are alternatives: OR. Under
     /// <c>:not</c> each path's condition is a NOT already. They are joined with AND: no path matches. A path that
-    /// the writer leaves out is taken out of the text again with a warning. Under <c>:not</c> that is an error,
-    /// because the NOT needs every path. A path of a type that FHIR does not search for the parameter's type is
+    /// the writer leaves out is taken out of the text again with a warning. Under <c>:not</c> that is an error. The
+    /// NOT needs every path. So it is when <paramref name="negated"/>: a <c>_filter</c> test under an odd number of
+    /// NOTs (R245). A path of a type that FHIR does not search for the parameter's type is
     /// dropped with no message (see <see cref="SearchedTypes"/>).
     /// </summary>
     /// <returns>False after adding an error.</returns>
     internal static bool TryWritePaths(
         WriterContext context, string row, IReadOnlyList<ColumnPath> paths, ParameterType type, ParameterCriterion criterion,
-        SqlText sql, PathWriter write)
+        SqlText sql, PathWriter write, bool negated = false)
     {
         var not = criterion.Modifier == Modifier.Not;
         if (paths.Count > 1)
@@ -428,15 +431,18 @@ internal sealed class RequestWriter
                     return context.Error(BigQueryMessageCodes.NotInSql, $"{criterion.Code}:not has no SQL. SQL cannot search its {path.Type} values.");
                 }
 
+                if (negated)
+                {
+                    return context.Error(BigQueryMessageCodes.NotInSql, $"_filter has no SQL for {criterion.Code} under not. SQL cannot search its {path.Type} values.");
+                }
+
                 sql.Reset(start);
                 context.ResetUsed(usedStart);
-                if (SearchedTypes.Of(type, path.Type) == TypeSearch.FhirOnly && !leftOut.Contains(path.Type))
+
+                // FHIR searches the path. Leaving it out finds fewer records, such as a Period for a _filter eq.
+                if (!leftOut.Contains(path.Type))
                 {
                     leftOut.Add(path.Type);
-                }
-                else if (!notSearched.Contains(path.Type) && SearchedTypes.Of(type, path.Type) != TypeSearch.FhirOnly)
-                {
-                    notSearched.Add(path.Type);
                 }
 
                 continue;

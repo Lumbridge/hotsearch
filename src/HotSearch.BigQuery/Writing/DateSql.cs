@@ -70,13 +70,16 @@ internal static partial class DateSql
         Last,
     }
 
-    // A bound of the search range: its start, its end (the first point after it) or those of the range widened for ap.
+    // A bound of the search range: its start, its end (the first point after it), those of the range widened for ap,
+    // the point after its start or its last point. The last two are for _filter co.
     private enum Bound
     {
         Start,
         End,
         WideStart,
         WideEnd,
+        AfterStart,
+        Last,
     }
 
     /// <summary>
@@ -144,8 +147,125 @@ internal static partial class DateSql
 
         var now = context.Clock.GetUtcNow().UtcTicks / TimeSpan.TicksPerMicrosecond;
         PathWalk.Write(context, sql, row, path.Steps, (leafRow, field) =>
-            PathWalk.Alternatives(sql, ranges, range => Value(context, sql, leafRow, field, path.Type, range, now)));
+            PathWalk.Alternatives(sql, ranges, range => Value(context, sql, leafRow, field, path.Type, range, RuleOf(range.Prefix, point: path.Type == "instant"), now)));
         return true;
+    }
+
+    /// <summary>
+    /// Writes a <c>_filter</c> <c>eq</c>, <c>ne</c>, <c>co</c> or <c>po</c> on one column path (R244). <c>eq</c> is the
+    /// same date with the same precision and time zone. On a STRING column it is a text match with <c>Z</c> and
+    /// <c>+00:00</c> as one. A TIMESTAMP has lost the precision it was written with. It is compared at the value's
+    /// precision in UTC, with a note. <c>ne</c> is <c>eq</c> negated on a value. A Period and a Timing have no single
+    /// date. They are left out of <c>eq</c> and <c>ne</c>. <c>co</c> is a stored range that contains the value's range.
+    /// <c>po</c> is an overlap of the two ranges. A TIMESTAMP is one point. It has no range to contain a value. It is
+    /// left out of <c>co</c>.
+    /// </summary>
+    /// <returns>False after adding an error.</returns>
+    internal static bool TryWriteFilter(WriterContext context, string row, ColumnPath path, ParameterCriterion criterion, FilterOperator op, SqlText sql)
+    {
+        var code = criterion.Code;
+        if (op is not (FilterOperator.Eq or FilterOperator.Ne or FilterOperator.Co or FilterOperator.Po)
+            || criterion.Modifier is not null
+            || criterion.Values is not [OrderedValue value])
+        {
+            return context.Error(BigQueryMessageCodes.NotInSql, $"{code} has no SQL.");
+        }
+
+        if (Read(value, out var problem) is not { } range)
+        {
+            return context.Error(BigQueryMessageCodes.NotInSql, $"{code} has no SQL. {problem}");
+        }
+
+        var same = op is FilterOperator.Eq or FilterOperator.Ne;
+        if (SearchedTypes.Of(ParameterType.Date, path.Type) != TypeSearch.Sql
+            || (same && path.Type == "Period")
+            || (op == FilterOperator.Co && path.Type == "instant"))
+        {
+            return context.LeaveOut();
+        }
+
+        if (path.Steps.Count == 0)
+        {
+            return context.Error(BigQueryMessageCodes.NotInSql, $"{code} has no SQL.");
+        }
+
+        if (path.Type == "instant" && same)
+        {
+            context.Note(BigQueryMessageCodes.UtcDates, $"{code} compares its timestamps in UTC at the precision of the value. A TIMESTAMP does not keep the precision it was written with.");
+        }
+        else if (path.Type == "instant" && !range.HasTime)
+        {
+            context.Note(BigQueryMessageCodes.UtcDates, $"{code} compares its timestamps by their UTC date.");
+        }
+
+        if (range.NoZone)
+        {
+            context.Note(BigQueryMessageCodes.UtcDates, $"{code} has a time with no time zone. It is read as UTC.");
+        }
+
+        var equal = op == FilterOperator.Eq;
+        PathWalk.Write(context, sql, row, path.Steps, (leafRow, field) =>
+        {
+            if (!same)
+            {
+                Value(context, sql, leafRow, field, path.Type, range, FilterRule(op), now: 0);
+            }
+            else if (path.Type == "instant")
+            {
+                SameInstant(sql, () => context.Column(sql, leafRow, field), value.Literal, range, equal);
+            }
+            else
+            {
+                SameText(sql, () => context.Column(sql, leafRow, field), value.Literal, range, equal);
+            }
+        });
+        return true;
+    }
+
+    // The text of a stored date or dateTime is the value's text. A time zone Z is +00:00 on both sides. A time with no
+    // time zone is read as UTC.
+    private static void SameText(SqlText sql, Action column, string literal, SearchRange range, bool equal)
+    {
+        if (range.HasTime)
+        {
+            sql.Sql("REPLACE(");
+            column();
+            sql.Sql(", 'Z', '+00:00')");
+            literal = range.NoZone ? literal + "+00:00" : literal.EndsWith('Z') ? literal[..^1] + "+00:00" : literal;
+        }
+        else
+        {
+            column();
+        }
+
+        sql.Sql(equal ? " = " : " <> ").Value(literal, SqlType.String);
+    }
+
+    // A TIMESTAMP at the value's precision in UTC: its date, month or year for a value with no time. Else the range of
+    // the value's time.
+    private static void SameInstant(SqlText sql, Action column, string literal, SearchRange range, bool equal)
+    {
+        if (range.HasTime)
+        {
+            sql.Sql("(");
+            Compare(sql, column, atLeast: equal, range.Start, Scale.Micros);
+            sql.Sql(equal ? " AND " : " OR ");
+            Compare(sql, column, atLeast: !equal, range.End, Scale.Micros);
+            sql.Sql(")");
+            return;
+        }
+
+        var unit = literal.Length switch
+        {
+            4 => "YEAR",
+            7 => "MONTH",
+            _ => null,
+        };
+        sql.Sql(unit is null ? "DATE(" : "DATE_TRUNC(DATE(");
+        column();
+        sql.Sql(unit is null ? ")" : $"), {unit})");
+        sql.Sql(equal ? " = " : " <> ");
+        Literal(sql, range.Start / MicrosPerDay, Scale.Days);
     }
 
     /// <summary>
@@ -335,11 +455,10 @@ internal static partial class DateSql
         sql.Sql(", 'Z', '+00:00'))");
     }
 
-    // The condition of one search value on the value at a field: its terms joined with AND or OR.
-    private static void Value(WriterContext context, SqlText sql, string row, string field, string type, SearchRange range, long now)
+    // The condition of one search value on the value at a field by a rule: its terms joined with AND or OR.
+    private static void Value(WriterContext context, SqlText sql, string row, string field, string type, SearchRange range, Rule rule, long now)
     {
         var scale = range.HasTime || type == "instant" ? Scale.Micros : Scale.Days;
-        var rule = RuleOf(range.Prefix, point: type == "instant");
         if (rule.Terms.Length > 1)
         {
             sql.Sql("(");
@@ -435,25 +554,39 @@ internal static partial class DateSql
     }
 
     // A bound of the search range on the scale. ap widens the range on each side by a tenth of the time from its start
-    // to now. On the scale of days the widened range takes in the whole of its first and last days.
+    // to now. On the scale of days the widened range takes in the whole of its first and last days. The point after
+    // the start and the last point are one day or one microsecond from the start and the end.
     private static long BoundOf(SearchRange range, Bound bound, Scale scale, long now)
     {
         var widen = Math.Abs(now - range.Start) / 10;
         var micros = bound switch
         {
-            Bound.Start => range.Start,
-            Bound.End => range.End,
+            Bound.Start or Bound.AfterStart => range.Start,
+            Bound.End or Bound.Last => range.End,
             Bound.WideStart => range.Start - widen,
             _ => range.End + widen,
         };
+        var step = bound switch
+        {
+            Bound.AfterStart => 1,
+            Bound.Last => -1,
+            _ => 0,
+        };
         if (scale == Scale.Micros)
         {
-            return micros;
+            return micros + step;
         }
 
         var floor = (micros / MicrosPerDay) - (micros % MicrosPerDay < 0 ? 1 : 0);
-        return bound == Bound.WideEnd && micros % MicrosPerDay != 0 ? floor + 1 : floor;
+        return (bound == Bound.WideEnd && micros % MicrosPerDay != 0 ? floor + 1 : floor) + step;
     }
+
+    // The rules of _filter co and po on a stored range [first, last] and a search range [start, end).
+    private static Rule FilterRule(FilterOperator op) => op == FilterOperator.Co
+        // The stored range contains the search range: first <= start and last >= the last point of the search range.
+        ? new([new(Side.First, false, Bound.AfterStart), new(Side.Last, true, Bound.Last)], All: true)
+        // The two ranges overlap.
+        : new([new(Side.First, false, Bound.End), new(Side.Last, true, Bound.Start)], All: true);
 
     // The FHIR search page's prefixes on a stored range [first, last] and a search range [start, end). When the stored
     // range is one point, first and last are the same: ge is first >= start and le is last < end.

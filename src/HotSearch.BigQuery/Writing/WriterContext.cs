@@ -24,7 +24,7 @@ internal sealed class WriterContext
     private readonly Dictionary<string, (string Table, string FieldPath)> _rows = new(StringComparer.Ordinal);
     private readonly List<(string Table, string FieldPath)> _used = [];
     private readonly HashSet<(string Table, string FieldPath)> _usedSet = [];
-    private readonly Dictionary<(string, string), ParameterColumns> _extensionPaths = [];
+    private readonly Dictionary<(string, string), (ParameterColumns Columns, List<Message> Messages)> _extensionPaths = [];
     private readonly List<Message> _messages = [];
     private readonly HashSet<(Severity, string, string)> _messageSet = [];
     private int _tables = 1;
@@ -68,6 +68,12 @@ internal sealed class WriterContext
 
     /// <summary>True when a message is an error. The request then has no SQL.</summary>
     public bool HasErrors { get; private set; }
+
+    /// <summary>
+    /// The number of warnings given so far. A warning given again counts again. A writer can compare it before and
+    /// after a part of the request, such as a <c>_filter</c> test under a not (R245).
+    /// </summary>
+    public int Warnings { get; private set; }
 
     /// <summary>The columns used so far, each once, in the order of first use.</summary>
     public IReadOnlyList<(string Table, string FieldPath)> UsedColumns => _used;
@@ -204,18 +210,20 @@ internal sealed class WriterContext
             return Layout.Parameter(resourceType, code);
         }
 
-        if (!_extensionPaths.TryGetValue((resourceType, code), out var columns))
+        if (!_extensionPaths.TryGetValue((resourceType, code), out var resolved))
         {
             var messages = new List<Message>();
-            columns = ExtensionPaths.Resolve(definition, Columns, resourceType, Layout, messages);
-            _extensionPaths[(resourceType, code)] = columns;
-            foreach (var message in messages)
-            {
-                Add(message);
-            }
+            resolved = (ExtensionPaths.Resolve(definition, Columns, resourceType, Layout, messages), messages);
+            _extensionPaths[(resourceType, code)] = resolved;
         }
 
-        return columns;
+        // The messages are given at each use. A warning then counts for each part that reads the columns.
+        foreach (var message in resolved.Messages)
+        {
+            Add(message);
+        }
+
+        return resolved.Columns;
     }
 
     /// <summary>
@@ -224,6 +232,11 @@ internal sealed class WriterContext
     /// </summary>
     public void Add(Message message)
     {
+        if (message.Severity == Severity.Warning)
+        {
+            Warnings++;
+        }
+
         if (_messageSet.Add((message.Severity, message.Code, message.Text)))
         {
             _messages.Add(message);
