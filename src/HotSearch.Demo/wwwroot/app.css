@@ -323,7 +323,22 @@ h2 {
     grid-column: 1 / -1;
 }
 
+/* The translator and its tray reach out past the page by the width the side grips add. The page is 68rem wide at most.
+   The reach leaves 1.5rem of the window on each side, room for the grips and a scroll bar. */
+.work, #settings, #parameters, .grow {
+    --reach: max(0px, min(var(--widen, 0px), (100vw - 68rem) / 2 - 1.5rem));
+}
+
+.work, .grow {
+    margin-inline: calc(-1 * var(--reach));
+}
+
+#settings {
+    margin-left: calc(-1 * var(--reach));
+}
+
 .work {
+    position: relative;
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     grid-template-rows: 1fr auto;
@@ -853,6 +868,7 @@ h2 {
 
 #parameters {
     margin-left: -1px;
+    margin-right: calc(-1 * var(--reach));
     border-bottom-right-radius: 6px;
 }
 
@@ -874,15 +890,51 @@ h2 {
     background: var(--line);
 }
 
-.grow:hover::before, .grow.dragging::before {
+/* The grips at the sides: a short upright bar in the middle of a strip just outside the border. */
+.widen {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    width: 1rem;
+    cursor: ew-resize;
+    touch-action: none;
+}
+
+/* Without room to reach out there are no side grips. */
+@media (max-width: 74rem) {
+    .widen {
+        display: none;
+    }
+}
+
+.widen.left {
+    left: calc(-1rem - 1px);
+}
+
+.widen.right {
+    right: calc(-1rem - 1px);
+}
+
+.widen::before {
+    content: "";
+    width: 4px;
+    height: 2.5rem;
+    border-radius: 2px;
+    background: var(--line);
+}
+
+:is(.grow, .widen):hover::before, :is(.grow, .widen).dragging::before {
     background: var(--muted);
 }
 
-.grow:focus-visible {
+:is(.grow, .widen):focus-visible {
     outline: none;
 }
 
-.grow:focus-visible::before {
+:is(.grow, .widen):focus-visible::before {
     outline: 3px solid var(--focus);
     outline-offset: 2px;
 }

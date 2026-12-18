@@ -160,60 +160,95 @@ window.hotsearch = {
     },
 };
 
-// The grip under the translator. Dragging it adds height to the box and the answer, kept for the next visit. Up and down
-// keys move it by 2rem, Home and a double-click put it back.
+// The grips around the translator. The one under it adds height to the box and the answer. The ones at its sides add
+// width, the same on both sides. Each is kept for the next visit. Arrow keys move a grip by 2rem. Home and a
+// double-click put it back.
 (() => {
-    const key = "hotsearch-grow";
     const step = 32;
-    let grow = 0;
-
-    const set = px => {
-        grow = Math.max(0, Math.min(Math.round(px), 4000));
-        document.documentElement.style.setProperty("--grow", `${grow}px`);
+    const sizes = {
+        grow: { key: "hotsearch-grow", property: "--grow", px: 0, max: () => 4000 },
+        // No wider than the window leaves room for, as app.css works it out: the page is 68rem at most and 1.5rem is
+        // spare on each side.
+        widen: {
+            key: "hotsearch-widen",
+            property: "--widen",
+            px: 0,
+            max: () => {
+                const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+                return Math.max(0, (innerWidth - 68 * rem) / 2 - 1.5 * rem);
+            },
+        },
     };
 
-    const keep = () => window.hotsearch.keep(key, grow > 0 ? String(grow) : null);
+    const set = (size, px) => {
+        size.px = Math.max(0, Math.min(Math.round(px), 4000));
+        document.documentElement.style.setProperty(size.property, `${size.px}px`);
+    };
 
-    set(Number(window.hotsearch.kept(key)) || 0);
+    const keep = size => window.hotsearch.keep(size.key, size.px > 0 ? String(size.px) : null);
+
+    // A grip and what it changes. A grip on the left grows to the left, so its moves count the other way.
+    const gripAt = target => {
+        const grip = target instanceof Element ? target.closest(".grow, .widen") : null;
+        if (!grip) {
+            return null;
+        }
+
+        const size = grip.matches(".grow") ? sizes.grow : sizes.widen;
+        return { grip, size, sign: grip.matches(".left") ? -1 : 1 };
+    };
+
+    for (const size of Object.values(sizes)) {
+        set(size, Number(window.hotsearch.kept(size.key)) || 0);
+    }
 
     document.addEventListener("pointerdown", e => {
-        const grip = e.target instanceof Element ? e.target.closest(".grow") : null;
-        if (!grip || e.button !== 0) {
+        const found = gripAt(e.target);
+        if (!found || e.button !== 0) {
             return;
         }
 
         e.preventDefault();
-        const startY = e.clientY;
-        const start = grow;
+        const { grip, size, sign } = found;
+        const across = size === sizes.widen;
+        const from = across ? e.clientX : e.clientY;
+        const start = size.px;
+        const max = size.max();
         grip.setPointerCapture(e.pointerId);
         grip.classList.add("dragging");
-        const move = m => set(start + m.clientY - startY);
+        const move = m => set(size, Math.min(max, start + sign * ((across ? m.clientX : m.clientY) - from)));
         const end = () => {
             grip.removeEventListener("pointermove", move);
             grip.classList.remove("dragging");
-            keep();
+            keep(size);
         };
         grip.addEventListener("pointermove", move);
         grip.addEventListener("lostpointercapture", end, { once: true });
     });
 
     document.addEventListener("dblclick", e => {
-        if (e.target instanceof Element && e.target.closest(".grow")) {
-            set(0);
-            keep();
+        const found = gripAt(e.target);
+        if (found) {
+            set(found.size, 0);
+            keep(found.size);
         }
     });
 
     document.addEventListener("keydown", e => {
-        if (!(e.target instanceof Element) || !e.target.matches(".grow")) {
+        const found = e.target instanceof Element && e.target.matches(".grow, .widen") ? gripAt(e.target) : null;
+        if (!found) {
             return;
         }
 
-        const next = { ArrowDown: grow + step, ArrowUp: grow - step, Home: 0 }[e.key];
+        const { size, sign } = found;
+        const keys = size === sizes.grow
+            ? { ArrowDown: step, ArrowUp: -step }
+            : { ArrowRight: sign * step, ArrowLeft: -sign * step };
+        const next = e.key === "Home" ? 0 : keys[e.key] === undefined ? undefined : size.px + keys[e.key];
         if (next !== undefined) {
             e.preventDefault();
-            set(next);
-            keep();
+            set(size, Math.min(size.max(), next));
+            keep(size);
         }
     });
 })();
