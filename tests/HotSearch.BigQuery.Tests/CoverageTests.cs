@@ -7,18 +7,20 @@ namespace HotSearch.BigQuery.Tests;
 
 public class CoverageTests
 {
-    private static readonly Layout R4 = Layout.For(FhirVersion.R4);
-
-    [Fact]
-    public void Every_parameter_gives_sql_that_uses_real_columns_or_a_listed_reason()
+    [Theory]
+    [InlineData(FhirVersion.Stu3)]
+    [InlineData(FhirVersion.R4)]
+    [InlineData(FhirVersion.R5)]
+    public void Every_parameter_gives_sql_that_uses_real_columns_or_a_listed_reason(FhirVersion version)
     {
-        var listed = Coverage.ParametersWithoutSql(Coverage.PagePath);
+        var layout = Layout.For(version);
+        var listed = Coverage.ParametersWithoutSql(Coverage.PagePath, version);
         var found = new SortedSet<string>(StringComparer.Ordinal);
-        foreach (var type in R4.ResourceTypes)
+        foreach (var type in layout.ResourceTypes)
         {
-            foreach (var parameter in FhirDefinitions.For(FhirVersion.R4).ParametersFor(type))
+            foreach (var parameter in FhirDefinitions.For(version).ParametersFor(type))
             {
-                var result = Coverage.Write(type, parameter, Coverage.SampleValue(parameter));
+                var result = Coverage.Write(version, type, parameter, Coverage.SampleValue(version, parameter));
                 if (result.Sql is null)
                 {
                     found.Add($"{type}.{parameter.Code}");
@@ -26,7 +28,7 @@ public class CoverageTests
                 }
 
                 Assert.All(result.UsedColumns, c => Assert.True(
-                    R4.Rows(c.Table).Any(r => r.FieldPath == c.FieldPath),
+                    layout.Rows(c.Table).Any(r => r.FieldPath == c.FieldPath),
                     $"{type}.{parameter.Code} uses {c.Table}.{c.FieldPath}, which is not a column."));
             }
         }
@@ -51,10 +53,14 @@ public class CoverageTests
         }
     }
 
-    [Fact]
-    public void The_page_lists_each_parameter_once()
+    [Theory]
+    [InlineData(FhirVersion.Stu3)]
+    [InlineData(FhirVersion.R4)]
+    [InlineData(FhirVersion.R5)]
+    public void The_page_lists_each_parameter_once(FhirVersion version)
     {
-        var names = Coverage.ParametersWithoutSql(Coverage.PagePath);
+        var names = Coverage.ParametersWithoutSql(Coverage.PagePath, version);
+        Assert.NotEmpty(names);
         Assert.Equal(names.Distinct(StringComparer.Ordinal).Count(), names.Count);
     }
 }
@@ -72,15 +78,32 @@ internal static class Coverage
         new() { Dataset = Sql.Dataset, Mappings = ColumnMappings.Parse(File.ReadAllText(MappingPath)) };
 
     /// <summary>
-    /// The names in the table of the page: rows that start with <c>| `Type.code` |</c>. A row <c>| `*.code` |</c>
-    /// stands for the parameter of every resource type that has it. Sorted.
+    /// The names in the tables of the page for a version: rows that start with <c>| `Type.code` |</c>. A row
+    /// <c>| `*.code` |</c> stands for the parameter of every resource type that has it. R4's rows come before the
+    /// heading <c>## STU3 parameters with no SQL</c>. STU3's rows come after it and R5's after
+    /// <c>## R5 parameters with no SQL</c>. Sorted.
     /// </summary>
-    public static IReadOnlyList<string> ParametersWithoutSql(string path)
+    public static IReadOnlyList<string> ParametersWithoutSql(string path, FhirVersion version)
     {
         var names = new List<string>();
-        var definitions = FhirDefinitions.For(FhirVersion.R4);
+        var definitions = FhirDefinitions.For(version);
+        var section = FhirVersion.R4;
         foreach (var line in File.ReadLines(path))
         {
+            if (line == "## STU3 parameters with no SQL")
+            {
+                section = FhirVersion.Stu3;
+            }
+            else if (line == "## R5 parameters with no SQL")
+            {
+                section = FhirVersion.R5;
+            }
+
+            if (section != version)
+            {
+                continue;
+            }
+
             var match = Regex.Match(line, @"^\| `([A-Za-z]+|\*)\.([^`\s|]+)` \|");
             if (!match.Success)
             {
@@ -90,7 +113,7 @@ internal static class Coverage
             var code = match.Groups[2].Value;
             if (match.Groups[1].Value == "*")
             {
-                names.AddRange(Layout.For(FhirVersion.R4).ResourceTypes
+                names.AddRange(Layout.For(version).ResourceTypes
                     .Where(type => definitions.Find(type, code) is not null)
                     .Select(type => $"{type}.{code}"));
             }
@@ -129,7 +152,7 @@ internal static class Coverage
     }
 
     /// <summary>One value that the writer accepts for the type of the parameter.</summary>
-    public static SearchValue SampleValue(ParameterDefinition parameter) => parameter.Type switch
+    public static SearchValue SampleValue(FhirVersion version, ParameterDefinition parameter) => parameter.Type switch
     {
         ParameterType.Token => TokenSample(parameter),
         ParameterType.Date => new OrderedValue(null, "2024-01-01"),
@@ -138,7 +161,7 @@ internal static class Coverage
         ParameterType.Reference => ReferenceSample(parameter),
         ParameterType.String => new TextValue("smith"),
         ParameterType.Uri => new TextValue("http://example.org"),
-        ParameterType.Composite => new CompositeValue([.. parameter.Components.Select(c => PartValue(parameter, c))]),
+        ParameterType.Composite => new CompositeValue([.. parameter.Components.Select(c => PartValue(version, parameter, c))]),
         _ => new TextValue("x"),
     };
 
@@ -171,16 +194,16 @@ internal static class Coverage
     }
 
     // The sample of the parameter that a part names. A part with no parameter of its own gets a token.
-    private static SearchValue PartValue(ParameterDefinition composite, CompositeComponent part) =>
-        FhirDefinitions.For(FhirVersion.R4).Find(composite.Resource, part.Code) is { } definition
-            ? SampleValue(definition)
+    private static SearchValue PartValue(FhirVersion version, ParameterDefinition composite, CompositeComponent part) =>
+        FhirDefinitions.For(version).Find(composite.Resource, part.Code) is { } definition
+            ? SampleValue(version, definition)
             : new TokenValue("http://snomed.info/sct", "271649006");
 
     /// <summary>One criterion through the request writer.</summary>
-    public static WriteResult Write(string type, ParameterDefinition parameter, SearchValue value)
+    public static WriteResult Write(FhirVersion version, string type, ParameterDefinition parameter, SearchValue value)
     {
-        var request = new SearchRequest(FhirVersion.R4, new TypeScope(type),
+        var request = new SearchRequest(version, new TypeScope(type),
             [new ParameterCriterion([], parameter.Code, null, [value])], [], new ResultOptions());
-        return new RequestWriter(Layout.For(FhirVersion.R4), new BigQueryOptions(), FixedClock.Default).Write(request);
+        return new RequestWriter(Layout.For(version), new BigQueryOptions(), FixedClock.Default).Write(request);
     }
 }

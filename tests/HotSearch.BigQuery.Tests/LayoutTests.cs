@@ -275,10 +275,10 @@ public class LayoutTests
     }
 
     [Fact]
-    public void Only_r4_has_a_layout()
+    public void Each_version_has_its_own_layout()
     {
         Assert.Same(Layout.For(FhirVersion.R4), Layout.For(FhirVersion.R4));
-        Assert.Throws<NotSupportedException>(() => Layout.For(FhirVersion.Stu3));
-        Assert.Throws<NotSupportedException>(() => Layout.For(FhirVersion.R5));
+        Assert.Equal(FhirVersion.Stu3, Layout.For(FhirVersion.Stu3).Version);
+        Assert.Equal(FhirVersion.R5, Layout.For(FhirVersion.R5).Version);
     }
 }

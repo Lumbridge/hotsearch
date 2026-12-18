@@ -329,12 +329,14 @@ public class WorkbenchTests
         Assert.NotNull(bench.Result.English);
     }
 
-    [Fact]
-    public void The_sql_form_is_for_r4_only()
+    [Theory]
+    [InlineData(FhirVersion.Stu3)]
+    [InlineData(FhirVersion.R5)]
+    public void The_sql_form_works_for_stu3_and_r5(FhirVersion version)
     {
-        var bench = new Workbench { Form = QueryForm.Sql, Version = FhirVersion.R5, Text = "how many patients" };
-        Assert.Equal(ResultKind.Failed, bench.Result.Kind);
-        Assert.Null(bench.Result.Query);
+        var bench = new Workbench { Form = QueryForm.Sql, Version = version, Text = "how many patients" };
+        Assert.NotEqual(ResultKind.Failed, bench.Result.Kind);
+        Assert.Contains("COUNT(*)", bench.Result.Query, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -351,11 +353,12 @@ public class WorkbenchTests
     {
         var bench = new Workbench { Form = QueryForm.Sql, Text = "how many patients" };
         Assert.NotNull(bench.Result.Query);
+        bench.Text = "MedicationRequest?code=http://snomed.info/sct|123";
+        bench.Direction = Direction.ToEnglish;
         bench.Version = FhirVersion.R5;
-        Assert.Null(bench.Result.Query);
-        Assert.Contains("R4", bench.Result.Messages[0].Message.Text, StringComparison.Ordinal);
+        Assert.Contains("medication.concept.coding", bench.Result.Query, StringComparison.Ordinal);
         bench.Version = FhirVersion.R4;
-        Assert.NotNull(bench.Result.Query);
+        Assert.DoesNotContain("medication.concept", bench.Result.Query, StringComparison.Ordinal);
     }
 
     [Fact]

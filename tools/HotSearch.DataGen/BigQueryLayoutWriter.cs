@@ -212,10 +212,13 @@ internal sealed partial class BigQueryLayoutWriter
         return profiles;
     }
 
-    /// <summary>The target types of a Reference. A Reference to any type has "Resource".</summary>
+    /// <summary>
+    /// The target types of a Reference. A Reference to any type has "Resource". R5's CodeableReference has targets
+    /// too. They are those of its reference field.
+    /// </summary>
     private List<string> Targets(ElementInfo element)
     {
-        var references = element.Types.Where(t => t.Code == "Reference").ToList();
+        var references = element.Types.Where(t => HasTargets(t.Code)).ToList();
         if (references.Count == 0)
         {
             return [];
@@ -403,20 +406,49 @@ internal sealed partial class BigQueryLayoutWriter
 
         foreach (var c in components.EnumerateArray())
         {
+            // STU3 gives { "reference": "..." }. R4 and R5 give the canonical URL as a string.
             var definition = c.GetProperty("definition");
             var url = definition.ValueKind == JsonValueKind.String ? definition.GetString()! : Json.String(definition, "reference")!;
-            if (!byUrl.TryGetValue(url, out var parameter))
+            if (byUrl.TryGetValue(url, out var parameter))
             {
-                throw new InvalidOperationException($"{Json.String(sp, "id")} has the unknown component {url}.");
+                result.Add(new Component(
+                    Json.String(parameter, "code")!,
+                    Json.String(c, "expression") ?? "",
+                    Json.Strings(parameter, "target").ToHashSet(StringComparer.Ordinal)));
             }
-
-            result.Add(new Component(
-                Json.String(parameter, "code")!,
-                Json.String(c, "expression") ?? "",
-                Json.Strings(parameter, "target").ToHashSet(StringComparer.Ordinal)));
+            else
+            {
+                var (code, declared) = ByResourceAndCode(sp, url, byUrl.Values)
+                    ?? throw new InvalidOperationException($"{Json.String(sp, "id")} has the unknown component {url}.");
+                result.Add(new Component(code, Json.String(c, "expression") ?? "", declared));
+            }
         }
 
         return result;
+    }
+
+    /// <summary>
+    /// Some official components name a URL that no SearchParameter has, such as SearchParameter/Observation-code in
+    /// STU3 and SearchParameter/DeviceDefinition-version in R5. Such a URL ends in "{Resource}-{code}" for a base of
+    /// the composite. The code is the core's code for the component. Its targets are those of the parameter with that
+    /// code on that resource. There are none when no parameter has it. Null when the URL has no such end.
+    /// </summary>
+    private static (string Code, HashSet<string> Declared)? ByResourceAndCode(JsonElement sp, string url,
+        IEnumerable<JsonElement> parameters)
+    {
+        var tail = url[(url.LastIndexOf('/') + 1)..];
+        var resource = Json.Strings(sp, "base").FirstOrDefault(b => tail.StartsWith(b + "-", StringComparison.Ordinal));
+        if (resource is null)
+        {
+            return null;
+        }
+
+        var code = tail[(resource.Length + 1)..];
+        var parameter = parameters.FirstOrDefault(p => Json.String(p, "code") == code && Json.Strings(p, "base").Contains(resource));
+        var declared = parameter.ValueKind == JsonValueKind.Undefined
+            ? new HashSet<string>(StringComparer.Ordinal)
+            : Json.Strings(parameter, "target").ToHashSet(StringComparer.Ordinal);
+        return (code, declared);
     }
 
     /// <summary>
@@ -572,14 +604,18 @@ internal sealed partial class BigQueryLayoutWriter
             {
                 // A choice element is a struct with one field for each type, named in lower camel case.
                 next.AddRange(field.Types.Select(t => new Position(at.Resource,
-                    [.. steps, new LayoutStep(LowerCamel(t), false, null, null)], t, t == "Reference" ? field.Targets : [],
+                    [.. steps, new LayoutStep(LowerCamel(t), false, null, null)], t, HasTargets(t) ? field.Targets : [],
                     FieldsOf(field.Profiles.GetValueOrDefault(t) ?? t))));
             }
             else
             {
                 var type = field.Types.Single();
-                next.Add(new Position(at.Resource, steps, type, type == "Reference" ? field.Targets : [],
-                    FieldsOf(field.Profiles.GetValueOrDefault(type) ?? type)));
+
+                // The reference of a CodeableReference has the targets of the CodeableReference.
+                var targets = HasTargets(type) ? field.Targets
+                    : at.Type == "CodeableReference" && name == "reference" ? at.Targets
+                    : [];
+                next.Add(new Position(at.Resource, steps, type, targets, FieldsOf(field.Profiles.GetValueOrDefault(type) ?? type)));
             }
         }
 
@@ -691,6 +727,8 @@ internal sealed partial class BigQueryLayoutWriter
     }
 
     private static string LowerCamel(string name) => char.ToLowerInvariant(name[0]) + name[1..];
+
+    private static bool HasTargets(string type) => type is "Reference" or "CodeableReference";
 
     private static void WriteFields(Utf8JsonWriter w, SortedDictionary<string, LayoutField> fields)
     {

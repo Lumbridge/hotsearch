@@ -489,6 +489,8 @@ internal sealed class RequestWriter
         ("_text", _, _) => "_text has no SQL. It needs a search of the text of the narrative.",
         ("_list", _, _) => "_list has no SQL. Search the List resource for its entries instead.",
         ("_query", _, _) => "_query has no SQL. Only the server knows what a named query does.",
+        // R5's _in has the expression Resource.id. Membership is held by the CareTeam, Group or List (R250).
+        ("_in", _, _) => "_in has no SQL. Search the CareTeam, Group or List for its members instead.",
         ("near", _, _) => "near has no SQL.",
         (_, ParameterType.Token, Modifier.In or Modifier.NotIn or Modifier.Above or Modifier.Below) =>
             $"{criterion.Code}:{ModifierName(criterion.Modifier.Value)} has no SQL. It needs terminology.",

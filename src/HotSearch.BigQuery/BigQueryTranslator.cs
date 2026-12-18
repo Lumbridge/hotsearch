@@ -17,7 +17,6 @@ public sealed class BigQueryTranslator
     /// <param name="version">The FHIR version of the searches and of the exported tables.</param>
     /// <param name="options">The options. Null for the defaults.</param>
     /// <exception cref="ArgumentOutOfRangeException">The version is not a known value.</exception>
-    /// <exception cref="NotSupportedException">There is no layout of Google's tables for the version yet.</exception>
     /// <exception cref="ArgumentException">
     /// One of these: the dataset is not a BigQuery dataset name; the translator options are null; the core's
     /// <see cref="SearchTranslator"/> rejects them; a mapping is not good. The message of a mapping starts

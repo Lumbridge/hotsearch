@@ -25,7 +25,7 @@ public enum QueryForm
     /// <summary>A POST: the path followed by the form body.</summary>
     Post,
 
-    /// <summary>BigQuery SQL for Google's FHIR export tables. R4 only.</summary>
+    /// <summary>BigQuery SQL for Google's FHIR export tables.</summary>
     Sql,
 }
 
@@ -313,7 +313,7 @@ public sealed class Workbench(TimeProvider? clock = null)
         EnsureSql();
         if (_sqlTranslator is null)
         {
-            var text = _setupProblem ?? "BigQuery SQL is written for FHIR R4 only.";
+            var text = _setupProblem ?? "BigQuery SQL cannot be written for this version.";
             var message = new Message(Severity.Error, "no-sql", text, 0, 0, []);
             return new Result(ResultKind.Failed, null, null, [new ShownMessage(message, "", [])], [], Marks.Split(Text, []), false, []);
         }

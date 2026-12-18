@@ -450,6 +450,13 @@ open.
   the rest. A filter-only name of the R4 page tests its bracket and the name after it on one element. The element is
   the run of first steps that the paths of its children share, ending at a repeating step. It has no SQL where its
   children have no parameters or no shared element. It has none in STU3 or R5.
+- **R249** The STU3 and R5 layouts come from the generator that made R4's. Where Google's export of a version differs,
+  check 5 says so and the generator follows it. Three rules are calls that check 5 confirms. R5's `integer64` is
+  INT64. R5's CodeableReference is a struct of `concept` and `reference`, as its definition has it. Its `reference`
+  has the typed ids of the CodeableReference's targets. STU3's Money is a profile of Quantity with Quantity's fields.
+  It is searched as a Quantity.
+- **R250** Modifiers and parameters that only R5 has get no SQL unless a later plan adds it. They are `:code-text`,
+  `:text-advanced`, `:iterate`, `:above` and `:below` on a reference and the parameter `_in`. Each is `not-in-sql`.
 
 ## Tests
 

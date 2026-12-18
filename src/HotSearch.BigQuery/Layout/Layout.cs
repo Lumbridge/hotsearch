@@ -13,13 +13,17 @@ namespace HotSearch.BigQuery;
 /// </summary>
 internal sealed class Layout
 {
+    private static readonly Lazy<Layout> Stu3 = new(() => Load(FhirVersion.Stu3, "stu3", "STU3"));
     private static readonly Lazy<Layout> R4 = new(() => Load(FhirVersion.R4, "r4", "R4"));
+    private static readonly Lazy<Layout> R5 = new(() => Load(FhirVersion.R5, "r5", "R5"));
 
-    // Google's types for the FHIR primitive types. date, dateTime and time keep their text.
+    // Google's types for the FHIR primitive types. date, dateTime and time keep their text. R5's integer64 as INT64 is
+    // a call. Check 5 confirms it (R249).
     private static readonly Dictionary<string, string> Primitives = new(StringComparer.Ordinal)
     {
         ["boolean"] = "BOOL",
         ["integer"] = "INT64",
+        ["integer64"] = "INT64",
         ["positiveInt"] = "INT64",
         ["unsignedInt"] = "INT64",
         ["decimal"] = "FLOAT64",
@@ -105,12 +109,11 @@ internal sealed class Layout
     public IReadOnlyList<string> ResourceTypes { get; }
 
     /// <summary>The layout of a version. Each version is loaded once.</summary>
-    /// <exception cref="NotSupportedException">There is no layout for the version yet.</exception>
     public static Layout For(FhirVersion version) => version switch
     {
+        FhirVersion.Stu3 => Stu3.Value,
         FhirVersion.R4 => R4.Value,
-        FhirVersion.Stu3 or FhirVersion.R5 =>
-            throw new NotSupportedException($"There is no BigQuery layout for {version} yet."),
+        FhirVersion.R5 => R5.Value,
         _ => throw new ArgumentOutOfRangeException(nameof(version), version, "Unknown FHIR version."),
     };
 
@@ -232,7 +235,7 @@ internal sealed class Layout
 
             ancestors.RemoveAt(ancestors.Count - 1);
             type = "STRUCT<" + string.Join(", ", parts) + ">";
-            fhirType = field.Choice || field.Types.Count == 0 ? null : field.Types[0];
+            fhirType = field.Choice || field.Types.Count == 0 ? null : SearchedType(field.Types[0]);
         }
 
         if (field.Repeats)
@@ -276,7 +279,7 @@ internal sealed class Layout
                     : NoProfiles,
                 false,
                 false,
-                t == "Reference" ? field.Targets : [],
+                t is "Reference" or "CodeableReference" ? field.Targets : [],
                 null,
                 null,
                 false));
@@ -286,6 +289,10 @@ internal sealed class Layout
         return type switch
         {
             "Reference" => _types["Reference"].Values.Concat(TypedIds(field.Targets)),
+
+            // R5's CodeableReference is a struct of concept and reference. The reference has its targets.
+            "CodeableReference" => _types["CodeableReference"].Values
+                .Select(f => f.Name == "reference" ? f with { Targets = field.Targets } : f),
             "Resource" => HeldResource,
             _ => _types.TryGetValue(field.Profiles.GetValueOrDefault(type) ?? type, out var fields) ? fields.Values : null,
         };
@@ -300,6 +307,13 @@ internal sealed class Layout
             .Select(t => new Field(LowerCamel(t) + "Id", ["string"], NoProfiles, false, false, [], null, null, true));
 
     private static string LowerCamel(string name) => char.ToLowerInvariant(name[0]) + name[1..];
+
+    /// <summary>
+    /// The type that a value of <paramref name="type"/> is searched as. STU3's Money is a profile of Quantity. It has
+    /// Quantity's fields and no currency. It is searched as a Quantity. Any other type is itself.
+    /// </summary>
+    private string SearchedType(string type) =>
+        type == "Money" && _types.TryGetValue("Money", out var money) && !money.ContainsKey("currency") ? "Quantity" : type;
 
     private static IEnumerable<Field> AllFields(Dictionary<string, Field> fields) =>
         fields.Values.SelectMany(f => f.Fields is null ? [f] : AllFields(f.Fields).Prepend(f));
@@ -331,7 +345,7 @@ internal sealed class Layout
             false);
     }
 
-    private static ParameterColumns ReadParameter(string name, JsonElement parameter)
+    private ParameterColumns ReadParameter(string name, JsonElement parameter)
     {
         if (parameter.TryGetProperty("unresolved", out var unresolved))
         {
@@ -356,15 +370,15 @@ internal sealed class Layout
         return new ParameterColumns(paths, null) { Components = below };
     }
 
-    private static ComponentColumns ReadComponent(JsonElement component) => new(
+    private ComponentColumns ReadComponent(JsonElement component) => new(
         component.GetProperty("code").GetString()!,
         component.TryGetProperty("paths", out var paths) ? ReadPaths(paths) : null,
         component.TryGetProperty("unresolved", out var unresolved) ? unresolved.GetString() : null);
 
-    private static ReadOnlyCollection<ColumnPath> ReadPaths(JsonElement paths) =>
+    private ReadOnlyCollection<ColumnPath> ReadPaths(JsonElement paths) =>
         Array.AsReadOnly(paths.EnumerateArray().Select(p => new ColumnPath(
             new ValueList<ColumnStep>(p.GetProperty("steps").EnumerateArray().Select(ReadStep)),
-            p.GetProperty("type").GetString()!,
+            SearchedType(p.GetProperty("type").GetString()!),
             new ValueList<string>(p.TryGetProperty("targets", out var targets) ? Strings(targets) : []))).ToArray());
 
     private static ColumnStep ReadStep(JsonElement step) => new(

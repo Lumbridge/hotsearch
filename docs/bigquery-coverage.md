@@ -879,3 +879,301 @@ specification asks for. The parameter has no SQL.
 | `MolecularSequence.chromosome-variant-coordinate` | Google's tables have no column for `%resource.referenceSeq.chromosome`. |
 | `MolecularSequence.referenceseqid-variant-coordinate` | Google's tables have no column for `%resource.referenceSeq.referenceSeqId`. |
 | `Patient.deceased` | The expression `Patient.deceased.exists() and Patient.deceased != false` has no column condition. |
+
+## STU3 parameters with no SQL
+
+Each parameter of each STU3 resource type is tested with the samples of the R4 list above. The parameters
+below have no SQL for their sample.
+
+### Parameters that are not a condition on a column
+
+| Parameter | Reason |
+|---|---|
+| `*._content` | It needs a search of the text of the whole resource. |
+| `*._filter` | Its value is a tree of tests. The sample is not one. See the `_filter` section above. |
+| `*._has` | A reverse chain is written as a step before a parameter. See the section above. It has no form of its own. |
+| `*._list` | Search the List resource for its entries instead. |
+| `*._query` | Only the server knows what a named query does. |
+| `*._text` | It needs a search of the text of the narrative. |
+| `*._type` | `_type` sets the table. It is not a condition. |
+
+### A reference to any type
+
+| Parameter | Expression |
+|---|---|
+| `ActivityDefinition.composed-of` | `ActivityDefinition.relatedArtifact.where(type='composed-of').resource` |
+| `ActivityDefinition.depends-on` | `ActivityDefinition.relatedArtifact.where(type='depends-on').resource \| ActivityDefinition.library` |
+| `ActivityDefinition.derived-from` | `ActivityDefinition.relatedArtifact.where(type='derived-from').resource` |
+| `ActivityDefinition.predecessor` | `ActivityDefinition.relatedArtifact.where(type='predecessor').resource` |
+| `ActivityDefinition.successor` | `ActivityDefinition.relatedArtifact.where(type='successor').resource` |
+| `AuditEvent.entity` | `AuditEvent.entity.reference` |
+| `AuditEvent.patient` | `AuditEvent.agent.reference \| AuditEvent.entity.reference` |
+| `Basic.patient` | `Basic.subject` |
+| `Basic.subject` | `Basic.subject` |
+| `Communication.based-on` | `Communication.basedOn` |
+| `Communication.part-of` | `Communication.partOf` |
+| `CommunicationRequest.based-on` | `CommunicationRequest.basedOn` |
+| `Composition.entry` | `Composition.section.entry` |
+| `Composition.patient` | `Composition.subject` |
+| `Composition.subject` | `Composition.subject` |
+| `Condition.evidence-detail` | `Condition.evidence.detail` |
+| `Consent.data` | `Consent.data.reference \| Consent.except.data.reference` |
+| `Contract.patient` | `Contract.subject` |
+| `Contract.subject` | `Contract.subject` |
+| `Contract.term-topic` | `Contract.term.topic` |
+| `DetectedIssue.implicated` | `DetectedIssue.implicated` |
+| `DeviceRequest.based-on` | `DeviceRequest.basedOn` |
+| `DeviceRequest.priorrequest` | `DeviceRequest.priorRequest` |
+| `DocumentManifest.content-ref` | `DocumentManifest.content.p.as(Reference)` |
+| `DocumentManifest.related-ref` | `DocumentManifest.related.ref` |
+| `DocumentReference.related-ref` | `DocumentReference.context.related.ref` |
+| `Library.composed-of` | `Library.relatedArtifact.where(type='composed-of').resource` |
+| `Library.depends-on` | `Library.relatedArtifact.where(type='depends-on').resource` |
+| `Library.derived-from` | `Library.relatedArtifact.where(type='derived-from').resource` |
+| `Library.predecessor` | `Library.relatedArtifact.where(type='predecessor').resource` |
+| `Library.successor` | `Library.relatedArtifact.where(type='successor').resource` |
+| `Linkage.item` | `Linkage.item.resource` |
+| `Linkage.source` | `Linkage.item.resource` |
+| `List.item` | `List.entry.item` |
+| `Measure.composed-of` | `Measure.relatedArtifact.where(type='composed-of').resource` |
+| `Measure.depends-on` | `Measure.relatedArtifact.where(type='depends-on').resource \| Measure.library` |
+| `Measure.derived-from` | `Measure.relatedArtifact.where(type='derived-from').resource` |
+| `Measure.predecessor` | `Measure.relatedArtifact.where(type='predecessor').resource` |
+| `Measure.successor` | `Measure.relatedArtifact.where(type='successor').resource` |
+| `MessageHeader.focus` | `MessageHeader.focus` |
+| `PaymentNotice.request` | `PaymentNotice.request` |
+| `PaymentNotice.response` | `PaymentNotice.response` |
+| `PlanDefinition.composed-of` | `PlanDefinition.relatedArtifact.where(type='composed-of').resource` |
+| `PlanDefinition.depends-on` | `PlanDefinition.relatedArtifact.where(type='depends-on').resource \| PlanDefinition.library` |
+| `PlanDefinition.derived-from` | `PlanDefinition.relatedArtifact.where(type='derived-from').resource` |
+| `PlanDefinition.predecessor` | `PlanDefinition.relatedArtifact.where(type='predecessor').resource` |
+| `PlanDefinition.successor` | `PlanDefinition.relatedArtifact.where(type='successor').resource` |
+| `ProcedureRequest.based-on` | `ProcedureRequest.basedOn` |
+| `ProcedureRequest.replaces` | `ProcedureRequest.replaces` |
+| `ProcessResponse.request` | `ProcessResponse.request` |
+| `Provenance.entity-ref` | `Provenance.entity.what.as(Reference)` |
+| `Provenance.patient` | `Provenance.target` |
+| `Provenance.target` | `Provenance.target` |
+| `QuestionnaireResponse.patient` | `QuestionnaireResponse.subject` |
+| `QuestionnaireResponse.subject` | `QuestionnaireResponse.subject` |
+| `RequestGroup.definition` | `RequestGroup.definition` |
+| `ServiceDefinition.composed-of` | `ServiceDefinition.relatedArtifact.where(type='composed-of').resource` |
+| `ServiceDefinition.depends-on` | `ServiceDefinition.relatedArtifact.where(type='depends-on').resource` |
+| `ServiceDefinition.derived-from` | `ServiceDefinition.relatedArtifact.where(type='derived-from').resource` |
+| `ServiceDefinition.predecessor` | `ServiceDefinition.relatedArtifact.where(type='predecessor').resource` |
+| `ServiceDefinition.successor` | `ServiceDefinition.relatedArtifact.where(type='successor').resource` |
+| `Task.based-on` | `Task.basedOn` |
+| `Task.focus` | `Task.focus` |
+| `Task.patient` | `Task.for` |
+| `Task.subject` | `Task.for` |
+
+### A sounds-like match
+
+| Parameter | Expression |
+|---|---|
+| `Organization.phonetic` | `Organization.name` |
+| `Patient.phonetic` | `Patient.name` |
+| `Person.phonetic` | `Person.name` |
+| `Practitioner.phonetic` | `Practitioner.name` |
+| `RelatedPerson.phonetic` | `RelatedPerson.name` |
+
+### Other parameters
+
+| Parameter | Reason |
+|---|---|
+| `Bundle.composition` | Google's tables have no column for `Bundle.entry[0].resource`. |
+| `Bundle.message` | Google's tables have no column for `Bundle.entry[0].resource`. |
+| `Condition.abatement-boolean` | Google's tables have no column for `Condition.abatement.is(dateTime)`. |
+| `DataElement.objectClass` | STU3 gives the parameter no expression. It has no column to read. |
+| `DataElement.objectClassProperty` | STU3 gives the parameter no expression. It has no column to read. |
+| `DocumentReference.relationship` | STU3's published definition swaps the expressions of its two parts. |
+| `ImagingManifest.selected-study` | Its values are oids. SQL has no token search of an oid. |
+| `ImagingStudy.dicom-class` | Its values are oids. SQL has no token search of an oid. |
+| `ImagingStudy.series` | Its values are oids. SQL has no token search of an oid. |
+| `ImagingStudy.study` | Its values are oids. SQL has no token search of an oid. |
+| `ImagingStudy.uid` | Its values are oids. SQL has no token search of an oid. |
+| `ImplementationGuide.resource` | Its values are uris. They are found by URL only. The sample is a reference by id. |
+| `Location.near` | A distance search needs geography functions. It has no SQL. |
+| `Location.near-distance` | It goes with `near`. It has no SQL of its own. |
+| `Patient.deceased` | The expression `Patient.deceased.exists()` has no column condition. |
+| `Provenance.agent` | Its values are uris. They are found by URL only. The sample is a reference by id. |
+| `Sequence.coordinate` | Google's tables have no column for `%resource.referenceSeq.chromosome`. |
+| `StructureDefinition.valueset` | Its values are uris. They are found by URL only. The sample is a reference by id. |
+
+## R5 parameters with no SQL
+
+Each parameter of each R5 resource type is tested with the samples of the R4 list above. The parameters
+below have no SQL for their sample.
+
+### Parameters that are not a condition on a column
+
+| Parameter | Reason |
+|---|---|
+| `*._content` | It needs a search of the text of the whole resource. |
+| `*._filter` | Its value is a tree of tests. The sample is not one. See the `_filter` section above. |
+| `*._has` | A reverse chain is written as a step before a parameter. See the section above. It has no form of its own. |
+| `*._in` | Membership is held by the CareTeam, Group or List. Search it for its members instead. |
+| `*._list` | Search the List resource for its entries instead. |
+| `*._query` | Only the server knows what a named query does. |
+| `*._text` | It needs a search of the text of the narrative. |
+| `*._type` | `_type` sets the table. It is not a condition. |
+
+### A reference to any type
+
+| Parameter | Expression |
+|---|---|
+| `AllergyIntolerance.manifestation-reference` | `AllergyIntolerance.reaction.manifestation.reference` |
+| `Appointment.reason-reference` | `Appointment.reason.reference` |
+| `Appointment.service-type-reference` | `Appointment.serviceType.reference` |
+| `Appointment.supporting-info` | `Appointment.supportingInformation` |
+| `AuditEvent.entity` | `AuditEvent.entity.what` |
+| `Basic.subject` | `Basic.subject` |
+| `CarePlan.condition` | `CarePlan.addresses.reference` |
+| `ChargeItem.service` | `ChargeItem.service.reference` |
+| `ClinicalImpression.finding-ref` | `ClinicalImpression.finding.item.reference` |
+| `ClinicalImpression.supporting-info` | `ClinicalImpression.supportingInfo` |
+| `ClinicalUseDefinition.contraindication-reference` | `ClinicalUseDefinition.contraindication.diseaseSymptomProcedure.reference` |
+| `ClinicalUseDefinition.effect-reference` | `ClinicalUseDefinition.undesirableEffect.symptomConditionEffect.reference` |
+| `ClinicalUseDefinition.indication-reference` | `ClinicalUseDefinition.indication.diseaseSymptomProcedure.reference` |
+| `Communication.based-on` | `Communication.basedOn` |
+| `Communication.part-of` | `Communication.partOf` |
+| `CommunicationRequest.based-on` | `CommunicationRequest.basedOn` |
+| `Composition.entry` | `Composition.section.entry` |
+| `Composition.event-reference` | `Composition.event.detail.reference` |
+| `Composition.related` | `Composition.relatesTo.resourceReference` |
+| `Composition.subject` | `Composition.subject` |
+| `Condition.evidence-detail` | `Condition.evidence.reference` |
+| `Consent.data` | `Consent.provision.data.reference` |
+| `Contract.subject` | `Contract.subject` |
+| `DetectedIssue.implicated` | `DetectedIssue.implicated` |
+| `Device.definition` | `Device.definition.reference` |
+| `DeviceRequest.based-on` | `DeviceRequest.basedOn` |
+| `DeviceRequest.device` | `DeviceRequest.code.reference` |
+| `DeviceRequest.performer` | `DeviceRequest.performer.reference` |
+| `DocumentReference.bodysite-reference` | `DocumentReference.bodySite.reference` |
+| `DocumentReference.event-reference` | `DocumentReference.event.reference` |
+| `DocumentReference.subject` | `DocumentReference.subject` |
+| `Encounter.diagnosis-reference` | `Encounter.diagnosis.condition.reference` |
+| `Encounter.reason-reference` | `Encounter.reason.value.reference` |
+| `EpisodeOfCare.diagnosis-reference` | `EpisodeOfCare.diagnosis.condition.reference` |
+| `EpisodeOfCare.reason-reference` | `EpisodeOfCare.reason.value.reference` |
+| `GenomicStudy.focus` | `GenomicStudy.analysis.focus` |
+| `Group.characteristic-reference` | `(Group.characteristic.value.ofType(Reference))` |
+| `ImagingSelection.body-structure` | `ImagingSelection.bodySite.reference` |
+| `ImagingStudy.body-structure` | `ImagingStudy.series.bodySite.reference` |
+| `Immunization.manufacturer` | `Immunization.manufacturer.reference` |
+| `Immunization.reaction` | `Immunization.reaction.manifestation.reference` |
+| `Immunization.reason-reference` | `Immunization.reason.reference` |
+| `ImmunizationRecommendation.information` | `ImmunizationRecommendation.recommendation.supportingPatientInformation` |
+| `ImplementationGuide.resource` | `ImplementationGuide.definition.resource.reference` |
+| `Ingredient.substance` | `Ingredient.substance.code.reference` |
+| `Ingredient.substance-definition` | `Ingredient.substance.code.reference` |
+| `InventoryReport.item-reference` | `InventoryReport.inventoryListing.item.item.reference` |
+| `Linkage.item` | `Linkage.item.resource` |
+| `Linkage.source` | `Linkage.item.resource` |
+| `List.item` | `List.entry.item` |
+| `List.subject` | `List.subject` |
+| `MeasureReport.evaluated-resource` | `MeasureReport.evaluatedResource` |
+| `Medication.ingredient` | `Medication.ingredient.item.reference` |
+| `MedicationAdministration.device` | `MedicationAdministration.device.reference` |
+| `MedicationAdministration.medication` | `MedicationAdministration.medication.reference` |
+| `MedicationAdministration.performer` | `MedicationAdministration.performer.actor.reference` |
+| `MedicationAdministration.reason-given` | `MedicationAdministration.reason.reference` |
+| `MedicationDispense.medication` | `MedicationDispense.medication.reference` |
+| `MedicationKnowledge.ingredient` | `MedicationKnowledge.definitional.ingredient.item.reference` |
+| `MedicationRequest.medication` | `MedicationRequest.medication.reference` |
+| `MedicationStatement.medication` | `MedicationStatement.medication.reference` |
+| `MessageHeader.focus` | `MessageHeader.focus` |
+| `MolecularSequence.focus` | `MolecularSequence.focus` |
+| `Observation.focus` | `Observation.focus` |
+| `PackagedProductDefinition.biological` | `PackagedProductDefinition.packaging.containedItem.item.reference` |
+| `PackagedProductDefinition.contained-item` | `PackagedProductDefinition.packaging.containedItem.item.reference` |
+| `PackagedProductDefinition.device` | `PackagedProductDefinition.packaging.containedItem.item.reference` |
+| `PackagedProductDefinition.manufactured-item` | `PackagedProductDefinition.packaging.containedItem.item.reference` |
+| `PackagedProductDefinition.medication` | `PackagedProductDefinition.packaging.containedItem.item.reference` |
+| `PackagedProductDefinition.nutrition` | `PackagedProductDefinition.packaging.containedItem.item.reference` |
+| `PackagedProductDefinition.package` | `PackagedProductDefinition.packaging.containedItem.item.reference` |
+| `PaymentNotice.request` | `PaymentNotice.request` |
+| `PaymentNotice.response` | `PaymentNotice.response` |
+| `Procedure.reason-reference` | `Procedure.reason.reference` |
+| `Provenance.entity` | `Provenance.entity.what` |
+| `Provenance.target` | `Provenance.target` |
+| `QuestionnaireResponse.subject` | `QuestionnaireResponse.subject` |
+| `RequestOrchestration.based-on` | `RequestOrchestration.basedOn` |
+| `ResearchStudy.focus-reference` | `ResearchStudy.focus.reference` |
+| `Schedule.service-type-reference` | `Schedule.serviceType.reference` |
+| `ServiceRequest.code-reference` | `ServiceRequest.code.reference` |
+| `Slot.service-type-reference` | `Slot.serviceType.reference` |
+| `Specimen.bodysite` | `Specimen.collection.bodySite.reference` |
+| `Substance.code-reference` | `Substance.code.reference` |
+| `Task.based-on` | `Task.basedOn` |
+| `Task.focus` | `Task.focus` |
+| `Task.output` | `Task.output.value.ofType(Reference)` |
+| `Task.requestedperformer-reference` | `Task.requestedPerformer.reference` |
+| `Task.subject` | `Task.for` |
+| `TestPlan.scope` | `TestPlan.scope` |
+| `VerificationResult.target` | `VerificationResult.target` |
+
+### A `patient` parameter whose expression has no column
+
+| Parameter | Expression |
+|---|---|
+| `Basic.patient` | `Basic.subject.where(resolve() is Patient)` |
+| `Composition.patient` | `Composition.subject.where(resolve() is Patient)` |
+| `Contract.patient` | `Contract.subject.where(resolve() is Patient)` |
+| `DocumentReference.patient` | `DocumentReference.subject.where(resolve() is Patient)` |
+| `List.patient` | `List.subject.where(resolve() is Patient)` |
+| `QuestionnaireResponse.patient` | `QuestionnaireResponse.subject.where(resolve() is Patient)` |
+| `Task.patient` | `Task.for.where(resolve() is Patient)` |
+
+### A sounds-like match
+
+| Parameter | Expression |
+|---|---|
+| `InsurancePlan.phonetic` | `InsurancePlan.name` |
+| `Organization.phonetic` | `Organization.name` |
+| `Patient.phonetic` | `Patient.name` |
+| `Person.phonetic` | `Person.name` |
+| `Practitioner.phonetic` | `Practitioner.name` |
+| `RelatedPerson.phonetic` | `RelatedPerson.name` |
+
+### Other parameters
+
+| Parameter | Reason |
+|---|---|
+| `Appointment.date` | R5 gives the parameter no expression. It has no column to read. |
+| `Appointment.requested-period` | R5 gives the parameter no expression. It has no column to read. |
+| `Bundle.composition` | Google's tables have no column for `Bundle.entry[0].resource as Composition`. |
+| `Bundle.message` | Google's tables have no column for `Bundle.entry[0].resource as MessageHeader`. |
+| `CareTeam.date` | R5 gives the parameter no expression. It has no column to read. |
+| `CareTeam.name` | Google's tables have no column for an extension of the `careteam-alias` kind. |
+| `Composition.section-code-text` | Its `section-text` part is a special parameter. |
+| `Composition.section-text` | It is a special parameter. A Narrative has no search in SQL. |
+| `Device.code-value-concept` | Google's tables have no column for `specification.ofType(CodeableConcept)`. |
+| `Device.serial-number` | Google's tables have no column for `Device.identifier.where(type='SNO')`. |
+| `DeviceDefinition.specification-version` | R5 has no parameter named for its `version` part. |
+| `DocumentReference.relationship` | R5's published definition swaps the expressions of its two parts. |
+| `Encounter.location-period` | R5 has no parameter named for its `period` part. |
+| `EvidenceVariable.topic` | R5 gives the parameter no expression. It has no column to read. |
+| `ImagingStudy.reason` | R5 gives the parameter no expression. It has no column to read. |
+| `Ingredient.strength-concentration-ratio` | R5 has no parameters named for its `numerator` and `denominator` parts. |
+| `Ingredient.strength-presentation-ratio` | R5 has no parameters named for its `numerator` and `denominator` parts. |
+| `Location.contains` | It is a special parameter. A shape search needs geography functions. |
+| `Location.near` | A distance search needs geography functions. It has no SQL. |
+| `Medication.form` | R5 gives the parameter no expression. It has no column to read. |
+| `MedicationKnowledge.packaging-cost` | R5 gives the parameter no expression. It has no column to read. |
+| `MedicationKnowledge.packaging-cost-concept` | R5 gives the parameter no expression. It has no column to read. |
+| `Observation.code-value-string` | R5 has no parameter named for its `value-string` part. |
+| `Observation.component-value-canonical` | Google's tables have no column for `Observation.component.value.ofType(canonical)`. |
+| `Observation.value-canonical` | Google's tables have no column for `Observation.value.ofType(canonical)`. |
+| `Observation.value-markdown` | Google's tables have no column for `Observation.value.ofType(markdown)`. |
+| `Patient.deceased` | The expression `Patient.deceased.exists() and Patient.deceased != false` has no column condition. |
+| `Person.deceased` | The expression `Person.deceased.exists() and Person.deceased != false` has no column condition. |
+| `Practitioner.deceased` | The expression `Practitioner.deceased.exists() and Practitioner.deceased != false` has no column condition. |
+| `QuestionnaireResponse.item-subject` | Its `where()` tests an extension. It has no column condition. |
+| `RequestOrchestration.participant` | Its canonical values are found by URL only. The sample is a reference by id. |
+| `ResearchStudy.progress-status-state-actual` | R5 has no parameters named for its `state` and `actual` parts. |
+| `ResearchStudy.progress-status-state-period` | R5 has no parameters named for its `state` and `period` parts. |
+| `ResearchStudy.progress-status-state-period-actual` | R5 has no parameters named for its `state`, `period` and `actual` parts. |
+| `TestScript.scope-artifact-conformance` | R5 has no parameters named for its `artifact` and `conformance` parts. |
+| `TestScript.scope-artifact-phase` | R5 has no parameters named for its `artifact` and `phase` parts. |

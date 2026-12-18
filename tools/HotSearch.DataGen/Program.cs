@@ -1,33 +1,45 @@
 using System.Text.Json;
 using HotSearch.DataGen;
 
-// Downloads the official definitions of each version into memory and writes one data file for each. For R4 it also
-// writes Google's BigQuery layout to src/HotSearch.BigQuery/Data/r4.json.
+// Downloads the official definitions of each version into memory and writes one data file for each. It also writes
+// Google's BigQuery layout of each version to src/HotSearch.BigQuery/Data.
 // Usage: dotnet run --project tools/HotSearch.DataGen -- --out src/HotSearch/Definitions/Data
 
-if (args.Length == 2 && args[0] == "--minimal-bundle")
+var versions = new Dictionary<string, (string Version, string File)>(StringComparer.Ordinal)
 {
-    // Writes one resource of each concrete R4 type with only its required elements. Nothing else is written.
-    using var r4Sources = new Sources();
-    Console.WriteLine("R4: downloading");
-    using var r4Data = await r4Sources.LoadAsync("R4");
-    var r4Structures = new StructureIndex(r4Data.ProfilesResources.RootElement, r4Data.ProfilesTypes.RootElement);
-    var written = MinimalBundleWriter.Write(r4Structures, new ValueSetIndex(r4Data.ValueSets.RootElement), args[1]);
-    Console.WriteLine($"R4: {written} resources written to {args[1]}");
+    ["stu3"] = ("STU3", "stu3"),
+    ["r4"] = ("R4", "r4"),
+    ["r5"] = ("R5", "r5"),
+};
+
+if (args.Length is 2 or 4 && args[0] == "--minimal-bundle")
+{
+    // Writes one resource of each concrete type of a version with only its required elements. R4 when no version is
+    // given. Nothing else is written.
+    if (args.Length == 4 && (args[2] != "--fhir" || !versions.ContainsKey(args[3])))
+    {
+        return Usage();
+    }
+
+    var (bundleVersion, _) = versions[args.Length == 4 ? args[3] : "r4"];
+    using var bundleSources = new Sources();
+    Console.WriteLine($"{bundleVersion}: downloading");
+    using var bundleData = await bundleSources.LoadAsync(bundleVersion);
+    var bundleStructures = new StructureIndex(bundleData.ProfilesResources.RootElement, bundleData.ProfilesTypes.RootElement);
+    var written = MinimalBundleWriter.Write(bundleStructures, new ValueSetIndex(bundleData.ValueSets.RootElement), args[1]);
+    Console.WriteLine($"{bundleVersion}: {written} resources written to {args[1]}");
     return 0;
 }
 
 if (args.Length != 2 || args[0] != "--out")
 {
-    Console.Error.WriteLine("Usage: HotSearch.DataGen --out <directory>");
-    Console.Error.WriteLine("       HotSearch.DataGen --minimal-bundle <file>");
-    return 2;
+    return Usage();
 }
 
 var outDirectory = args[1];
 Directory.CreateDirectory(outDirectory);
 using var sources = new Sources();
-foreach (var (version, file) in new[] { ("STU3", "stu3"), ("R4", "r4"), ("R5", "r5") })
+foreach (var (version, file) in versions.Values)
 {
     Console.WriteLine($"{version}: downloading");
     using var data = await sources.LoadAsync(version);
@@ -62,16 +74,20 @@ foreach (var (version, file) in new[] { ("STU3", "stu3"), ("R4", "r4"), ("R5", "
         Console.WriteLine("  not resolved: " + part);
     }
 
-    if (version == "R4")
-    {
-        WriteLayout(structures, data, outDirectory);
-    }
+    WriteLayout(version, file, structures, data, outDirectory);
 }
 
 return 0;
 
+static int Usage()
+{
+    Console.Error.WriteLine("Usage: HotSearch.DataGen --out <directory>");
+    Console.Error.WriteLine("       HotSearch.DataGen --minimal-bundle <file> [--fhir stu3|r4|r5]");
+    return 2;
+}
+
 // Writes Google's BigQuery layout into HotSearch.BigQuery, in the repository that holds the output directory.
-static void WriteLayout(StructureIndex structures, SourceData data, string outDirectory)
+static void WriteLayout(string version, string file, StructureIndex structures, SourceData data, string outDirectory)
 {
     var root = new DirectoryInfo(Path.GetFullPath(outDirectory));
     while (root is not null && !File.Exists(Path.Combine(root.FullName, "HotSearch.slnx")))
@@ -81,14 +97,14 @@ static void WriteLayout(StructureIndex structures, SourceData data, string outDi
 
     if (root is null)
     {
-        Console.WriteLine("R4: no layout written, because the output directory is not in the repository");
+        Console.WriteLine($"{version}: no layout written. The output directory is not in the repository.");
         return;
     }
 
     var layout = new BigQueryLayoutWriter(structures);
-    var path = Path.Combine(root.FullName, "src", "HotSearch.BigQuery", "Data", "r4.json");
-    layout.Write(path, "R4", data.SearchParameters.RootElement, data.Compartments.Select(c => c.RootElement));
-    Console.WriteLine($"R4: BigQuery layout written, {layout.Unresolved.Count} parameters have no columns");
+    var path = Path.Combine(root.FullName, "src", "HotSearch.BigQuery", "Data", file + ".json");
+    layout.Write(path, version, data.SearchParameters.RootElement, data.Compartments.Select(c => c.RootElement));
+    Console.WriteLine($"{version}: BigQuery layout written. {layout.Unresolved.Count} parameters have no columns.");
     foreach (var parameter in layout.Unresolved)
     {
         Console.WriteLine("  no columns: " + parameter);
