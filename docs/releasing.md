@@ -46,7 +46,10 @@ on NuGet can be unlisted but not deleted or replaced, the next fix is a new vers
 
 1. Sign in to [nuget.org](https://www.nuget.org) with a Microsoft account and choose a username.
 2. Under your account, open **Trusted Publishing** and add a policy for GitHub Actions:
-   owner `Lumbridge`, repository `hotsearch`, workflow file `release.yml`, environment `nuget`.
+   owner `Lumbridge`, repository `hotsearch`, workflow file `release.yml`, environment `nuget`. Give it the scope to
+   push new packages and package versions. Under its packages, list `HotSearch`, `HotSearch.BigQuery` and
+   `HotSearch.Cli`. A new package needs its name added there before its first release. Without it, NuGet answers its
+   push with 403.
 3. On GitHub, in the repository's Settings, Secrets and variables, Actions, Variables, add the variable
    `NUGET_USER` with your nuget.org username. It is a name, not a secret.
 4. If you want to approve each NuGet upload by hand, add yourself as a required reviewer of the environment `nuget`
