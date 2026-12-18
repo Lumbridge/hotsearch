@@ -1,11 +1,18 @@
 @using HotSearch.Definitions
 @* The search parameters of a type in a fold: the type of the search, until a person chooses another. The fold is always
-   in the page. That way it stays open or closed as a person left it. *@
+   in the page. That way it stays open or closed as a person left it. The type and the count are at the end of the
+   summary. *@
 @{
     var all = Type is null ? null : Definitions.ParametersFor(Type);
 }
 <details class="fold" id="parameters">
-    <summary>@(Type is null || all is null ? "Search parameters" : $"Search parameters of {Type} ({all.Count})")</summary>
+    <summary>
+        Search parameters
+        @if (Type is not null && all is not null)
+        {
+            <span class="unseen"> of </span><span class="state">@Type · @all.Count</span>
+        }
+    </summary>
     <div class="fold-body">
         <p class="field">
             <label for="parameter-type">Type</label>

@@ -1,64 +1,63 @@
-/* English is written on white. The query comes through on the pink copy underneath, in carbon blue.
-   Every colour of the site is named here and only here: once for light and once more for dark below. */
+/* A code editor. Every colour of the site is named here and only here: once for the soft light theme and once more
+   for the dark one below. Both name the same roles. */
 :root {
     color-scheme: light;
-    --paper: #fdfdfe;
-    --paper-marked: #e9edf7;
-    --copy: #f7cdd3;
-    --copy-marked: #f1b7c1;
-    --ink: #1d2433;
-    --ink-soft: #4c566c;
-    --carbon: #24318f;
-    --error: #a3122a;
-    --warning: #8a4b00;
-    --note: #3a5688;
-    --field: #ffffff;
-    --copy-field: #fdeef0;
-    --placeholder: #6b7488;
-    --copy-placeholder: #5f6798;
-    --error-strong: #8c0f24;
-    --warning-strong: #6f3b00;
-    --warning-mark: #c06a00;
-    --underline: #8f9ac4;
-    --copy-underline: #7d86bd;
-    --rule: #d3d8e3;
-    --disabled: #9aa1b1;
-    --disabled-edge: #b4bac7;
-    --focus: #2f6fed;
+    --page: #f2f3f5;
+    --pane: #fbfbfc;
+    --bar: #eceef1;
+    --hover: #e8ebef;
+    --line: #d4d8de;
+    --line-soft: #e2e5e9;
+    --line-strong: #b9bec7;
+    --field-line: #868b94;
+    --text: #1f2228;
+    --muted: #535963;
+    --faint: #5c626c;
+    --focus: #2a5bc0;
+    --link: #2a5bc0;
+    --button: #1f2228;
+    --button-text: #fbfbfc;
+    --button-hover: #3a3f48;
+    --path: #096b5d;
+    --name: #2755b6;
+    --value: #336c17;
+    --prefix: #8135b6;
+    --error: #c0302a;
+    --warning: #8c5b00;
+    --note: #2a5bc0;
 
-    --form: Bahnschrift, "DIN Alternate", "Segoe UI Variable Text", Roboto, "Noto Sans", system-ui, sans-serif;
-    --type: "Cascadia Code", "Cascadia Mono", "SF Mono", Menlo, Consolas, "Roboto Mono", monospace;
-    --edge: clamp(1.25rem, 3vw, 3rem);
+    --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    --mono: "Cascadia Code", "SF Mono", Menlo, Consolas, "Liberation Mono", ui-monospace, monospace;
 }
 
-/* At night the English is written on a dark slate. The query comes through on a deep rose, in pale blue.
-   Only on a screen: a printer leaves the dark out and prints the light colours on white paper. */
+/* The dark theme, which the site opens in: a graphite page with its panes a shade darker. Only on a screen: a printer
+   leaves the dark out and prints the light colours on white paper. */
 @media screen {
     :root[data-theme="dark"] {
         color-scheme: dark;
-        --paper: #12161f;
-        --paper-marked: #1e2432;
-        --copy: #3a1d26;
-        --copy-marked: #4e2533;
-        --ink: #e4e8f1;
-        --ink-soft: #a3adc2;
-        --carbon: #c3caff;
-        --error: #ff8b9b;
-        --warning: #f2b05e;
-        --note: #9fb6e8;
-        --field: #0b0e15;
-        --copy-field: #2a141b;
-        --placeholder: #8a93a8;
-        --copy-placeholder: #8189c4;
-        --error-strong: #ffa3b0;
-        --warning-strong: #f6c27a;
-        --warning-mark: #e39a3b;
-        --underline: #586180;
-        --copy-underline: #6c74b0;
-        --rule: #2a3142;
-        --disabled: #5b6378;
-        --disabled-edge: #3a4153;
-        --focus: #7aa2ff;
+        --page: #202227;
+        --pane: #18191d;
+        --bar: #1c1e22;
+        --hover: #282b31;
+        --line: #34373e;
+        --line-soft: #2a2d33;
+        --line-strong: #4a4e57;
+        --field-line: #6b7079;
+        --text: #e4e6ea;
+        --muted: #a3a9b3;
+        --faint: #8f959f;
+        --focus: #8db5ff;
+        --link: #8db5ff;
+        --button: #e4e6ea;
+        --button-text: #18191d;
+        --button-hover: #ffffff;
+        --path: #5fd0bc;
+        --name: #8db5ff;
+        --value: #b4d88b;
+        --prefix: #d3a6f6;
+        --error: #ff8e88;
+        --warning: #f0c46e;
+        --note: #8db5ff;
     }
 }
 
@@ -71,156 +70,180 @@ html {
     text-size-adjust: 100%;
 }
 
+/* One column, lined up with the bar. */
 body {
+    max-width: 72rem;
+    margin: 0 auto;
+    padding: 0 2rem 2rem;
+    background: var(--page);
+    color: var(--text);
+    font: 400 .9375rem/1.5 var(--sans);
+}
+
+h1, h2, h3, p, ul, ol, dl, dd, pre, fieldset {
     margin: 0;
-    background: var(--paper);
-    color: var(--ink);
-    font: 1.0625rem/1.5 var(--form);
 }
 
-h1, h2, p, ul, fieldset {
-    margin: 0;
-    padding: 0;
+a {
+    color: var(--link);
+    text-decoration-thickness: 1px;
+    text-underline-offset: 3px;
 }
 
-/* The two sheets. Every row has the same two halves. The line between them runs down the whole page. */
-.sheet {
-    position: relative;
-    background: linear-gradient(90deg, var(--paper) 50%, var(--copy) 50%);
+a:hover {
+    text-decoration-thickness: 2px;
 }
 
-.sheet::before {
-    content: "";
-    position: absolute;
-    inset: 0 auto 0 calc(50% - 3px);
-    width: 6px;
-    z-index: 1;
-    background: radial-gradient(circle at 3px 7px, var(--ink-soft) 1.25px, transparent 1.75px) 0 0 / 6px 14px;
-    opacity: .55;
-    pointer-events: none;
+code, pre, kbd {
+    font-family: var(--mono);
+    font-variant-ligatures: none;
+    font-feature-settings: "calt" 0, "liga" 0;
 }
 
-.row {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-}
-
-.english, .query {
-    position: relative;
-    grid-row: 1;
-    width: min(100%, 44rem);
-    padding: .5rem var(--edge);
-}
-
-.english {
-    grid-column: 1;
-    justify-self: end;
-}
-
-.query {
-    grid-column: 2;
-    color: var(--carbon);
-}
-
-/* A row whose halves swap colours, because the query is on the left. */
-.flipped {
-    background: linear-gradient(90deg, var(--copy) 50%, var(--paper) 50%);
-}
-
-.flipped > .query {
-    grid-column: 1;
-    justify-self: end;
-}
-
-.flipped > .english {
-    grid-column: 2;
-    justify-self: start;
-}
-
-/* White across the whole page, lined up with the English column, like the bar. */
-.band {
-    padding: .65rem var(--edge) .65rem max(var(--edge), calc(50% - 44rem + var(--edge)));
-}
-
-/* The bar. Its content lines up with the English column, which ends at the middle of the page. */
-.bar {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: .25rem 2.25rem;
-    padding: .85rem var(--edge) .75rem max(var(--edge), calc(50% - 44rem + var(--edge)));
-    border-bottom: 2px solid var(--ink);
-    background: var(--paper);
-    font: 1rem/1.5 var(--form);
-}
-
-.bar ul {
-    display: flex;
-    flex-wrap: wrap;
-    gap: .25rem 1.5rem;
-    margin: 0;
-    padding: 0;
-    list-style: none;
-}
-
-.bar a {
-    color: var(--ink);
-    text-decoration: none;
-}
-
-.bar ul a {
-    padding-bottom: .15rem;
-    border-bottom: 3px solid transparent;
-}
-
-.bar ul a:hover {
-    border-bottom-color: var(--ink-soft);
-}
-
-.bar ul a[aria-current="page"] {
-    border-bottom-color: var(--ink);
-    font-weight: 600;
-}
-
-/* The bar lines its items up on their baselines, which leaves the bigger name sitting high. Moving it down by half
-   the difference in capital height puts the middle of its capitals level with the middle of the links' capitals.
-   It is moved only where it is drawn. Nothing around it shifts. */
-.wordmark {
-    position: relative;
-    top: .22rem;
-    font-size: 1.625rem;
-    font-weight: 700;
-    font-stretch: 75%;
-    line-height: 1;
-    letter-spacing: -.01em;
-}
-
-.away {
-    margin-left: .15em;
+code {
     font-size: .875em;
 }
 
-/* The switch between light and dark, at the end of the bar. Pressed, it is underlined as the current page's link is. */
+pre code {
+    font-size: inherit;
+}
+
+button, input, select, textarea {
+    font: inherit;
+    color: inherit;
+    letter-spacing: inherit;
+}
+
+:focus-visible {
+    outline: 3px solid var(--focus);
+    outline-offset: 2px;
+}
+
+/* Hidden from the eye, not from a screen reader. */
+.unseen {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+
+/* The bar: the name, the links and the switch. */
+.bar {
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    align-items: center;
+    column-gap: 1.5rem;
+    min-height: 3.25rem;
+    border-bottom: 1px solid var(--line);
+}
+
+/* The name ends in a block cursor. */
+.wordmark {
+    display: inline-flex;
+    align-items: center;
+    min-height: 2.5rem;
+    color: var(--text);
+    font: 700 .9375rem/1 var(--mono);
+    letter-spacing: -.01em;
+    text-decoration: none;
+}
+
+.wordmark::after {
+    content: "";
+    width: .5em;
+    height: 1.1em;
+    margin-left: .15em;
+    background: var(--path);
+}
+
+.bar ul {
+    justify-self: end;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    column-gap: 1.25rem;
+    padding: 0;
+    list-style: none;
+    font-size: .875rem;
+}
+
+.bar ul a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 2.5rem;
+    color: var(--muted);
+    text-decoration: none;
+}
+
+.bar ul a[aria-current="page"] {
+    color: var(--text);
+    text-decoration: underline;
+    text-decoration-thickness: 2px;
+    text-underline-offset: 6px;
+}
+
+/* GitHub's logo before Source and the moon before Dark. */
+.bar .mark {
+    flex: none;
+    width: 1em;
+    height: 1em;
+    margin-right: .4em;
+    fill: currentColor;
+}
+
+.away {
+    margin-left: .2em;
+    font-size: .875em;
+}
+
+/* The switch between light and dark: a word and a small switch, after a short line. It is on while the page is dark. */
 .bar .theme {
-    margin-left: auto;
-    padding: 0 0 .15rem;
+    display: inline-flex;
+    align-items: center;
+    gap: .1rem;
+    min-height: 2.5rem;
+    padding: 0 0 0 1.25rem;
     border: 0;
-    border-bottom: 3px solid transparent;
-    background: none;
-    color: var(--ink);
+    background: linear-gradient(var(--line), var(--line)) 0 50% / 1px 1.5rem no-repeat;
+    color: var(--muted);
+    font-size: .875rem;
     cursor: pointer;
 }
 
-/* Only with a mouse: on a touch screen a tap leaves the hover on. The switch would then look half on. */
-@media (hover: hover) {
-    .bar .theme:hover {
-        border-bottom-color: var(--ink-soft);
-    }
+.bar .theme .mark {
+    margin-right: .5rem;
 }
 
-.bar .theme[aria-pressed="true"] {
-    border-bottom-color: var(--ink);
-    font-weight: 600;
+.bar .theme::after {
+    content: "";
+    flex: none;
+    width: 1.75rem;
+    height: 1rem;
+    margin-left: .5rem;
+    border: 1px solid var(--faint);
+    border-radius: .5rem;
+    background: radial-gradient(circle closest-side, var(--muted) 85%, transparent) 2px 50% / 10px 10px no-repeat, var(--bar);
+}
+
+:root[data-theme="dark"] .bar .theme::after {
+    border-color: var(--text);
+    background: radial-gradient(circle closest-side, var(--page) 85%, transparent) calc(100% - 2px) 50% / 10px 10px no-repeat, var(--text);
+}
+
+/* Only with a mouse: on a touch screen a tap leaves the hover on. */
+@media (hover: hover) {
+    .bar .theme:hover {
+        color: var(--text);
+    }
+
+    .bar ul a:hover {
+        color: var(--text);
+        text-decoration: underline;
+        text-decoration-thickness: 1px;
+        text-underline-offset: 6px;
+    }
 }
 
 /* theme.js always sets data-theme. Without it no script ran. The switch could do nothing. */
@@ -228,354 +251,132 @@ h1, h2, p, ul, fieldset {
     display: none;
 }
 
-/* On a narrow screen the links take the lines under the name. The switch stays on the name's line, at its end. */
-@media (max-width: 40rem) {
-    .bar ul {
-        order: 1;
-        flex-basis: 100%;
-    }
-}
-
-/* The marks before a word in the bar: GitHub's logo before Source and the moon before Dark. */
-.bar .mark {
-    width: 1.1em;
-    height: 1.1em;
-    margin-right: .4em;
-    vertical-align: -.15em;
-    fill: currentColor;
-}
-
-/* The introduction is on white across the whole page. The two sheets start under it, with the translator. */
+/* The heading and the lead, one under the other. */
 .intro {
-    padding: clamp(1.75rem, 4vw, 3.25rem) 0 clamp(1.5rem, 3vw, 2.5rem);
-}
-
-/* The second column of a row on white, beside the English column. */
-.about {
-    grid-column: 2;
-    grid-row: 1;
-    width: min(100%, 44rem);
-    padding: .5rem var(--edge);
-}
-
-.intro .about {
-    color: var(--ink-soft);
-}
-
-.intro .about p {
-    max-width: 34em;
-}
-
-.intro .about p + p {
-    margin-top: .75rem;
+    padding: 2.5rem 0 1.5rem;
 }
 
 h1 {
-    max-width: 14em;
-    font-size: clamp(2rem, 4.25vw, 3.25rem);
-    font-weight: 700;
-    font-stretch: 75%;
-    line-height: 1.05;
-    letter-spacing: -.01em;
+    font-size: 1.75rem;
+    font-weight: 650;
+    line-height: 1.2;
+    letter-spacing: -.02em;
     text-wrap: balance;
+}
+
+.intro p {
+    max-width: 44rem;
+    margin-top: .5rem;
+    color: var(--muted);
+    text-wrap: pretty;
 }
 
 .lead {
-    max-width: 32em;
-    margin-top: 1rem;
-    font-size: 1.25rem;
-    line-height: 1.4;
+    font-size: 1rem;
 }
 
 h2 {
-    font-size: 1.625rem;
-    font-weight: 600;
-    line-height: 1.2;
-    text-wrap: balance;
-}
-
-/* The translator */
-.translator {
-    padding-bottom: 2rem;
-    scroll-margin-top: 1rem;
-    outline: none;
-}
-
-.back > * {
-    padding-top: 1rem;
-}
-
-/* The heads name the halves. They meet at the line so that they read as one phrase: English, arrow, FHIR query. The
-   filled one is the half that a person writes in. */
-.heads {
-    position: relative;
-    min-width: 0;
-    margin: 0;
-    padding: 0;
-    border: 0;
-}
-
-.heads legend {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-}
-
-.heads > .english, .heads > .query {
-    display: flex;
-    padding-top: 1.5rem;
-    padding-bottom: .75rem;
-}
-
-.heads > .english {
-    justify-content: flex-end;
-    padding-right: 2.25rem;
-}
-
-.heads > .query {
-    padding-left: 2.25rem;
-}
-
-.heads.flipped > .query {
-    justify-content: flex-end;
-    padding-right: 2.25rem;
-    padding-left: var(--edge);
-}
-
-.heads.flipped > .english {
-    justify-content: flex-start;
-    padding-right: var(--edge);
-    padding-left: 2.25rem;
-}
-
-.heads label {
-    position: relative;
-    display: grid;
-    cursor: pointer;
-}
-
-.heads input {
-    position: absolute;
-    inset: 0;
-    margin: 0;
-    opacity: 0;
-    cursor: pointer;
-}
-
-.head-name, .heads label span {
-    display: block;
-    padding: .3rem .85rem;
-    border: 1.5px solid currentColor;
     font-size: .9375rem;
-    font-weight: 600;
-    line-height: 1.5;
-    letter-spacing: .06em;
-    text-transform: uppercase;
+    font-weight: 650;
+    line-height: 1.4;
 }
 
-.english .head-name.writes, .english.head :checked + span {
-    background: var(--ink);
-    border-color: var(--ink);
-    color: var(--paper);
+/* Until the translator has loaded */
+.loading {
+    min-height: 13rem;
+    padding: 1rem;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--pane);
+    color: var(--muted);
 }
 
-.query .head-name.writes, .query.head :checked + span {
-    background: var(--carbon);
-    border-color: var(--carbon);
-    color: var(--paper);
+.loading-bar {
+    height: 2px;
+    margin-top: .75rem;
+    background: linear-gradient(var(--path), var(--path)) 0 0 / var(--blazor-load-percentage, 0%) 100% no-repeat var(--line-soft);
 }
 
-.heads label:hover :not(:checked) + span {
-    text-decoration: underline;
-    text-underline-offset: .2em;
-}
-
-/* The round arrow on the line. It points from what a person writes to what they get. In a row of two halves it sits in
-   the half that it points to, on the line, level with the first line of text. In the heads it is a button. Its arrow
-   turns when the direction turns. */
-.seam {
-    position: absolute;
-    z-index: 2;
-    top: .7rem;
+/* The translator: two panes side by side, the box and its notes on the left and the answer on the right. The box
+   grows with the answer. That way the two status lines are level. */
+#app > main {
     display: grid;
-    place-items: center;
-    width: 1.5rem;
-    height: 1.5rem;
-    padding: 0;
-    border: 1.5px solid var(--ink-soft);
-    border-radius: 50%;
-    background: var(--paper);
-    color: var(--ink);
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: start;
 }
 
-.seam.to-right {
-    left: 0;
-    transform: translateX(-50%);
+#app > main > * {
+    grid-column: 1 / -1;
 }
 
-.seam.to-left {
-    right: 0;
-    transform: translateX(50%);
-}
-
-.seam svg {
-    width: 70%;
-    height: 70%;
-    fill: none;
-    stroke: currentColor;
-    stroke-width: 2.25;
-    stroke-linecap: round;
-    stroke-linejoin: round;
-}
-
-.seam.to-left svg {
-    rotate: 180deg;
-}
-
-.heads > .seam {
-    top: calc(1.5rem + 1.175rem);
-    right: auto;
-    left: 50%;
-    width: 2.5rem;
-    height: 2.5rem;
-    border: 2px solid var(--ink);
-    transform: translate(-50%, -50%);
-    cursor: pointer;
-}
-
-.heads > .seam:not(:disabled):focus-visible {
-    background: var(--ink);
-    color: var(--paper);
-}
-
-/* Because a phone keeps the hover on what was tapped, only a pointer that can hover fills the disc. */
-@media (hover: hover) {
-    .heads > .seam:not(:disabled):hover {
-        background: var(--ink);
-        color: var(--paper);
-    }
-}
-
-/* Turned off, it stays solid so that the line does not show through it. */
-.heads > .seam:disabled {
-    border-color: var(--disabled-edge);
-    color: var(--disabled);
-    cursor: default;
-}
-
-.link {
-    display: inline;
-    padding: 0;
-    border: 0;
-    background: none;
-    font: inherit;
-    color: inherit;
-    text-decoration: underline 1px;
-    text-underline-offset: .2em;
-    cursor: pointer;
-}
-
-.link:hover {
-    text-decoration-thickness: 2px;
-}
-
-.caption {
-    display: block;
-    margin-bottom: .5rem;
-    font-size: 1.0625rem;
-    font-weight: 600;
-    line-height: 1.5;
-}
-
-.choice {
-    display: flex;
-    flex-wrap: wrap;
-    min-width: 0;
-    border: 0;
-}
-
-.choice legend, .unseen {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-}
-
-.choice label {
-    position: relative;
+.work {
     display: grid;
-    cursor: pointer;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-rows: 1fr auto;
+    align-self: stretch;
+    border: 1px solid var(--line);
+    border-radius: 6px 6px 0 0;
+    background: var(--pane);
+    scroll-margin-top: 1rem;
 }
 
-.choice input {
-    position: absolute;
-    inset: 0;
-    margin: 0;
-    opacity: 0;
-    cursor: pointer;
-}
-
-.choice span {
-    padding: .4rem .9rem;
-    border: 1.5px solid currentColor;
-}
-
-.choice label + label span {
-    margin-left: -1.5px;
-}
-
-.choice :checked + span {
-    background: var(--ink);
-    border-color: var(--ink);
-    color: var(--paper);
-}
-
-.query .choice :checked + span {
-    background: var(--carbon);
-    border-color: var(--carbon);
-    color: var(--paper);
-}
-
-/* The box is as tall as the answer beside it. */
-.write {
+.box {
+    grid-area: 1 / 1;
     display: flex;
     flex-direction: column;
+    min-width: 0;
 }
 
+.answer-side {
+    grid-area: 1 / 2 / 3 / 3;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    border-left: 1px solid var(--line);
+}
+
+.notes {
+    grid-area: 2 / 1;
+    min-width: 0;
+}
+
+/* The head of a pane names what is in it. */
+.caption {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    column-gap: .75rem;
+    min-height: 2.25rem;
+    padding: 0 1rem;
+    border-bottom: 1px solid var(--line-soft);
+    color: var(--muted);
+    font-size: .8125rem;
+}
+
+/* The box. A copy of the text lies under it and underlines the words that messages are about. Both have the same
+   type, so that the lines fall in the same places. */
 .editor {
     flex: 1;
     display: grid;
-    background: var(--field);
-    border: 2px solid var(--ink);
 }
 
-.query .editor {
-    background: var(--copy-field);
-    border-color: var(--carbon);
-}
-
-/* The copy makes the box as tall as the text. The text box lies on top of it. */
 .echo, .editor textarea {
     grid-area: 1 / 1;
     min-width: 0;
     min-height: 7.5rem;
     margin: 0;
-    padding: .8rem 1rem 1rem;
+    padding: .875rem 1rem;
     border: 0;
-    font: 400 1.5rem/1.5 var(--form);
+    font: 400 1.0625rem/1.6 var(--sans);
     letter-spacing: normal;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
 }
 
-.query .echo, .query textarea {
-    font: 400 1.1875rem/1.65 var(--type);
+.is-query .echo, .is-query textarea {
+    font: 400 .9375rem/1.7 var(--mono);
     font-variant-ligatures: none;
+    font-feature-settings: "calt" 0, "liga" 0;
 }
 
 .echo {
@@ -591,316 +392,851 @@ h2 {
     overflow: hidden;
     border-radius: 0;
     background: transparent;
-    color: inherit;
+    color: var(--text);
+    caret-color: var(--path);
 }
 
 .editor textarea::placeholder {
-    color: var(--placeholder);
+    color: var(--faint);
     opacity: 1;
 }
 
-.query textarea::placeholder {
-    color: var(--copy-placeholder);
+.editor textarea:focus-visible {
+    outline-offset: -3px;
 }
 
 .echo span {
     text-decoration-line: underline;
-    text-decoration-thickness: 2.5px;
-    text-underline-offset: .28em;
+    text-decoration-style: wavy;
+    text-decoration-thickness: 1px;
     text-decoration-skip-ink: none;
+    text-underline-offset: 4px;
 }
 
 .echo .error {
     text-decoration-color: var(--error);
-    text-decoration-style: wavy;
 }
 
 .echo .warning {
-    text-decoration-color: var(--warning-mark);
-    text-decoration-style: dashed;
+    text-decoration-color: var(--warning);
 }
 
 .echo .note {
     text-decoration-color: var(--note);
     text-decoration-style: dotted;
+    text-decoration-thickness: 2px;
 }
 
-.answer {
-    min-height: 7.5rem;
-    padding: .9rem 0 1rem;
-    font-size: 1.5rem;
-    line-height: 1.5;
-    overflow-wrap: anywhere;
+/* A status line at the foot of a pane. */
+.box-line, .answer-side > :is(.actions, .hint, .check) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .625rem .5rem;
+    min-height: 2.75rem;
+    padding: .375rem 1rem;
+    background: var(--bar);
+    color: var(--muted);
+    font-size: .8125rem;
 }
 
-.answer .query-text {
-    font-size: 1.3125rem;
-    line-height: 1.65;
+.box-line {
+    column-gap: .75rem;
+    padding-right: .5rem;
+    border-top: 1px solid var(--line-soft);
 }
 
-.answer.none {
-    font-size: 1.1875rem;
+/* The answer's status lines come after its text, at the foot of the pane. */
+.answer-side > :is(.copy-block, .answer, .readings) + :is(.actions, .hint, .check) {
+    border-top: 1px solid var(--line-soft);
 }
 
-.english .answer.none {
-    color: var(--ink-soft);
+.answer-side > :is(.copy-block, .answer, .readings) + :is(.actions, .hint, .check):not(:has(~ .caption)) {
+    margin-top: auto;
 }
 
-/* One ink: the parts of a query differ in weight and not in colour. */
+.answer-side > .actions + .caption {
+    border-top: 1px solid var(--line-soft);
+}
+
+.answer-side > .hint {
+    display: block;
+    padding-block: .625rem;
+}
+
+.answer-side > .check {
+    display: block;
+    padding-block: .625rem;
+}
+
+.copy-block {
+    padding: .875rem 1rem 1.25rem;
+}
+
+/* A query in its colours: the type, the names, the values and the marks between them. A query that the command line
+   page shows printed has the same colours. */
 .query-text {
-    font-family: var(--type);
-    font-size: 1rem;
-    font-variant-ligatures: none;
+    font-size: 1em;
     line-height: 1.6;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
 }
 
-.query-text .path, .query-text .value {
+:is(.query-text, .printed) .path {
+    color: var(--path);
     font-weight: 700;
 }
 
-.query-text .name, .query-text .separator {
-    font-weight: 400;
+:is(.query-text, .printed) .name {
+    color: var(--name);
 }
 
-.server {
-    margin-top: .75rem;
+:is(.query-text, .printed) .value {
+    color: var(--value);
 }
 
-.actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: .5rem;
+:is(.query-text, .printed) .prefix {
+    color: var(--prefix);
 }
 
-button, select {
-    font: inherit;
-    color: inherit;
+:is(.query-text, .printed) .separator {
+    color: var(--faint);
 }
 
-.actions button, .messages button, select {
-    min-height: 2.5rem;
-    padding: .35rem .8rem;
-    border: 1.5px solid currentColor;
-    border-radius: 0;
-    background: transparent;
-    text-align: left;
-    cursor: pointer;
+.answer-side .query-text {
+    font-size: 1.25rem;
+    line-height: 1.5;
 }
 
-.actions button:hover, .messages button:hover {
-    background: var(--ink);
-    border-color: var(--ink);
-    color: var(--paper);
+/* SQL keeps its lines and scrolls sideways when it is wide. */
+.answer-side .query-text.sql {
+    display: block;
+    overflow-x: auto;
+    font-size: .8125rem;
+    line-height: 1.6;
+    white-space: pre;
 }
 
-.query .actions button:hover {
-    background: var(--carbon);
-    border-color: var(--carbon);
-    color: var(--paper);
+.answer {
+    padding: .875rem 1rem 1.25rem;
+    font-size: 1.25rem;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
 }
 
-.settings label {
-    margin-right: .4rem;
+.answer.none {
+    color: var(--muted);
+    font-size: .9375rem;
 }
 
-select {
-    background: var(--paper);
+/* The meanings, numbered for Alt+1 to Alt+9 */
+.readings {
+    padding: 0 1rem 1rem;
+    list-style: none;
+    counter-reset: reading;
 }
 
-.server label {
-    display: inline-flex;
-    align-items: center;
-    gap: .6rem;
-    min-height: 2.5rem;
-    cursor: pointer;
+.reading {
+    display: grid;
+    grid-template-columns: 1.375rem minmax(0, 1fr);
+    row-gap: .125rem;
+    padding: .5rem 0;
+    border-top: 1px solid var(--line-soft);
+    counter-increment: reading;
 }
 
-.server input {
-    width: 1.2rem;
-    height: 1.2rem;
-    margin: 0;
-    accent-color: var(--carbon);
+.reading::before {
+    content: counter(reading) ".";
+    grid-row: 1 / span 3;
+    padding-right: .5rem;
+    color: var(--faint);
+    font: .8125rem/1.6 var(--mono);
+    text-align: right;
 }
 
+.reading > * {
+    grid-column: 2;
+}
+
+.reading .copy-block {
+    padding: 0;
+}
+
+.reading .query-text {
+    font-size: .8125rem;
+}
+
+.reading .query-text.sql {
+    white-space: pre;
+}
+
+.reading .copy-block:has(.sql) {
+    overflow-x: auto;
+}
+
+.reading .messages p {
+    font-size: .8125rem;
+}
+
+/* The notes on the box, under it */
+.notes:not(:empty) {
+    padding: .75rem 1rem 1rem;
+    border-top: 1px solid var(--line-soft);
+}
+
+.other-words {
+    color: var(--muted);
+    font-size: .875rem;
+}
+
+.messages + .other-words {
+    margin-top: .625rem;
+}
+
+/* A message: its mark, its kind in its colour and what it says. A fix is a quiet button at its end. */
 .messages {
+    padding: 0;
     list-style: none;
 }
 
 .messages li {
-    margin-top: 1rem;
-}
-
-.messages button {
-    margin: .5rem .5rem 0 0;
-    font-size: 1rem;
-    line-height: 1.35;
-}
-
-.messages .error strong {
-    color: var(--error);
-}
-
-.messages .warning strong {
-    color: var(--warning);
-}
-
-.messages .note strong {
-    color: var(--note);
-}
-
-.query .messages .error strong {
-    color: var(--error-strong);
-}
-
-.query .messages .warning strong {
-    color: var(--warning-strong);
-}
-
-.query .messages .note strong {
-    color: var(--carbon);
-}
-
-.other-words {
-    margin-top: 1rem;
-}
-
-.reading {
-    margin-top: .25rem;
-}
-
-.reading .messages {
-    font-size: 1rem;
-}
-
-/* The examples. Anything with the thin line under it goes in the translator. */
-.contents {
-    padding-top: 3rem;
-}
-
-.contents ul {
     display: flex;
-    flex-wrap: wrap;
-    gap: .35rem 1.5rem;
-    max-width: 36em;
-    margin-top: .75rem;
-    list-style: none;
+    gap: .5rem;
+    align-items: flex-start;
 }
 
-.contents a {
-    color: inherit;
-    text-decoration-thickness: 1px;
-    text-decoration-color: var(--underline);
-    text-underline-offset: .25em;
-}
-
-.contents a:hover {
-    text-decoration-color: currentColor;
-    text-decoration-thickness: 2px;
-}
-
-.guide {
-    padding-top: 3.5rem;
-    scroll-margin-top: 1rem;
-    outline: none;
-}
-
-.example .phrase {
-    scroll-margin-top: 1.5rem;
-}
-
-.guide h2 + p, .limits ul {
-    max-width: 34em;
+.messages li + li {
     margin-top: .5rem;
 }
 
-.guide > .row:first-child {
-    margin-bottom: .75rem;
+.messages p {
+    font-size: .875rem;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
 }
 
-.phrase {
+.messages .icon {
+    flex: none;
+    width: .875rem;
+    height: .875rem;
+    margin-top: .2em;
+}
+
+.messages strong {
+    font-weight: 650;
+}
+
+.messages .error :is(.icon, strong) {
+    color: var(--error);
+}
+
+.messages .warning :is(.icon, strong) {
+    color: var(--warning);
+}
+
+.messages .note :is(.icon, strong) {
+    color: var(--note);
+}
+
+/* Buttons. One filled button, the first copy button. The others are quiet. A small one still has a 2.5rem hit area. */
+.actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .625rem .5rem;
+}
+
+.actions button, .messages .fix, input[type="file"]::file-selector-button {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 1.875rem;
+    padding: 0 .875rem;
+    border: 1px solid var(--line-strong);
+    border-radius: 4px;
+    background: transparent;
+    color: var(--text);
+    font-size: .8125rem;
+    font-weight: 500;
+    line-height: 1.2;
+    text-decoration: none;
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+.messages .fix {
+    margin: .125rem 0;
+    vertical-align: middle;
+    font-size: .8125rem;
+}
+
+.actions .primary {
+    border-color: var(--button);
+    background: var(--button);
+    color: var(--button-text);
+    font-weight: 600;
+}
+
+:is(.actions button, .messages .fix, .box-line .link, .caption .link)::after {
+    content: "";
+    position: absolute;
+    inset: 50% 0 auto;
+    height: 2.5rem;
+    translate: 0 -50%;
+}
+
+/* A button that looks like a link */
+.link {
+    position: relative;
     display: inline;
     padding: 0;
     border: 0;
     background: none;
-    font-size: 1.1875rem;
-    line-height: 1.6;
-    text-align: left;
+    color: var(--link);
+    font: inherit;
+    text-align: inherit;
     text-decoration: underline 1px;
-    text-decoration-color: var(--underline);
-    text-underline-offset: .25em;
+    text-underline-offset: 3px;
+    cursor: pointer;
+}
+
+/* Clear, at the end of the box's line */
+.box-line [data-key="clear"] {
+    display: inline-flex;
+    align-items: center;
+    min-height: 1.75rem;
+    margin-left: auto;
+    padding: 0 .5rem;
+    border-radius: 4px;
+    color: var(--muted);
+    text-decoration: none;
+}
+
+.hint, .check {
+    color: var(--muted);
+}
+
+/* The folds. A fold's summary has a turning marker. */
+.fold > summary {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .25rem .5rem;
+    min-height: 2.5rem;
+    padding: .375rem 1rem .375rem .75rem;
+    list-style: none;
+    font-size: .875rem;
+    cursor: pointer;
+}
+
+.fold > summary::-webkit-details-marker {
+    display: none;
+}
+
+.fold > summary::before {
+    content: "";
+    flex: none;
+    width: .4rem;
+    height: .4rem;
+    margin: 0 .3rem 0 .15rem;
+    border-right: 1.5px solid var(--faint);
+    border-bottom: 1.5px solid var(--faint);
+    rotate: -45deg;
+}
+
+.fold[open] > summary::before {
+    rotate: 45deg;
+}
+
+.fold > summary:focus-visible {
+    outline-offset: -3px;
+}
+
+/* What a fold holds, in short, at the end of its summary. */
+.state {
+    margin-left: auto;
+    padding-left: 1rem;
+    color: var(--muted);
+    font: .8125rem/1.5 var(--mono);
+    text-align: right;
+}
+
+.fold-body {
+    padding: .75rem 1rem 1rem;
+    border-top: 1px solid var(--line-soft);
+}
+
+/* Settings and the search parameters hang under the translator side by side, like a tray. */
+#app > main > :is(#settings, #parameters) {
+    grid-column: auto;
+}
+
+#settings, #parameters {
+    border: 1px solid var(--line);
+    border-top: 0;
+}
+
+#settings {
+    border-bottom-left-radius: 6px;
+}
+
+#parameters {
+    margin-left: -1px;
+    border-bottom-right-radius: 6px;
+}
+
+.fold:not([open]) > summary {
+    border-radius: inherit;
+}
+
+/* Settings */
+.group {
+    min-width: 0;
+    padding: 0;
+    border: 0;
+}
+
+.group + .group {
+    margin-top: 1.25rem;
+}
+
+.group legend {
+    margin-bottom: .375rem;
+    padding: 0;
+    font-size: .875rem;
+    font-weight: 650;
+}
+
+.group > p, .fold-body > .aside {
+    max-width: 44rem;
+    color: var(--muted);
+    font-size: .8125rem;
+}
+
+.group > * + *, .group .actions {
+    margin-top: .5rem;
+}
+
+.fold-body > .aside {
+    margin-top: 1.25rem;
+}
+
+.field label {
+    display: block;
+    margin-bottom: .25rem;
+    color: var(--muted);
+    font-size: .8125rem;
+}
+
+/* One field style */
+select, .field :is(input:not([type="file"]), textarea) {
+    display: block;
+    width: 100%;
+    max-width: 30rem;
+    min-height: 2.5rem;
+    padding: .375rem .625rem;
+    border: 1px solid var(--field-line);
+    border-radius: 4px;
+    background: var(--pane);
+    color: var(--text);
+}
+
+.field :is(input[type="url"], input[type="text"], textarea) {
+    font: .875rem/1.5 var(--mono);
+    font-variant-ligatures: none;
+}
+
+.field textarea {
+    resize: vertical;
+}
+
+select {
+    width: auto;
+    min-width: 10rem;
+    cursor: pointer;
+}
+
+.field input::placeholder {
+    color: var(--faint);
+    opacity: 1;
+}
+
+.field input[type="file"] {
+    max-width: 100%;
+    padding: .3125rem 0;
+    color: var(--muted);
+    font-size: .8125rem;
+}
+
+input[type="file"]::file-selector-button {
+    margin-right: .75rem;
+}
+
+label.check {
+    display: flex;
+    align-items: center;
+    gap: .5rem;
+    min-height: 2.5rem;
+    cursor: pointer;
+}
+
+label.check input {
+    flex: none;
+    width: 1rem;
+    height: 1rem;
+    margin: 0;
+    accent-color: var(--link);
+}
+
+.problem {
+    color: var(--error);
+    font-size: .8125rem;
+    font-weight: 600;
+}
+
+.loaded {
+    color: var(--muted);
+    font-size: .8125rem;
+}
+
+/* A segmented choice */
+.choice {
+    display: flex;
+    flex-wrap: wrap;
+}
+
+.choice label {
+    position: relative;
+    display: flex;
+    padding: .25rem 0;
+    cursor: pointer;
+}
+
+.choice input {
+    position: absolute;
+    inset: 0;
+    margin: 0;
+    opacity: 0;
+    cursor: pointer;
+}
+
+.choice span {
+    display: flex;
+    align-items: center;
+    min-height: 2rem;
+    padding: 0 .875rem;
+    border: 1px solid var(--field-line);
+    font-size: .8125rem;
+}
+
+.choice label + label span {
+    margin-left: -1px;
+}
+
+.choice label:first-child span {
+    border-radius: 4px 0 0 4px;
+}
+
+.choice label:last-child span {
+    border-radius: 0 4px 4px 0;
+}
+
+.choice :checked + span {
+    position: relative;
+    border-color: var(--button);
+    background: var(--button);
+    color: var(--button-text);
+    font-weight: 600;
+}
+
+.choice input:focus-visible {
+    outline: none;
+}
+
+.choice :focus-visible + span {
+    position: relative;
+    z-index: 1;
+    outline: 3px solid var(--focus);
+    outline-offset: 2px;
+}
+
+/* The search parameters */
+#parameters .field {
+    display: inline-block;
+    width: min(100%, 14rem);
+    margin: 0 .75rem .5rem 0;
+    vertical-align: top;
+}
+
+#parameters .fold-body > .aside {
+    margin-top: .25rem;
+}
+
+#parameters ul {
+    margin-top: .5rem;
+    padding: 0;
+    list-style: none;
+}
+
+#parameters li {
+    padding: .5rem 0;
+    border-top: 1px solid var(--line-soft);
+}
+
+#parameters li code {
+    color: var(--name);
+    font-size: .875rem;
+    font-weight: 600;
+}
+
+.kind {
+    margin-left: .5rem;
+    color: var(--muted);
+    font-size: .8125rem;
+}
+
+.description {
+    margin-top: .125rem;
+    color: var(--muted);
+    font-size: .8125rem;
+    line-height: 1.45;
+}
+
+/* One tag */
+.tag, .listed, .unlisted {
+    display: inline-block;
+    padding: 0 .375rem;
+    border: 1px solid var(--line-strong);
+    border-radius: 3px;
+    color: var(--muted);
+    font: .75rem/1.5 var(--mono);
+    white-space: nowrap;
+}
+
+.listed, .unlisted {
+    margin-left: .5rem;
+}
+
+.listed {
+    border-color: var(--path);
+    color: var(--path);
+}
+
+/* Lists of texts to put in the box: the examples and Recent. The whole row is the button. */
+.recent, .try {
+    margin-top: 2.5rem;
+}
+
+.recent h2, .try h2 {
+    margin-bottom: .625rem;
+}
+
+.examples, .recent ol {
+    padding: 0;
+    list-style: none;
+}
+
+:is(.examples, .recent ol) li {
+    position: relative;
+    isolation: isolate;
+    display: flex;
+    align-items: baseline;
+    gap: .125rem 1rem;
+    padding: .5625rem .5rem;
+    border-top: 1px solid var(--line-soft);
+    break-inside: avoid;
+}
+
+.phrase {
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--text);
+    font: inherit;
+    text-align: left;
     overflow-wrap: anywhere;
     cursor: pointer;
 }
 
-.query .phrase {
-    text-decoration-color: var(--copy-underline);
+:is(.examples, .recent ol) .phrase::after {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset: 0;
+    border-radius: 4px;
 }
 
-.phrase:hover {
-    text-decoration-color: currentColor;
-    text-decoration-thickness: 2px;
+:is(.examples, .recent ol) .phrase:focus-visible {
+    outline: none;
 }
 
-.example:has(.phrase:hover), .reading:has(.phrase:hover) {
-    background: linear-gradient(90deg, var(--paper-marked) 50%, var(--copy-marked) 50%);
+:is(.examples, .recent ol) .phrase:focus-visible::after {
+    outline: 3px solid var(--focus);
+    outline-offset: -1px;
 }
 
-/* An example's English sits against the line, beside the arrow. It then reads as one with the query across the line. */
-.example > .english {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-end;
+.phrase .query-text {
+    font-size: .875rem;
 }
 
-.example .english > p:not(.aside) {
-    font-size: 1.1875rem;
-    line-height: 1.6;
+.phrase.as-query {
+    font-family: var(--mono);
+    font-size: .875rem;
+    font-variant-ligatures: none;
 }
 
-.example .query {
-    padding-top: .65rem;
+/* The label of an example stays on its first line. A long query wraps beside it. */
+.examples :is(.shows, .tag) {
+    flex: none;
+    margin-left: auto;
+    pointer-events: none;
 }
 
-.aside {
-    color: var(--ink-soft);
+.shows {
+    color: var(--muted);
+    font-size: .8125rem;
 }
 
-.meanings {
-    list-style: none;
+.examples {
+    columns: 2;
+    column-gap: 2rem;
 }
 
-.example .messages li {
-    margin-top: .25rem;
+.recent .aside {
+    padding-top: .5rem;
+    border-top: 1px solid var(--line-soft);
+    color: var(--muted);
+    font-size: .8125rem;
 }
 
-.limits {
-    padding-top: 4rem;
+/* More examples: a quiet fold under the list */
+.more {
+    border-top: 1px solid var(--line-soft);
+    border-bottom: 1px solid var(--line-soft);
+}
+
+.more > summary {
+    padding-left: .25rem;
+    color: var(--muted);
+}
+
+.more > .fold-body {
+    padding: 0 0 1rem;
+    border-top: 0;
+}
+
+.more h3 {
+    margin: 1.25rem 0 .375rem .5rem;
+    font-size: .8125rem;
+    font-weight: 650;
+}
+
+
+@media (hover: hover) {
+    .actions button:hover, .messages .fix:hover, input[type="file"]::file-selector-button:hover,
+    .box-line [data-key="clear"]:hover, .fold > summary:hover, .choice label:hover :not(:checked) + span,
+    :is(.examples, .recent ol) .phrase:hover::after {
+        background: var(--hover);
+    }
+
+    .actions .primary:hover {
+        border-color: var(--button-hover);
+        background: var(--button-hover);
+    }
+
+    .link:hover {
+        text-decoration-thickness: 2px;
+    }
+
+    .box-line [data-key="clear"]:hover, .more > summary:hover {
+        color: var(--text);
+    }
+}
+
+/* What it leaves to you, and the package and the tool */
+.limits, .elsewhere {
+    margin-top: 3rem;
+}
+
+:is(.limits, .elsewhere) > * {
+    max-width: 44rem;
+}
+
+:is(.limits, .elsewhere) > * + * {
+    margin-top: .5rem;
 }
 
 .limits ul {
     padding-left: 1.15rem;
 }
 
-.limits li {
-    margin-top: .4rem;
+.limits li + li {
+    margin-top: .25rem;
 }
 
-footer {
-    padding: 3rem 0 2.5rem;
-    color: var(--ink-soft);
-    font-size: .9375rem;
+/* A block of code to copy */
+.shell {
+    padding: .625rem 1rem;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--pane);
+    font-size: .875rem;
+    line-height: 1.6;
+    white-space: pre;
+    overflow-x: auto;
 }
 
-.loading {
-    min-height: 24rem;
+kbd {
+    padding: 0 .3rem;
+    border: 1px solid var(--line-strong);
+    border-radius: 3px;
+    background: var(--pane);
+    font-size: .75rem;
+    white-space: nowrap;
 }
 
-.loading-bar {
-    height: 4px;
-    margin-top: .75rem;
-    background: linear-gradient(var(--carbon), var(--carbon)) 0 0 / var(--blazor-load-percentage, 0%) 100% no-repeat var(--paper-marked);
+/* The footer band, the same on every page */
+.band {
+    margin-top: 3rem;
+    padding-top: 1rem;
+    border-top: 1px solid var(--line);
+    font-size: .875rem;
+}
+
+.band p + p {
+    margin-top: .25rem;
+    color: var(--muted);
+    font-size: .75rem;
+}
+
+.band .keys {
+    margin-bottom: .5rem;
+    color: var(--muted);
+    font-size: .8125rem;
+}
+
+.band .keys + p {
+    margin-top: 0;
+    color: var(--text);
+    font-size: .875rem;
+}
+
+/* The keys need a keyboard. Where the pointer cannot hover there is most likely none. */
+@media not (hover: hover) {
+    .band .keys {
+        display: none;
+    }
+}
+
+/* The old address of the tool */
+.moved {
+    padding: 2.5rem 0;
+}
+
+.moved p {
+    margin-top: .5rem;
 }
 
 #blazor-error-ui {
@@ -908,181 +1244,113 @@ footer {
     z-index: 3;
     inset: auto 0 0;
     display: none;
-    padding: 1rem var(--edge);
+    padding: .75rem 2rem;
     background: var(--error);
-    color: var(--paper);
+    color: var(--page);
 }
 
 #blazor-error-ui a {
     color: inherit;
 }
 
-:is(button, select, textarea, a, .server input):focus-visible, :is(.choice, .heads) :focus-visible + span {
-    outline: 3px solid var(--focus);
-    outline-offset: 2px;
-}
-
-/* Because the error bar is the error colour, its link's focus ring is the paper's. */
+/* Because the error bar is the error colour, its link's focus ring is the page's. */
 #blazor-error-ui a:focus-visible {
-    outline-color: var(--paper);
+    outline-color: var(--page);
 }
 
-.choice :focus-visible + span {
-    z-index: 1;
+/* One column of examples */
+@media (max-width: 64rem) {
+    .examples {
+        columns: auto;
+    }
 }
 
-.heads > .seam:focus-visible {
-    outline-offset: 3px;
-}
-
-/* On a narrow screen the copy goes under the English. */
-@media (max-width: 54rem) {
-    /* One half under the other: the English starts at the edge like the rest of the page. */
-    .example > .english {
-        align-items: flex-start;
-    }
-
-    .sheet {
-        background: none;
-    }
-
-    .sheet::before {
-        content: none;
-    }
-
-    .row {
-        display: block;
-    }
-
-    /* The heads stay side by side, a small copy of the two sheets. */
-    .heads {
-        display: grid;
-    }
-
-    .flipped {
-        background: none;
-    }
-
-    .english, .query, .about {
-        width: 100%;
-    }
-
-    .query {
-        background: var(--copy);
+/* One column for everything. The bar takes two lines: the name and the switch, then the links. */
+@media (max-width: 56rem) {
+    body {
+        padding: 0 1rem 1.5rem;
     }
 
     .bar {
-        gap: .35rem 1.5rem;
-        padding-top: .7rem;
-        padding-bottom: .6rem;
+        grid-template-columns: 1fr auto;
+        grid-template-areas: "mark theme" "nav nav";
+        padding: .25rem 0;
     }
 
-    .bar ul {
-        gap: .25rem 1.1rem;
+    .wordmark {
+        grid-area: mark;
+        justify-self: start;
     }
 
-    /* Short enough that the translator's box starts on the first screen of a phone. */
-    .intro {
-        padding: 1rem 0 .75rem;
-    }
-
-    h1 {
-        font-size: 1.75rem;
-    }
-
-    .lead {
-        margin-top: .6rem;
-        font-size: 1.0625rem;
-        line-height: 1.45;
-    }
-
-    .intro .about {
-        font-size: .9375rem;
-        line-height: 1.45;
-    }
-
-    .intro .about p + p {
-        margin-top: .5rem;
-    }
-
-    .translator {
-        scroll-margin-top: 0;
-    }
-
-    .translator > .row > :is(.english, .query) {
-        padding-top: .75rem;
-        padding-bottom: 1rem;
-    }
-
-    .echo, .editor textarea, .answer {
-        min-height: 6rem;
-    }
-
-    .answer {
-        min-height: 0;
-    }
-
-    .echo, .editor textarea {
-        font-size: 1.3125rem;
-    }
-
-    .example > *, .reading > * {
-        padding-top: .75rem;
-        padding-bottom: .75rem;
-    }
-
-    /* The halves of a row lie one under the other. The arrow sits where they meet, pointing down. */
-    .example > :has(> .seam), .reading > :has(> .seam) {
-        padding-top: 1.15rem;
-    }
-
-    span.seam.to-right, span.seam.to-left {
-        top: 0;
-        right: auto;
-        left: 50%;
-        transform: translate(-50%, -50%);
-    }
-
-    span.seam.to-right svg, span.seam.to-left svg {
-        rotate: 90deg;
-    }
-
-    .translator > .heads > :is(.english, .query) {
-        padding-top: 1rem;
-        padding-bottom: .5rem;
-    }
-
-    /* Room for "FHIR query" on a narrow phone and with larger text. */
-    .heads > .english, .heads.flipped > .query {
-        padding-right: 1.6rem;
-        padding-left: 1rem;
-    }
-
-    .heads > .query, .heads.flipped > .english {
-        padding-right: 1rem;
-        padding-left: 1.6rem;
-    }
-
-    .head-name, .heads label span {
-        padding-inline: .55rem;
-        letter-spacing: .03em;
-        white-space: nowrap;
-    }
-
-    .heads > .seam {
-        top: calc(1rem + 1.175rem);
-    }
-
-    .contents {
-        padding-top: 2rem;
-    }
-
-    .example:has(.phrase:hover), .reading:has(.phrase:hover) {
+    .bar .theme {
+        grid-area: theme;
+        padding-left: 0;
         background: none;
     }
 
-    .guide {
-        padding-top: 2.5rem;
+    .bar ul {
+        grid-area: nav;
+        justify-self: start;
+    }
+
+    .intro {
+        padding: 1.75rem 0 1.25rem;
+    }
+
+    h1 {
+        font-size: 1.4375rem;
+    }
+
+    #app > main {
+        display: block;
+    }
+
+    .work {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: none;
+    }
+
+    .box, .answer-side, .notes {
+        grid-area: auto;
+    }
+
+    .answer-side {
+        border-top: 1px solid var(--line);
+        border-left: 0;
+    }
+
+    .echo, .editor textarea {
+        min-height: 6.5rem;
+    }
+
+    .answer-side .query-text {
+        font-size: 1.125rem;
+    }
+
+    .answer {
+        font-size: 1.125rem;
+    }
+
+    #settings {
+        border-radius: 0;
+    }
+
+    #parameters {
+        margin-left: 0;
+        border-radius: 0 0 6px 6px;
+    }
+
+    :is(.examples, .recent ol) li {
+        flex-direction: column;
+        align-items: flex-start;
+    }
+
+    .examples :is(.shows, .tag) {
+        margin-left: 0;
+    }
+
+    .try {
+        margin-top: 2rem;
     }
 }
 
@@ -1091,7 +1359,11 @@ footer {
         transition: background-size .2s;
     }
 
-    .seam svg {
-        transition: rotate .2s ease;
+    .fold > summary::before {
+        transition: rotate .15s ease;
+    }
+
+    .bar .theme::after {
+        transition: background-position .15s ease;
     }
 }

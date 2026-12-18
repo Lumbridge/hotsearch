@@ -37,7 +37,7 @@
             @switch (result.Kind)
             {
                 case ResultKind.Done when sql:
-                    <div class="copy-block"><code class="query-text">@result.Query</code></div>
+                    <div class="copy-block"><code class="query-text sql">@result.Query</code></div>
                     <div class="actions">
                         @CopyButton(CopyKind.Query, "Copy SQL", true)
                     </div>
@@ -91,7 +91,7 @@
                 @if (sql && result.Query is not null)
                 {
                     <p class="caption">@Labels.Caption(Direction.ToQuery, QueryForm.Sql, _bench.Version)</p>
-                    <div class="copy-block"><code class="query-text">@result.Query</code></div>
+                    <div class="copy-block"><code class="query-text sql">@result.Query</code></div>
                     <div class="actions">
                         @CopyButton(CopyKind.Query, "Copy SQL", false)
                     </div>
@@ -127,7 +127,7 @@
                             <div class="copy-block">
                                 @if (sql)
                                 {
-                                    <code class="query-text">@reading.Query</code>
+                                    <code class="query-text sql">@reading.Query</code>
                                 }
                                 else
                                 {
@@ -155,9 +155,10 @@
 </section>
 
 @* Every setting, in a fold whose summary shows them. The fold is always in the page and never given its open
-   attribute: that way it stays open while a person types. *@
+   attribute: that way it stays open while a person types. The settings are at the end of the summary. A screen reader
+   hears them after a colon. *@
 <details class="fold" id="settings">
-    <summary>Settings: @Labels.Summary(_bench.Version, _bench.Form, ServerLabel, _bench.CheckGoogle, sql && _bench.SetupProblem is not null)</summary>
+    <summary>Settings<span class="unseen">: </span><span class="state">@Labels.Summary(_bench.Version, _bench.Form, ServerLabel, _bench.CheckGoogle, sql && _bench.SetupProblem is not null)</span></summary>
     <div class="fold-body">
         <fieldset class="group">
             <legend id="version-legend">FHIR version</legend>

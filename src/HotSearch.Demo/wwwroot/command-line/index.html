@@ -50,7 +50,7 @@
         <section id="both-ways" aria-labelledby="both-ways-title">
             <h2 id="both-ways-title">Both ways</h2>
             <p>Write what you want to find in quotes: hotsearch prints the FHIR search. Write <code>explain</code> and a search to get the search in English.</p>
-            <div class="run"><pre class="command"><code>hotsearch "patients named Smith born after 1980"</code></pre><pre class="printed query"><code>Patient?name=Smith&amp;birthdate=gt1980</code></pre></div>
+            <div class="run"><pre class="command"><code>hotsearch "patients named Smith born after 1980"</code></pre><pre class="printed query"><code><span class="path">Patient</span><span class="separator">?</span><wbr><span class="name">name</span><span class="separator">=</span><wbr><span class="value">Smith</span><span class="separator">&amp;</span><wbr><span class="name">birthdate</span><span class="separator">=</span><wbr><span class="prefix">gt</span><span class="value">1980</span></code></pre></div>
             <div class="run"><pre class="command"><code>hotsearch explain "Observation?patient=23&amp;_sort=-date"</code></pre><pre class="printed"><code>observations for patient 23, newest first</code></pre></div>
             <div class="run"><pre class="command"><code>hotsearch explain "Patient?_has:Observation:patient:code=http://loinc.org|8867-4"</code></pre><pre class="printed"><code>patients with an observation with code LOINC 8867-4</code></pre></div>
         </section>
@@ -96,15 +96,15 @@ ambiguous: The text has 2 readings. Say which is meant:
                 <dt><code>--help</code>, <code>--version</code></dt>
                 <dd>Show all the options and the version of hotsearch.</dd>
             </dl>
-            <div class="run"><pre class="command"><code>hotsearch --encoded 'patients named "Smith, John"'</code></pre><pre class="printed query"><code>Patient?name=Smith%5C%2C%20John</code></pre></div>
-            <div class="run"><pre class="command"><code>hotsearch --post "patients named Smith born after 1980"</code></pre><pre class="printed query"><code>POST Patient/_search
-name=Smith&amp;birthdate=gt1980</code></pre></div>
+            <div class="run"><pre class="command"><code>hotsearch --encoded 'patients named "Smith, John"'</code></pre><pre class="printed query"><code><span class="path">Patient</span><span class="separator">?</span><wbr><span class="name">name</span><span class="separator">=</span><wbr><span class="value">Smith%5C%2C%20John</span></code></pre></div>
+            <div class="run"><pre class="command"><code>hotsearch --post "patients named Smith born after 1980"</code></pre><pre class="printed query"><code><span class="path">POST Patient/_search</span><span class="separator">
+</span><wbr><span class="name">name</span><span class="separator">=</span><wbr><span class="value">Smith</span><span class="separator">&amp;</span><wbr><span class="name">birthdate</span><span class="separator">=</span><wbr><span class="prefix">gt</span><span class="value">1980</span></code></pre></div>
         </section>
 
         <section id="quoting" aria-labelledby="quoting-title">
             <h2 id="quoting-title">Quoting</h2>
             <p>Put the whole text in quotes. In bash, zsh and PowerShell, double quotes change a <code>$</code>. A text with a <code>$</code> or with double quotes in it goes in single quotes, which keep it as it is.</p>
-            <div class="run"><pre class="command"><code>hotsearch 'patients named "Smith, John"'</code></pre><pre class="printed query"><code>Patient?name=Smith\, John</code></pre></div>
+            <div class="run"><pre class="command"><code>hotsearch 'patients named "Smith, John"'</code></pre><pre class="printed query"><code><span class="path">Patient</span><span class="separator">?</span><wbr><span class="name">name</span><span class="separator">=</span><wbr><span class="value">Smith\, John</span></code></pre></div>
             <p>In Windows PowerShell 5.1, also put a backslash before each double quote inside: <code>'patients named \"Smith, John\"'</code>. In <code>cmd</code>, use double quotes and write each double quote inside twice: <code>"patients named ""Smith, John"""</code>. Put <code>--</code> before a text that starts with a dash.</p>
         </section>
 

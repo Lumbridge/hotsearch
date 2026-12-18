@@ -91,11 +91,11 @@ public sealed partial class CommandLinePageTests
         Assert.Equal(expected, code);
     }
 
-    // The text of the code in a match, as a browser shows it.
+    // The text of the code in a match, as a browser shows it. The tags that colour a printed query are left out.
     private static string Text(Match match)
     {
         Assert.True(match.Success);
-        return WebUtility.HtmlDecode(match.Groups[1].Value).TrimEnd('\n');
+        return WebUtility.HtmlDecode(Tag().Replace(match.Groups[1].Value, "")).TrimEnd('\n');
     }
 
     private static string ReadPage()
@@ -117,10 +117,13 @@ public sealed partial class CommandLinePageTests
     [GeneratedRegex("<pre class=\"command\"><code>(.*?)</code></pre>", RegexOptions.Singleline)]
     private static partial Regex Command();
 
-    // What a run prints: a query on the copy or English on paper.
+    // What a run prints: a query in colour or plain English.
     [GeneratedRegex("<pre class=\"printed(?: query)?\"><code>(.*?)</code></pre>", RegexOptions.Singleline)]
     private static partial Regex Printed();
 
     [GeneratedRegex("<pre class=\"terminal\"><code>(.*?)</code></pre>", RegexOptions.Singleline)]
     private static partial Regex Terminal();
+
+    [GeneratedRegex("<[^>]*>")]
+    private static partial Regex Tag();
 }

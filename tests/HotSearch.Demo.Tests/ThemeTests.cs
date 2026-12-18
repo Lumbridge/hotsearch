@@ -13,27 +13,28 @@ public partial class ThemeTests
     private const string Dark = "dark";
 
     // The stylesheets of the site.
-    private static readonly string[] Sheets = ["app.css", "tool/tool.css", "command-line/command-line.css"];
+    private static readonly string[] Sheets = ["app.css", "command-line/command-line.css"];
 
     // Text against its background, at 4.5:1.
     private static readonly (string Foreground, string Background)[] Text =
     [
-        ("ink", "paper"), ("ink-soft", "paper"), ("ink", "paper-marked"), ("ink-soft", "paper-marked"), ("ink", "field"),
-        ("ink-soft", "copy"), ("carbon", "copy"), ("error-strong", "copy"), ("warning-strong", "copy"),
-        ("carbon", "copy-marked"), ("carbon", "copy-field"),
-        ("error", "paper"), ("warning", "paper"), ("note", "paper"), ("error-strong", "paper"),
-        ("paper", "ink"), ("paper", "carbon"), ("paper", "error"),
-        ("placeholder", "field"), ("copy-placeholder", "copy-field"),
-        ("carbon", "paper"), ("error", "paper-marked"), ("warning", "paper-marked"), ("note", "paper-marked"),
-        ("error-strong", "copy-marked"), ("warning-strong", "copy-marked"),
+        // Words, links and placeholders: on the page, in a pane, in a status line and in a row under the pointer.
+        .. Each(["text", "muted", "faint", "link"], ["page", "pane", "bar", "hover"]),
+        // The colours of a query: in the answer's pane, in a code block and in a row of examples.
+        .. Each(["path", "name", "value", "prefix"], ["page", "pane", "bar", "hover"]),
+        // Messages: in the notes, in the answer's status line and in Settings.
+        .. Each(["error", "warning", "note"], ["page", "pane", "bar"]),
+        // The filled button and the chosen part of a choice. The error bar.
+        ("button-text", "button"), ("button-text", "button-hover"), ("page", "error"),
     ];
 
-    // Marks that are not text, at 3:1: the focus ring, and the underlines that mark a problem in the box.
+    // Marks that are not text, at 3:1: the focus ring, the underlines that mark a problem in the box and the edge of
+    // a field.
     private static readonly (string Foreground, string Background)[] Marks =
     [
-        ("focus", "paper"), ("focus", "copy"),
-        ("error", "field"), ("warning-mark", "field"), ("note", "field"),
-        ("error", "copy-field"), ("warning-mark", "copy-field"), ("note", "copy-field"),
+        .. Each(["focus"], ["page", "pane", "bar", "hover"]),
+        .. Each(["error", "warning", "note"], ["pane"]),
+        .. Each(["field-line"], ["page", "pane"]),
     ];
 
     [Fact]
@@ -130,6 +131,10 @@ public partial class ThemeTests
 
         return pairs;
     }
+
+    // Each colour on each background.
+    private static IEnumerable<(string Foreground, string Background)> Each(string[] foregrounds, string[] backgrounds) =>
+        foregrounds.SelectMany(f => backgrounds.Select(b => (f, b)));
 
     // The colours of a palette, by name without the dashes.
     private static Dictionary<string, string> Palette(string theme) =>

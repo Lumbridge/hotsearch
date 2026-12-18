@@ -1,11 +1,13 @@
 @* Messages about the text, each with the words it is about and the suggestions that work. A suggestion is a quiet
-   button at the end of its message. *@
+   button at the end of its message. A mark before a message shows its kind: a cross for an error, a triangle for a
+   warning and an i for a note. *@
 @if (Items.Count > 0)
 {
     <ul class="messages">
         @foreach (var item in Items)
         {
             <li class="@item.Message.Severity.ToString().ToLowerInvariant()">
+                <svg class="icon" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false">@Icon(item.Message.Severity)</svg>
                 <p><strong>@item.Message.Severity</strong>@About(item)@item.Message.Text@foreach (var fix in item.Fixes.Take(4))
                     {
                         @(" ")
@@ -24,6 +26,17 @@
     /// <summary>Called with the new text when a suggestion is used.</summary>
     [Parameter]
     public EventCallback<string> OnFix { get; set; }
+
+    // The mark of a kind of message, drawn in the colour of the text around it.
+    private static RenderFragment Icon(Severity severity) => severity switch
+    {
+        Severity.Error =>
+            @<g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="8" cy="8" r="6.25" /><path d="m5.9 5.9 4.2 4.2m0-4.2-4.2 4.2" /></g>,
+        Severity.Warning =>
+            @<g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.1 14.4 13.4H1.6Z" /><path d="M8 6.6v3.1" /><circle cx="8" cy="11.5" r=".85" fill="currentColor" stroke="none" /></g>,
+        _ =>
+            @<g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="8" cy="8" r="6.25" /><path d="M8 7.25v4" /><circle cx="8" cy="4.9" r=".9" fill="currentColor" stroke="none" /></g>,
+    };
 
     // Many messages already name the words. A quote would then say them twice.
     private static string About(ShownMessage item) =>
