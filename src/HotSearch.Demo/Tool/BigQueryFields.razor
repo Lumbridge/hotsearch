@@ -13,7 +13,7 @@
 </label>
 
 <p class="field">
-    <label for="mappings-file">Column mappings, from a file</label>
+    <label for="mappings-file">Column mappings</label>
     <InputFile id="mappings-file" accept=".json,application/json" OnChange='e => ReadFileAsync(e, OnMappings, "mappings")' />
 </p>
 <p class="field">
@@ -23,7 +23,7 @@
 </p>
 
 <p class="field">
-    <label for="columns-file">Column list, from a file</label>
+    <label for="columns-file">Column list</label>
     <InputFile id="columns-file" accept=".csv,.json,.txt,text/plain,text/csv,application/json" OnChange='e => ReadFileAsync(e, OnColumns, "column list")' />
 </p>
 <p class="field">
@@ -38,11 +38,11 @@
 }
 else if (Mappings.Length > 0 || Columns.Length > 0)
 {
-    <p class="loaded" role="status">The SQL uses @(Mappings.Length > 0 ? "your mappings" : "")@(Mappings.Length > 0 && Columns.Length > 0 ? " and " : "")@(Columns.Length > 0 ? "your column list" : "").</p>
+    <p class="loaded" role="status">Using your @(Mappings.Length == 0 ? "column list" : Columns.Length == 0 ? "mappings" : "mappings and column list").</p>
 }
 @if (KeptOnlyHere)
 {
-    <p>This browser could not keep all of it. It is used until you close or reload the page.</p>
+    <p>Some of it is kept for this visit only.</p>
 }
 
 <div class="actions">
@@ -126,7 +126,7 @@ else if (Mappings.Length > 0 || Columns.Length > 0)
         }
         catch (IOException)
         {
-            _fileProblem = $"The {what} file is larger than 20 MB or could not be read.";
+            _fileProblem = $"Could not read the {what} file (20 MB at most).";
             return;
         }
 

@@ -34,22 +34,22 @@
 
     <header class="intro">
         <h1>Hotsearch on the command line</h1>
-        <p class="lead">The same translator in a terminal. It turns plain English into a FHIR search and reads a search back in English. It only writes the search. It never connects to a FHIR server.</p>
-        <p>It needs .NET 10 on Windows, macOS or Linux. On Windows you can also download a version that runs without .NET.</p>
+        <p class="lead">The same translator in a terminal. It writes the search. It never connects to a server.</p>
+        <p>It needs .NET 10. A Windows download runs without it.</p>
     </header>
 
     <main class="doc">
         <section id="install" aria-labelledby="install-title">
             <h2 id="install-title">Install</h2>
-            <p>Hotsearch is the .NET tool <a href="https://www.nuget.org/packages/HotSearch.Cli">HotSearch.Cli</a>. Install it with:</p>
+            <p>Install the .NET tool <a href="https://www.nuget.org/packages/HotSearch.Cli">HotSearch.Cli</a>:</p>
             <pre class="shell"><code>dotnet tool install --global HotSearch.Cli</code></pre>
-            <p>The tool goes in <code>~/.dotnet/tools</code> (on Windows, <code>%USERPROFILE%\.dotnet\tools</code>). That folder must be on the PATH. To update it, run <code>dotnet tool update --global HotSearch.Cli</code>. To remove it, run <code>dotnet tool uninstall --global HotSearch.Cli</code>.</p>
-            <p>On Windows without .NET, download <code>hotsearch-&lt;version&gt;-win-x64.zip</code> from the <a href="https://github.com/Lumbridge/hotsearch/releases">releases on GitHub</a> (<code>-win-arm64.zip</code> for an Arm computer). Unzip it and run <code>hotsearch.exe</code>.</p>
+            <p><code>~/.dotnet/tools</code> (on Windows <code>%USERPROFILE%\.dotnet\tools</code>) must be on the PATH. Write <code>update</code> or <code>uninstall</code> in place of <code>install</code> to update or remove it.</p>
+            <p>Without .NET on Windows, unzip <code>hotsearch-&lt;version&gt;-win-x64.zip</code> (<code>-win-arm64.zip</code> on Arm) from the <a href="https://github.com/Lumbridge/hotsearch/releases">releases</a>. Run <code>hotsearch.exe</code>.</p>
         </section>
 
         <section id="both-ways" aria-labelledby="both-ways-title">
             <h2 id="both-ways-title">Both ways</h2>
-            <p>Write what you want to find in quotes: hotsearch prints the FHIR search. Write <code>explain</code> and a search to get the search in English.</p>
+            <p>Put English in quotes to get the search. Put <code>explain</code> before a search to read it.</p>
             <div class="run"><pre class="command"><code>hotsearch "patients named Smith born after 1980"</code></pre><pre class="printed query"><code><span class="path">Patient</span><span class="separator">?</span><wbr><span class="name">name</span><span class="separator">=</span><wbr><span class="value">Smith</span><span class="separator">&amp;</span><wbr><span class="name">birthdate</span><span class="separator">=</span><wbr><span class="prefix">gt</span><span class="value">1980</span></code></pre></div>
             <div class="run"><pre class="command"><code>hotsearch explain "Observation?patient=23&amp;_sort=-date"</code></pre><pre class="printed"><code>observations for patient 23, newest first</code></pre></div>
             <div class="run"><pre class="command"><code>hotsearch explain "Patient?_has:Observation:patient:code=http://loinc.org|8867-4"</code></pre><pre class="printed"><code>patients with an observation with code LOINC 8867-4</code></pre></div>
@@ -57,7 +57,7 @@
 
         <section id="more-than-one-meaning" aria-labelledby="more-than-one-meaning-title">
             <h2 id="more-than-one-meaning-title">More than one meaning</h2>
-            <p>Hotsearch prints each search that the sentence can mean, each with English that means only that one. It does not choose: it exits with 2. Run it again with the English you meant.</p>
+            <p>It prints every meaning and exits with 2. Run it again with the English you meant.</p>
             <pre class="terminal"><code>$ hotsearch "patients born after 01/02/1980"
 ambiguous: The text has 2 readings. Say which is meant:
   1. Patient?birthdate=gt1980-02-01
@@ -74,27 +74,27 @@ ambiguous: The text has 2 readings. Say which is meant:
 
         <section id="other-commands" aria-labelledby="other-commands-title">
             <h2 id="other-commands-title">Other commands</h2>
-            <p>With no text, <code>hotsearch</code> asks for one text on each line and answers each one until you write <code>exit</code>. A line that starts with <code>explain</code> gives a search in English.</p>
-            <p><code>hotsearch params Patient</code> lists the search parameters of a type of resource: each one's name, its kind and what it searches.</p>
-            <p><code>hotsearch sql</code> writes BigQuery SQL. The <a href="bigquery/index.html">BigQuery page</a> shows how.</p>
+            <p>With no text, <code>hotsearch</code> answers one line at a time until you write <code>exit</code>. Start a line with <code>explain</code> to read a search.</p>
+            <p><code>hotsearch params Patient</code> lists the search parameters of a type.</p>
+            <p><code>hotsearch sql</code> writes <a href="bigquery/index.html">BigQuery SQL</a>.</p>
         </section>
 
         <section id="options" aria-labelledby="options-title">
             <h2 id="options-title">Options</h2>
-            <p>The options can go before or after the text.</p>
+            <p>Options go before or after the text.</p>
             <dl>
                 <dt><code>--fhir stu3</code>, <code>--fhir r4</code>, <code>--fhir r5</code></dt>
-                <dd>The version of FHIR. The default is R4.</dd>
+                <dd>The FHIR version. R4 by default.</dd>
                 <dt><code>--encoded</code></dt>
-                <dd>Prints the search with every value percent-encoded, ready to send.</dd>
+                <dd>Percent-encodes every value.</dd>
                 <dt><code>--post</code></dt>
-                <dd>Prints a POST <code>_search</code>: the path, a new line and the form body.</dd>
+                <dd>Prints a POST <code>_search</code>. The form body is on the second line.</dd>
                 <dt><code>--server metadata.json</code></dt>
-                <dd>Checks the search against the capability statement of a server: the answer to <code>GET [base]/metadata</code>, saved as a file.</dd>
+                <dd>Checks the search against a server&rsquo;s capability statement (<code>GET [base]/metadata</code> saved as a file).</dd>
                 <dt><code>--server google</code></dt>
-                <dd>Checks the search against the Google Cloud Healthcare API. <code>--server</code> can be given twice, to check against both.</dd>
+                <dd>Checks the search against the Google Cloud Healthcare API. Give <code>--server</code> twice to check both.</dd>
                 <dt><code>--help</code>, <code>--version</code></dt>
-                <dd>Show all the options and the version of hotsearch.</dd>
+                <dd>Show the options or the version.</dd>
             </dl>
             <div class="run"><pre class="command"><code>hotsearch --encoded 'patients named "Smith, John"'</code></pre><pre class="printed query"><code><span class="path">Patient</span><span class="separator">?</span><wbr><span class="name">name</span><span class="separator">=</span><wbr><span class="value">Smith%5C%2C%20John</span></code></pre></div>
             <div class="run"><pre class="command"><code>hotsearch --post "patients named Smith born after 1980"</code></pre><pre class="printed query"><code><span class="path">POST Patient/_search</span><span class="separator">
@@ -103,21 +103,21 @@ ambiguous: The text has 2 readings. Say which is meant:
 
         <section id="quoting" aria-labelledby="quoting-title">
             <h2 id="quoting-title">Quoting</h2>
-            <p>Put the whole text in quotes. In bash, zsh and PowerShell, double quotes change a <code>$</code>. A text with a <code>$</code> or with double quotes in it goes in single quotes, which keep it as it is.</p>
+            <p>Quote the whole text. Use single quotes for a text with a <code>$</code> or a double quote in it.</p>
             <div class="run"><pre class="command"><code>hotsearch 'patients named "Smith, John"'</code></pre><pre class="printed query"><code><span class="path">Patient</span><span class="separator">?</span><wbr><span class="name">name</span><span class="separator">=</span><wbr><span class="value">Smith\, John</span></code></pre></div>
-            <p>In Windows PowerShell 5.1, also put a backslash before each double quote inside: <code>'patients named \"Smith, John\"'</code>. In <code>cmd</code>, use double quotes and write each double quote inside twice: <code>"patients named ""Smith, John"""</code>. Put <code>--</code> before a text that starts with a dash.</p>
+            <p>Windows PowerShell 5.1 also needs a backslash before each inner double quote: <code>'patients named \"Smith, John\"'</code>. In <code>cmd</code>, use double quotes and double each inner one: <code>"patients named ""Smith, John"""</code>. Put <code>--</code> before a text that starts with a dash.</p>
         </section>
 
         <section id="output-and-exit-codes" aria-labelledby="output-and-exit-codes-title">
             <h2 id="output-and-exit-codes-title">Output and exit codes</h2>
-            <p>The search (or the English of <code>explain</code>) goes to standard output, where a file or another program can take it. Messages go to standard error.</p>
+            <p>The answer goes to standard output. Messages go to standard error.</p>
             <dl>
                 <dt><code>0</code></dt>
-                <dd>A search or the English of a search.</dd>
+                <dd>An answer.</dd>
                 <dt><code>1</code></dt>
-                <dd>One of these: the text is not understood; a search has an error or no English; an argument is wrong, such as words that are not in quotes.</dd>
+                <dd>An error.</dd>
                 <dt><code>2</code></dt>
-                <dd>The text has more than one meaning.</dd>
+                <dd>More than one meaning.</dd>
             </dl>
             <pre class="terminal"><code>$ hotsearch "the weather tomorrow"
 error: "the" is not a resource type. Start with what to find, such as patients or observations.

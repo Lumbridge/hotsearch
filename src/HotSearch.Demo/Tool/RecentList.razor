@@ -9,7 +9,7 @@
                 <li><button type="button" class="phrase @(item.Direction == Direction.ToEnglish ? "as-query" : null)" @onclick="() => OnPick.InvokeAsync(item)">@item.Text</button></li>
             }
         </ol>
-        <p class="aside">Gone when you close or reload the page. <button type="button" class="link" @onclick="() => OnClear.InvokeAsync()">Clear the list</button></p>
+        <p class="aside"><button type="button" class="link" @onclick="() => OnClear.InvokeAsync()">Clear the list</button></p>
     </section>
 }
 

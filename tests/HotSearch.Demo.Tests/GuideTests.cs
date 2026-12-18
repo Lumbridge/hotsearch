@@ -107,9 +107,9 @@ public class GuideTests
 
         Assert.Contains(Of("a warning").Messages, m => m.Message.Severity == Severity.Warning);
         Assert.Equal(2, Of("two meanings").Readings.Count);
-        Assert.NotEmpty(Of("a slip with a fix").Messages[0].Fixes);
+        Assert.NotEmpty(Of("a typo").Messages[0].Fixes);
         Assert.Equal(Direction.ToEnglish, Guide.Try.Single(e => e.Shows == "read a query").Direction);
-        Assert.Equal("breakdown-needs-sql", Of("needs BigQuery SQL").Messages[0].Message.Code);
+        Assert.Equal("breakdown-needs-sql", Of("BigQuery SQL").Messages[0].Message.Code);
     }
 
     [Fact]

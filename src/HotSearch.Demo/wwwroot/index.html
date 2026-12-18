@@ -35,45 +35,45 @@
 
     <header class="intro">
         <h1>Plain English to FHIR search and back</h1>
-        <p class="lead">Write what you want from a FHIR server and get the search for it. Paste a search to read it in English. It runs in your browser.</p>
+        <p class="lead">Type what you want. Get the query. Paste a query to read it.</p>
     </header>
 
     <div id="app">
         <div class="loading">
-            <p>Loading the translator. It is about 3 MB. Your browser keeps it for next time.</p>
+            <p>Loading the translator (about 3 MB).</p>
             <div class="loading-bar"></div>
-            <noscript><p>The translator needs JavaScript, which is turned off in this browser.</p></noscript>
+            <noscript><p>The translator needs JavaScript.</p></noscript>
         </div>
     </div>
 
     <section class="limits" aria-labelledby="limits">
         <h2 id="limits">What it leaves to you</h2>
         <ul>
-            <li>There are no results here: running the search is up to you.</li>
-            <li>It does not know medical terms. Give the code for a condition or a test, not its name.</li>
-            <li>Dates such as &ldquo;in the last 7 days&rdquo; use the date on your device.</li>
-            <li>A server can support less than FHIR allows. Try a search on yours before you rely on it.</li>
+            <li>It writes the search. You run it.</li>
+            <li>Give codes, not medical terms.</li>
+            <li>&ldquo;In the last 7 days&rdquo; uses your device&rsquo;s date.</li>
+            <li>Servers may support less than FHIR allows. Test on yours.</li>
         </ul>
     </section>
 
     <section class="elsewhere" aria-labelledby="elsewhere">
-        <h2 id="elsewhere">Use it in your code or a terminal</h2>
-        <p>In .NET, add the package <a href="https://www.nuget.org/packages/HotSearch">HotSearch</a>:</p>
+        <h2 id="elsewhere">Use it elsewhere</h2>
+        <p>The <a href="https://www.nuget.org/packages/HotSearch">.NET package</a>:</p>
         <pre class="shell"><code>dotnet add package HotSearch</code></pre>
-        <p>In a terminal, install the tool that the <a href="command-line/index.html">command line page</a> describes:</p>
+        <p>The <a href="command-line/index.html">command line tool</a>:</p>
         <pre class="shell"><code>dotnet tool install --global HotSearch.Cli</code></pre>
-        <p>The <a href="bigquery/index.html">BigQuery page</a> shows the SQL it writes for FHIR data in BigQuery.</p>
+        <p>It writes <a href="bigquery/index.html">BigQuery SQL</a> too.</p>
     </section>
 
     <footer class="band">
         <p class="keys"><kbd>/</kbd> goes to the box. <kbd>Esc</kbd> clears it. <kbd>Ctrl+Enter</kbd> copies. <kbd>Alt+1</kbd> to <kbd>Alt+9</kbd> picks a meaning.</p>
-        <p>What you type is gone when you close or reload the page. Settings are kept in this browser until you forget them.</p>
+        <p>Everything stays on your machine.</p>
         <p>FHIR is a registered trademark of HL7. HL7 does not endorse this project.</p>
     </footer>
 
     <div id="blazor-error-ui" role="alert">
-        The translator stopped because of a fault in this page.
-        <a href="." class="reload">Load the page again</a>
+        The translator stopped.
+        <a href="." class="reload">Reload</a>
     </div>
 
     <script src="app.js"></script>

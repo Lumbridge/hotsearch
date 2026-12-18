@@ -19,8 +19,8 @@
         @if (_text.Length > 0)
         {
             <p class="box-line">
-                <span class="read-as">@(toQuery ? "Read as English." : "Read as a query.")</span>
-                <button type="button" class="link" @onclick="ReadOther">@(toQuery ? "Read it as a query instead" : "Read it as English instead")</button>
+                <span class="read-as">@(toQuery ? "Reading as English" : "Reading as a query")</span>
+                <button type="button" class="link" @onclick="ReadOther">@(toQuery ? "Read as a query" : "Read as English")</button>
                 <button type="button" class="link" data-key="clear" aria-keyshortcuts="Escape" @onclick="Clear">Clear</button>
             </p>
         }
@@ -39,11 +39,11 @@
                 case ResultKind.Done when sql:
                     <div class="copy-block"><code class="query-text sql">@result.Query</code></div>
                     <div class="actions">
-                        @CopyButton(CopyKind.Query, "Copy SQL", true)
+                        @CopyButton(CopyKind.Query, "Copy", true)
                     </div>
                     @if (string.IsNullOrWhiteSpace(_bench.Dataset))
                     {
-                        <p class="hint"><button type="button" class="link" @onclick="AddDatasetAsync">Add your dataset</button> to write its name in the SQL.</p>
+                        <p class="hint"><button type="button" class="link" @onclick="AddDatasetAsync">Add your dataset</button></p>
                     }
                     break;
                 case ResultKind.Done when result.Search is not null:
@@ -51,7 +51,7 @@
                     <div class="actions">
                         @if (_address is null)
                         {
-                            @CopyButton(CopyKind.Query, "Copy query", true)
+                            @CopyButton(CopyKind.Query, "Copy", true)
                         }
                         else
                         {
@@ -59,14 +59,14 @@
                             @CopyButton(CopyKind.Curl, "Copy curl", false)
                             @CopyButton(CopyKind.Query, "Copy query", false)
                         }
-                        <button type="button" @onclick="Swap">Edit this query</button>
+                        <button type="button" @onclick="Swap">Edit<span class="unseen"> the query</span></button>
                     </div>
                     break;
                 case ResultKind.Ambiguous:
-                    <p class="answer none">This can mean @result.Readings.Count things. Pick the one you mean.</p>
+                    <p class="answer none">This can mean @result.Readings.Count things. Pick one.</p>
                     break;
                 case ResultKind.Failed:
-                    <p class="answer none">@(sql ? "No SQL. The error says why." : "No query. The error says why.")</p>
+                    <p class="answer none">@(sql ? "No SQL." : "No query.")</p>
                     @if (_bench.NeedsSql)
                     {
                         <p class="hint"><button type="button" class="link" @onclick="() => SetFormAsync(QueryForm.Sql)">Show the BigQuery SQL</button></p>
@@ -85,7 +85,7 @@
                 <p class="answer">@english</p>
                 <div class="actions">
                     @CopyButton(CopyKind.English, "Copy", true)
-                    <button type="button" @onclick="Swap">Edit it in English</button>
+                    <button type="button" @onclick="Swap">Edit<span class="unseen"> the English</span></button>
                 </div>
                 @* With SQL chosen, the SQL of the query follows its English. *@
                 @if (sql && result.Query is not null)
@@ -102,8 +102,8 @@
                 <p class="answer none">@(result.Kind switch
                 {
                     ResultKind.Empty => "The English shows here.",
-                    ResultKind.Failed => "No English. The error says why.",
-                    ResultKind.Ambiguous => $"This can mean {result.Readings.Count} things. Pick the one you mean.",
+                    ResultKind.Failed => "No English.",
+                    ResultKind.Ambiguous => $"This can mean {result.Readings.Count} things. Pick one.",
                     _ => "No English says exactly this.",
                 })</p>
             }
@@ -192,7 +192,7 @@
 
         <fieldset class="group">
             <legend>Your server</legend>
-            <p>Add your server's address to copy a URL or a curl command. Add its capability statement to check each query against it.</p>
+            <p>The address lets you copy a URL or curl command. The capability statement checks each query.</p>
             <ServerFields AddressText="@_addressText" Address="@_address" AddressProblem="@_addressProblem" Statement="_statement"
                           AddressOnlyHere="_addressOnlyHere" StatementProblem="@_statementProblem" KeptOnlyHere="_statementOnlyHere"
                           Google="_bench.CheckGoogle"
@@ -203,7 +203,7 @@
         {
             <fieldset class="group">
                 <legend>BigQuery</legend>
-                <p>The <a href="bigquery/index.html">BigQuery page</a> says which tables the SQL reads and what each field does.</p>
+                <p>The <a href="bigquery/index.html">BigQuery page</a> explains these.</p>
                 <BigQueryFields Dataset="@_bench.Dataset" Placeholder="@Workbench.ExampleDataset" Mappings="@_bench.MappingsJson"
                                 Columns="@_bench.ColumnsText" Stream="_bench.Stream" OnStream="SetStreamAsync" Problem="@_bench.SetupProblem"
                                 KeptOnlyHere="_sqlNotKept.Count > 0"
@@ -211,7 +211,6 @@
             </fieldset>
         }
 
-        <p class="aside">These settings are kept in this browser until you forget them.</p>
     </div>
 </details>
 
@@ -351,11 +350,11 @@
     {
         if (result.Kind == ResultKind.Ambiguous && (_bench.Server is not null || _bench.CheckGoogle))
         {
-            <p class="check">Pick a meaning first. Then that query is checked against @CheckedNames.</p>
+            <p class="check">Pick a meaning to check it against @CheckedNames.</p>
         }
         else if (result.ServerChecked && result.ServerMessages.Count == 0)
         {
-            <p class="check">As far as Hotsearch knows, @CheckedNames @(_bench.Server is not null && _bench.CheckGoogle ? "support" : "supports") everything in this query.</p>
+            <p class="check">Checked against @CheckedNames. No problems found.</p>
         }
         else if (result.ServerChecked)
         {

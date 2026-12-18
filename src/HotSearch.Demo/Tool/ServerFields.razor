@@ -12,15 +12,15 @@
 }
 else if (AddressOnlyHere)
 {
-    <p>This browser could not keep the address. It is used until you close or reload the page.</p>
+    <p>Kept for this visit only.</p>
 }
 @if (Address is not null)
 {
-    <p><a href="@($"{Address}/metadata?_format=json")" target="_blank" rel="noopener noreferrer">Open the statement</a> in a new tab, to save it.</p>
+    <p><a href="@($"{Address}/metadata?_format=json")" target="_blank" rel="noopener noreferrer">Open its statement<span class="away" aria-hidden="true">&#8599;</span><span class="unseen"> (in a new tab)</span></a> to save it.</p>
 }
 
 <p class="field">
-    <label for="statement-file">Capability statement, from a file</label>
+    <label for="statement-file">Capability statement</label>
     <InputFile id="statement-file" accept=".json,application/json,application/fhir+json" OnChange="ReadFileAsync" />
 </p>
 @* A pasted statement is read at the change event, when the box loses the focus. The box is then emptied: a statement can
@@ -39,7 +39,7 @@ else if (AddressOnlyHere)
         @((_fileProblem ?? StatementProblem) is null ? "Checking" : "Still checking") against @Statement.Name@(Statement.FhirVersion is { } version ? $", FHIR {version}" : "").
         @if (KeptOnlyHere)
         {
-            <text> This browser could not keep it. It is used until you close or reload the page.</text>
+            <text> Kept for this visit only.</text>
         }
     </p>
 }
@@ -117,7 +117,7 @@ else if (AddressOnlyHere)
         }
         catch (IOException)
         {
-            _fileProblem = "The file is larger than 20 MB or could not be read.";
+            _fileProblem = "Could not read the file (20 MB at most).";
             return;
         }
 

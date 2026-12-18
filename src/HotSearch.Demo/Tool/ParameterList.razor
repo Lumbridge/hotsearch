@@ -31,14 +31,10 @@
             <label for="parameter-filter">Filter</label>
             <input id="parameter-filter" type="search" spellcheck="false" value="@_filter" @oninput="e => _filter = (string?)e.Value ?? string.Empty" />
         </p>
-        @if (Type is null || all is null)
-        {
-            <p class="aside">The parameters of the type that you search for show here.</p>
-        }
-        else
+        @if (Type is not null && all is not null)
         {
             var shown = all.Where(Matches).ToList();
-            <p class="aside">@Count(shown.Count, all.Count) of @Type in @Version.ToString().ToUpperInvariant().@(Statement is null ? "" : " Marked by what your server's statement lists.")</p>
+            <p class="aside">@Count(shown.Count, all.Count) in @Version.ToString().ToUpperInvariant().</p>
             <ul>
                 @foreach (var parameter in shown)
                 {
@@ -95,7 +91,7 @@
     }
 
     private static string Count(int shown, int all) =>
-        shown == all ? $"{all} parameters" : $"{shown} of the {all} parameters";
+        shown == all ? $"{all} parameters" : $"{shown} of {all} parameters";
 
     private bool Matches(ParameterDefinition parameter) =>
         _filter.Trim() is not { Length: > 0 } filter

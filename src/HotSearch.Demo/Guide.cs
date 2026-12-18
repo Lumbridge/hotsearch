@@ -53,20 +53,20 @@ public static class Guide
     /// <summary>The short list under the translator: one example for each thing that Hotsearch does.</summary>
     public static IReadOnlyList<GuideExample> Try { get; } =
     [
-        new("conditions with code SNOMED 44054006", "Condition?code=http://snomed.info/sct|44054006", Shows: "a coded search"),
+        new("conditions with code SNOMED 44054006", "Condition?code=http://snomed.info/sct|44054006", Shows: "coded search"),
         new("observations for patients named Smith", "Observation?patient.name=Smith", Shows: "linked records"),
         new("patients born after 01/02/1980", "2 readings", Shows: "two meanings"),
         new("patients with gender male or born after 1980", "Patient?_filter=gender eq male or birthdate gt 1980", Shows: "a warning"),
-        new("pateints named Smith", "unknown-resource", Shows: "a slip with a fix"),
-        new("diabetic patients", "unknown-word", Shows: "names are not codes"),
+        new("pateints named Smith", "unknown-resource", Shows: "a typo"),
+        new("diabetic patients", "unknown-word", Shows: "needs a code"),
         new("Patient?gender=female&birthdate=ge1980&birthdate=le1990", "female patients born between 1980 and 1990", ToEnglish, Shows: "read a query"),
-        new("how many patients by gender", "breakdown-needs-sql", Shows: "needs BigQuery SQL"),
+        new("how many patients by gender", "breakdown-needs-sql", Shows: "BigQuery SQL"),
     ];
 
     /// <summary>The other examples, in groups. They are closed under the Try list.</summary>
     public static IReadOnlyList<GuideGroup> More { get; } =
     [
-        new("Find records and follow links",
+        new("Find records",
         [
             new("medication requests with status active or completed", "MedicationRequest?status=active,completed"),
             new("encounters for patient 23 from 2024-01-01 to 2024-06-30", "Encounter?patient=23&date=ge2024-01-01&date=le2024-06-30"),
@@ -76,7 +76,7 @@ public static class Guide
             new("observations with component code LOINC 8480-6 and component value over 140", "Observation?component-code-value-quantity=http://loinc.org|8480-6$gt140"),
             new("procedures in the record of patient 23", "Patient/23/Procedure"),
         ]),
-        new("Choose what comes back",
+        new("What comes back",
         [
             new("patients named Smith including their encounters", "Patient?name=Smith&_revinclude=Encounter:patient"),
             new("diagnostic reports for patient 23 including the performer", "DiagnosticReport?patient=23&_include=DiagnosticReport:performer"),
@@ -84,7 +84,7 @@ public static class Guide
             new("how many patients named Smith", "Patient?name=Smith&_summary=count"),
             new("patients only identifier and name", "Patient?_elements=identifier,name"),
         ]),
-        new("Meanings, warnings and errors",
+        new("Meanings and messages",
         [
             new("encounters with a condition", "3 readings"),
             new("observations for patients named Smith with identifier X", "2 readings"),
@@ -101,7 +101,7 @@ public static class Guide
             new("Patient?_has:Observation:patient:code=http://loinc.org|8867-4&birthdate=gt1980", "patients with an observation with code LOINC 8867-4, and born after 1980", ToEnglish),
             new("Observation?patient=23&_sort=-date&_count=5", "observations for patient 23, newest first, 5 per page", ToEnglish),
         ]),
-        new("Other versions and servers",
+        new("Versions and servers",
         [
             new("medication requests including the medication then including their manufacturer", "MedicationRequest?_include=MedicationRequest:medication&_include:recurse=Medication:manufacturer", Version: FhirVersion.Stu3),
             new("patients named Smith at most 500 in total", "Patient?name=Smith&_maxresults=500", Version: FhirVersion.R5),

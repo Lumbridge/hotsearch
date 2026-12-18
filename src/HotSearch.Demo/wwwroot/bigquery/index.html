@@ -34,44 +34,44 @@
 
     <header class="intro">
         <h1>Hotsearch for BigQuery</h1>
-        <p class="lead">It turns plain English or a FHIR search into SQL for the FHIR tables that the Google Cloud Healthcare API exports to BigQuery. The SQL is one SELECT over a FHIR STU3, R4 or R5 export.</p>
+        <p class="lead">It turns English or a FHIR search into one SQL SELECT. The SQL reads the FHIR STU3, R4 or R5 tables that the Google Cloud Healthcare API exports to BigQuery.</p>
     </header>
 
     <main class="doc">
         <section id="from-english-to-sql" aria-labelledby="from-english-to-sql-title">
             <h2 id="from-english-to-sql-title">From English to SQL</h2>
-            <p>Write what you want to find. The examples use the dataset <code>my-project.fhir_export</code>.</p>
+            <p>The examples use the dataset <code>my-project.fhir_export</code>.</p>
             <div class="pair"><p class="english">how many patients</p><pre class="printed query"><code>SELECT COUNT(*) AS count
 FROM `my-project.fhir_export.Patient` AS t</code></pre></div>
             <div class="pair"><p class="english">conditions with code SNOMED 44054006</p><pre class="printed query"><code>SELECT t.*
 FROM `my-project.fhir_export.Condition` AS t
 WHERE EXISTS (SELECT 1 FROM UNNEST(t.code.coding) AS c1 WHERE c1.system = 'http://snomed.info/sct' AND c1.code = '44054006')</code></pre></div>
             <p>A link between two types becomes an <code>IN (SELECT ...)</code> over the second table.</p>
-            <p>Add <code>by</code> and a part of the record to count in groups. Date parts such as <code>by month</code> work too. The SQL has a <code>GROUP BY</code>.</p>
+            <p>Add <code>by</code> and a field to count in groups. Date parts such as <code>by month</code> work too.</p>
             <div class="pair"><p class="english">how many patients by gender</p><pre class="printed query"><code>SELECT
   t.gender AS gender,
   COUNT(DISTINCT t.id) AS count
 FROM `my-project.fhir_export.Patient` AS t
 GROUP BY 1
 ORDER BY 1 ASC NULLS LAST</code></pre></div>
-            <p>A record counts once in each group it belongs to. A record with no value for the group is in a row of its own.</p>
-            <p>An average, a smallest or a largest value works too. A measure of a part, such as one reading of a blood pressure panel, takes only the parts that a condition picks out.</p>
+            <p>A record counts once in each of its groups. Records with no value get a row of their own.</p>
+            <p>Averages, minimums and maximums work too. A measure of a component, such as one reading of a blood pressure panel, takes only the components that match.</p>
         </section>
 
         <section id="where-to-use-it" aria-labelledby="where-to-use-it-title">
             <h2 id="where-to-use-it-title">Where to use it</h2>
             <h3>In the translator</h3>
-            <p>Open Settings under the <a href="./">translator</a>. Choose BigQuery SQL as the answer and add your dataset. The FHIR version picks the layout. STU3, R4 and R5 all work.</p>
-            <p>Settings also take streamed tables (the current version of each resource), column mappings and a column list. Load a file or paste its text. Everything stays on your machine.</p>
+            <p>In the <a href="./">translator</a>&rsquo;s Settings, choose BigQuery SQL and add your dataset. The FHIR version picks the tables.</p>
+            <p>Settings also take streamed tables, column mappings and a column list. Everything stays on your machine.</p>
             <h3>In a terminal</h3>
-            <p>Write <code>hotsearch sql</code> and the text in quotes. It prints the SQL.</p>
+            <p>Run <code>hotsearch sql</code> with the text in quotes.</p>
             <dl>
                 <dt><code>--dataset my-project.fhir_export</code></dt>
-                <dd>The dataset that goes in front of each table name. Without it the SQL uses bare table names such as <code>Patient</code>. The query job must then set a default dataset.</dd>
+                <dd>Goes in front of each table name. Without it the query job needs a default dataset.</dd>
                 <dt><code>--parameterized</code></dt>
-                <dd>Prints the SQL with query parameters. A blank line and one <code>name TYPE value</code> line for each parameter follow. Each value is written as JSON.</dd>
+                <dd>Uses query parameters. After a blank line each is listed as <code>name TYPE value</code>, with the value in JSON.</dd>
                 <dt><code>--stream</code></dt>
-                <dd>Reads the views of a stream (such as <code>PatientView</code>) and not the tables of an export.</dd>
+                <dd>Reads stream views (such as <code>PatientView</code>), not export tables.</dd>
                 <dt><code>--mapping &lt;file&gt;</code></dt>
                 <dd>Gives the columns for search parameters.</dd>
                 <dt><code>--columns &lt;file&gt;</code></dt>
@@ -84,9 +84,9 @@ WHERE EXISTS (SELECT 1 FROM UNNEST(t.code.coding) AS c1 WHERE c1.system = @p1 AN
 
 p1 STRING "http://snomed.info/sct"
 p2 STRING "44054006"</code></pre>
-            <p>The <code>sql</code> command is in the releases after 0.1.0. The <a href="command-line/index.html#install">command line page</a> shows how to install hotsearch.</p>
+            <p>It needs a release after 0.1.0. <a href="command-line/index.html#install">Install hotsearch</a>.</p>
             <h3>In .NET</h3>
-            <p>The package <a href="https://www.nuget.org/packages/HotSearch.BigQuery">HotSearch.BigQuery</a> is in the releases after 0.1.0. Bad input never throws. The result says whether it worked, was ambiguous or failed.</p>
+            <p>Use the package <a href="https://www.nuget.org/packages/HotSearch.BigQuery">HotSearch.BigQuery</a> (after 0.1.0). Bad input never throws. The result says what happened.</p>
             <pre class="shell"><code>using HotSearch;
 using HotSearch.BigQuery;
 
@@ -101,35 +101,34 @@ if (result.Outcome == Outcome.Success)
     Console.WriteLine(result.Sql!.Readable);       // values written as literals
     Console.WriteLine(result.Sql.Parameterized);   // values as @p1, @p2 ...
 }</code></pre>
-            <p>Give <code>FhirVersion.Stu3</code> or <code>FhirVersion.R5</code> for another version. The tables and columns follow it.</p>
-            <p>A text with two meanings gives each reading with its English, its search and its SQL.</p>
+            <p><code>FhirVersion.Stu3</code> and <code>FhirVersion.R5</code> work too. A text with two meanings gives each reading with its SQL.</p>
         </section>
 
         <section id="your-own-columns" aria-labelledby="your-own-columns-title">
             <h2 id="your-own-columns-title">Your own columns</h2>
-            <p>Google names a column after the URL of an extension. Data that does not follow that naming needs a mapping from a search parameter to a column. This file maps a UK Core extension of a patient:</p>
+            <p>Google names an extension&rsquo;s column after its URL. Other names need a mapping from a search parameter to a column. This one maps a UK Core extension:</p>
             <pre class="shell"><code>{
   "mappings": [
     { "resource": "Patient", "parameter": "ethnic-category", "type": "token",
       "column": "Extension_UKCore_EthnicCategory.value.codeableConcept" }
   ]
 }</code></pre>
-            <p>The column list is optional. It is the result of this query, saved as CSV or JSON:</p>
+            <p>The optional column list is the result of this query, as CSV or JSON:</p>
             <pre class="shell"><code>SELECT table_name, field_path, data_type
 FROM `my-project.fhir_export`.INFORMATION_SCHEMA.COLUMN_FIELD_PATHS</code></pre>
-            <p>With it every column that the SQL uses is checked. Without it a missing column is an error from BigQuery when the SQL runs. It is never a silent wrong answer.</p>
-            <p>The <a href="https://github.com/Lumbridge/hotsearch/blob/main/src/HotSearch.BigQuery/README.md#mappings">package README</a> says more about both.</p>
+            <p>With it every column the SQL uses is checked. Without it BigQuery reports a missing column when the SQL runs.</p>
+            <p>More in the <a href="https://github.com/Lumbridge/hotsearch/blob/main/src/HotSearch.BigQuery/README.md#mappings">package README</a>.</p>
         </section>
 
         <section id="before-you-run-it" aria-labelledby="before-you-run-it-title">
             <h2 id="before-you-run-it-title">Before you run it</h2>
             <ul>
-                <li>The SQL assumes one row for each resource. A batch export that uses WRITE_APPEND adds rows for the same resource each time it runs. A search then finds a resource once for each export and a count is too high. Use WRITE_TRUNCATE for a batch export.</li>
-                <li><code>_count</code> and &ldquo;first 10&rdquo; give a <code>LIMIT</code>. That keeps the first rows. It is not a page. A note says so.</li>
-                <li>A search with no time is compared with the stored date as written. The time zone of the stored value is ignored. Google&rsquo;s own search compares in UTC.</li>
-                <li>The SQL never matches more than FHIR search would. When Hotsearch cannot write exact SQL it gives no SQL and says why. When it leaves a part out it adds a note.</li>
+                <li>The SQL expects one row for each resource. Use WRITE_TRUNCATE for a batch export. WRITE_APPEND repeats resources and counts go too high.</li>
+                <li><code>_count</code> and &ldquo;first 10&rdquo; give a <code>LIMIT</code>, not a page.</li>
+                <li>A search date with no time is compared with the stored date as written. The stored time zone is ignored. Google&rsquo;s own search uses UTC.</li>
+                <li>The SQL never matches more than FHIR search would. When it cannot be exact there is no SQL and an error says why. A part left out gets a note.</li>
             </ul>
-            <p>The <a href="https://github.com/Lumbridge/hotsearch/blob/main/docs/bigquery-coverage.md">coverage page</a> lists each part of FHIR search with its SQL or its error. Its section on <a href="https://github.com/Lumbridge/hotsearch/blob/main/docs/bigquery-coverage.md#stu3-and-r5">STU3 and R5</a> says what differs from R4. Its section on <a href="https://github.com/Lumbridge/hotsearch/blob/main/docs/bigquery-coverage.md#where-googles-fhir-search-differs">where Google&rsquo;s FHIR search differs</a> shows where a Google FHIR store and the SQL find different records. It says why for each one.</p>
+            <p>The <a href="https://github.com/Lumbridge/hotsearch/blob/main/docs/bigquery-coverage.md">coverage page</a> lists each part of FHIR search with its SQL or its error. It also covers <a href="https://github.com/Lumbridge/hotsearch/blob/main/docs/bigquery-coverage.md#stu3-and-r5">STU3 and R5</a> and <a href="https://github.com/Lumbridge/hotsearch/blob/main/docs/bigquery-coverage.md#where-googles-fhir-search-differs">where Google&rsquo;s FHIR search differs</a>.</p>
         </section>
     </main>
 
