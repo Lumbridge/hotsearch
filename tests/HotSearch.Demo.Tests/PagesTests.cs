@@ -28,6 +28,23 @@ public partial class PagesTests
     }
 
     [Fact]
+    public void Every_page_has_its_own_address_in_the_sitemap()
+    {
+        var sitemap = Html("sitemap.xml");
+        var addresses = Pages
+            .Select(page => Assert.Single(Canonical().Matches(Html(page))).Groups[1].Value)
+            .ToList();
+
+        Assert.Equal(Pages.Length, addresses.Distinct().Count());
+        Assert.Equal(addresses.Count, Regex.Count(sitemap, "<loc>"));
+        Assert.All(addresses, address =>
+        {
+            Assert.StartsWith("https://lumbridge.github.io/hotsearch/", address, StringComparison.Ordinal);
+            Assert.Contains($"<loc>{address}</loc>", sitemap, StringComparison.Ordinal);
+        });
+    }
+
+    [Fact]
     public void Every_page_has_the_same_content_security_policy()
     {
         var policies = Pages
@@ -113,6 +130,9 @@ public partial class PagesTests
     // The switch at the end of the bar: a toggle button with a moon that is hidden from screen readers, named Dark mode.
     [GeneratedRegex("</ul>\\s*<button class=\"theme\" type=\"button\" aria-pressed=\"false\"><svg class=\"mark\"[^>]* aria-hidden=\"true\" focusable=\"false\"><path d=\"[^\"]+\" /></svg>Dark<span class=\"unseen\"> mode</span></button>\\s*</nav>", RegexOptions.CultureInvariant)]
     private static partial Regex DarkSwitch();
+
+    [GeneratedRegex("<link rel=\"canonical\" href=\"([^\"]*)\" />", RegexOptions.CultureInvariant)]
+    private static partial Regex Canonical();
 
     [GeneratedRegex("<head>(.*?)</head>", RegexOptions.Singleline | RegexOptions.CultureInvariant)]
     private static partial Regex Head();
