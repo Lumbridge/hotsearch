@@ -201,12 +201,34 @@ public class FilterTests
             "(t.gender IS NOT NULL AND NOT IFNULL(LOWER(t.gender) = LOWER('male'), FALSE))",
             Where("Patient?_filter=gender ne male"));
 
-    // Review Focus: a condition with codings A and B matches code ne A.
+    // Review Focus: a condition with codings A and B matches code ne A. A coding with no code is not unequal.
     [Fact]
     public void Ne_matches_another_coding() =>
         Assert.Contains(
-            "EXISTS (SELECT 1 FROM UNNEST(t.code.coding) AS c1 WHERE NOT IFNULL(LOWER(c1.code) = LOWER('44054006'), FALSE))",
+            "EXISTS (SELECT 1 FROM UNNEST(t.code.coding) AS c1 WHERE (c1.code IS NOT NULL AND NOT IFNULL(LOWER(c1.code) = LOWER('44054006'), FALSE)))",
             Where("Condition?_filter=code ne 44054006"),
+            StringComparison.Ordinal);
+
+    // ne needs a value in every part that it compares. A coding with a system and no code does not match.
+    [Fact]
+    public void Ne_needs_the_system_and_the_code() =>
+        Assert.Contains(
+            "(c1.system IS NOT NULL AND c1.code IS NOT NULL AND NOT IFNULL(LOWER(c1.system) = LOWER('http://snomed.info/sct') AND LOWER(c1.code) = LOWER('44054006'), FALSE))",
+            Where("Condition?_filter=code ne snomed|44054006"),
+            StringComparison.Ordinal);
+
+    // On a single Coding the guard is on the compared parts, not on the Coding.
+    [Fact]
+    public void Ne_on_a_single_coding_needs_its_parts() =>
+        Assert.Equal(
+            "(t.class.system IS NOT NULL AND t.class.code IS NOT NULL AND NOT IFNULL(LOWER(t.class.system) = LOWER('http://example.org/act') AND LOWER(t.class.code) = LOWER('AMB'), FALSE))",
+            Where("Encounter?_filter=class ne http://example.org/act|AMB"));
+
+    [Fact]
+    public void Ne_on_an_identifier_needs_a_value() =>
+        Assert.Contains(
+            "EXISTS (SELECT 1 FROM UNNEST(t.identifier) AS c1 WHERE (c1.system IS NOT NULL AND c1.value IS NOT NULL AND NOT IFNULL(",
+            Where("Patient?_filter=identifier ne https://fhir.nhs.uk/Id/nhs-number|9000000009"),
             StringComparison.Ordinal);
 
     [Fact]

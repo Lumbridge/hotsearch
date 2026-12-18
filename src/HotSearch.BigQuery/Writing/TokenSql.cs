@@ -25,8 +25,8 @@ namespace HotSearch.BigQuery.Writing;
 /// <para>
 /// In <c>_filter</c>, <c>eq</c> and <c>ne</c> ignore case in every code, value and system (R243). The id of the
 /// resource keeps its case. <c>ne</c> is "an item has an unequal value". Each item is
-/// <c>NOT IFNULL(&lt;its eq test&gt;, FALSE)</c>. A single column also needs a value. In a CodeableConcept the item is
-/// a coding.
+/// <c>NOT IFNULL(&lt;its eq test&gt;, FALSE)</c>. Each column that the eq test compares also needs a value. In a
+/// CodeableConcept the item is a coding.
 /// </para>
 /// </remarks>
 internal static class TokenSql
@@ -273,26 +273,26 @@ internal static class TokenSql
                     Alternatives(v => OfType(row, field, (TypedIdentifierValue)v));
                     break;
                 case (_, "CodeableConcept"):
-                    Concept(row, field, (r, f) => Item(r, f, () => Coding(r, f)));
+                    Concept(row, field, (r, f) => Item(r, Compared(f, "code"), () => Coding(r, f)));
                     break;
                 case (_, "Coding"):
-                    Item(row, field, () => Alternatives(v => SystemAndCode(row, field, "system", "code", (TokenValue)v)));
+                    Item(row, Compared(field, "code"), () => Alternatives(v => SystemAndCode(row, field, "system", "code", (TokenValue)v)));
                     break;
                 case (_, "Identifier" or "ContactPoint"):
-                    Item(row, field, () => Alternatives(v => SystemAndCode(row, field, "system", "value", (TokenValue)v)));
+                    Item(row, Compared(field, "value"), () => Alternatives(v => SystemAndCode(row, field, "system", "value", (TokenValue)v)));
                     break;
                 case (_, "boolean"):
-                    Item(row, field, () => Alternatives(v => context.Column(sql, row, field).Sql(((TokenValue)v).Code == "true" ? " = TRUE" : " = FALSE")));
+                    Item(row, Single(field), () => Alternatives(v => context.Column(sql, row, field).Sql(((TokenValue)v).Code == "true" ? " = TRUE" : " = FALSE")));
                     break;
                 default:
-                    Item(row, field, () => Alternatives(v => Equal(row, field, ((TokenValue)v).Code!)));
+                    Item(row, Single(field), () => Alternatives(v => Equal(row, field, ((TokenValue)v).Code!)));
                     break;
             }
         }
 
-        // One item: its eq test. For a filter ne it is NOT IFNULL(eq, FALSE). A column that is not the item of an
-        // UNNEST also needs a value. A record with no value has no item that is unequal.
-        private void Item(string row, string field, Action eq)
+        // One item: its eq test. For a filter ne it is NOT IFNULL(eq, FALSE) with a value in each column that the eq
+        // test compares. An item with no value there is not unequal (R243).
+        private void Item(string row, IReadOnlyList<string> compared, Action eq)
         {
             if (mode != Mode.FilterNotEqual)
             {
@@ -300,18 +300,42 @@ internal static class TokenSql
                 return;
             }
 
-            if (field.Length > 0)
+            if (compared.Count > 0)
             {
-                context.Column(sql.Sql("("), row, field).Sql(" IS NOT NULL AND ");
+                sql.Sql("(");
+                foreach (var column in compared)
+                {
+                    context.Column(sql, row, column).Sql(" IS NOT NULL AND ");
+                }
             }
 
             sql.Sql("NOT IFNULL(");
             eq();
             sql.Sql(", FALSE)");
-            if (field.Length > 0)
+            if (compared.Count > 0)
             {
                 sql.Sql(")");
             }
+        }
+
+        // The column of a single value. An item of an UNNEST of single values always has one.
+        private static string[] Single(string field) => field.Length == 0 ? [] : [field];
+
+        // The columns of a system and a code that the values compare. An empty system is a test for no system.
+        private List<string> Compared(string field, string codeName)
+        {
+            var compared = new List<string>();
+            if (values.Any(v => v is TokenValue { System.Length: > 0 }))
+            {
+                compared.Add(Join(field, "system"));
+            }
+
+            if (values.Any(v => v is TokenValue { Code: not null }))
+            {
+                compared.Add(Join(field, codeName));
+            }
+
+            return compared;
         }
 
         // A column equals a value. Both sides are in lower case when case is ignored.
