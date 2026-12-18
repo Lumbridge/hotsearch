@@ -48,16 +48,6 @@
         }
         else
         {
-            <span class="english-text">@foreach (var mark in Marks.Paint([new Mark(example.Text, null)], Colours.OfExample(example)))
-            {
-                if (mark.Part is { } part)
-                {
-                    <span class="@part">@mark.Text</span>
-                }
-                else
-                {
-                    @mark.Text
-                }
-            }</span>
+            <EnglishText Text="@example.Text" Colours="@Colours.OfExample(example)" />
         }</button>;
 }

@@ -27,6 +27,17 @@ public class ColoursTests
     }
 
     [Fact]
+    public void The_english_of_a_query_has_the_colours_of_the_query()
+    {
+        var workbench = new Workbench(FixedClock.Default) { Direction = Direction.ToEnglish, Text = "Patient?name=Smith&birthdate=gt1980" };
+        var english = workbench.Result.English!;
+
+        Assert.Equal(
+            "patients:path named:name Smith:value born:name after:prefix 1980:value",
+            Show(english, workbench.Result.EnglishColours));
+    }
+
+    [Fact]
     public void Sql_from_english_keeps_the_colours_of_the_english()
     {
         var workbench = new Workbench(FixedClock.Default) { Form = QueryForm.Sql, Text = "how many patients by gender" };

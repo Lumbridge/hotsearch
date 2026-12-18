@@ -30,7 +30,11 @@ public sealed record Reading(string English, SearchRequest Request, SearchQuery 
 /// </param>
 /// <param name="Request">The search, or null when the query has an error.</param>
 /// <param name="Messages">What is wrong with the query, at its positions.</param>
-public sealed record Explanation(string? English, SearchRequest? Request, IReadOnlyList<Message> Messages);
+public sealed record Explanation(string? English, SearchRequest? Request, IReadOnlyList<Message> Messages)
+{
+    /// <summary>The words of <see cref="English"/> that give a part of the search, in order. None when there is no English.</summary>
+    public IReadOnlyList<WordSpan> Words { get; init; } = [];
+}
 
 /// <summary>The result of translating a text.</summary>
 /// <param name="Outcome">Whether the text gave one search, several, or none.</param>

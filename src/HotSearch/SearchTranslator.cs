@@ -128,7 +128,10 @@ public sealed class SearchTranslator
         }
 
         var english = EnglishWriter.WriteWith(request, _vocabulary, _maxTextLength);
-        return new Explanation(english, request, english is null ? [.. messages, NoEnglish] : messages);
+        return new Explanation(english, request, english is null ? [.. messages, NoEnglish] : messages)
+        {
+            Words = english is null ? [] : WordRoles.Find(english, [request], _vocabulary),
+        };
     }
 
     private static readonly Message NoEnglish = new(

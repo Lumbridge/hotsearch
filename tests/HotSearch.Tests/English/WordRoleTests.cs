@@ -60,6 +60,17 @@ public class WordRoleTests
         Assert.Equal("patients:Type observation:Type", Show(text, R4.Translate(text).Words));
     }
 
+    [Fact]
+    public void The_english_of_a_query_has_its_words()
+    {
+        var explanation = R4.Explain("Patient?name=Smith&birthdate=gt1980");
+
+        Assert.Equal("patients:Type named:Name Smith:Value born:Name after:Prefix 1980:Value", Show(explanation.English!, explanation.Words));
+    }
+
+    [Fact]
+    public void A_query_with_an_error_has_no_words() => Assert.Empty(R4.Explain("Nope?name=Smith").Words);
+
     private static string Show(string text, IReadOnlyList<WordSpan> words) =>
         string.Join(' ', words.Select(w => $"{text.Substring(w.Start, w.Length)}:{w.Role}"));
 }

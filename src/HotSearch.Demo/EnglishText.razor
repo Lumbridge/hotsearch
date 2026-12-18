@@ -1,0 +1,22 @@
+@* English in the colours of the parts of its query. *@
+<span class="english-text">@foreach (var mark in Marks.Paint([new Mark(Text, null)], Colours))
+{
+    if (mark.Part is { } part)
+    {
+        <span class="@part">@mark.Text</span>
+    }
+    else
+    {
+        @mark.Text
+    }
+}</span>
+
+@code {
+    /// <summary>The English.</summary>
+    [Parameter, EditorRequired]
+    public string Text { get; set; } = "";
+
+    /// <summary>Where it has the colours of its query.</summary>
+    [Parameter]
+    public IReadOnlyList<ColourSpan> Colours { get; set; } = [];
+}

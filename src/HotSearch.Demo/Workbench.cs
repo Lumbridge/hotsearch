@@ -93,6 +93,9 @@ public sealed record Result(
     /// Empty when English gave no search.
     /// </summary>
     public IReadOnlyList<ColourSpan> Colours { get; init; } = [];
+
+    /// <summary>Where the English of a query has the colours of the query. Empty when there is no such English.</summary>
+    public IReadOnlyList<ColourSpan> EnglishColours { get; init; } = [];
 }
 
 /// <summary>
@@ -417,6 +420,7 @@ public sealed class Workbench(TimeProvider? clock = null)
         return new Result(ResultKind.Done, null, explanation.English, messages, [], marks, isChecked, found)
         {
             Colours = Colours.OfQuery(Text),
+            EnglishColours = Colours.OfWords(explanation.Words),
             Other = explanation.English,
             ResourceType = TypeOf(explanation.Request),
         };

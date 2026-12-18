@@ -96,7 +96,7 @@
             }
             else if (result.English is { } english)
             {
-                <p class="answer">@english</p>
+                <p class="answer"><EnglishText Text="@english" Colours="@result.EnglishColours" /></p>
                 <div class="actions">
                     @CopyButton(CopyKind.English, "Copy", true)
                     <button type="button" @onclick="Swap">Edit<span class="unseen"> the English</span></button>
