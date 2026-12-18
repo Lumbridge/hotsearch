@@ -4,144 +4,221 @@
 @{
     var result = _bench.Result;
     var toQuery = _bench.Direction == Direction.ToQuery;
+    var sql = _bench.Form == QueryForm.Sql;
     // Until the text is translated nothing is underlined: the old positions are wrong.
     IReadOnlyList<Mark> marks = _text == _bench.Text ? result.Marks : [new Mark(_text, null)];
 }
 
-<section class="translator" tabindex="-1" aria-label="Translator" @ref="_section">
-    @if (_picked is not null && Guide.IdOf(_picked) is { } exampleId)
-    {
-        <div class="row back">
-            <div class="english">
-                <button type="button" class="link" @onclick="() => BackAsync(exampleId)">Back to the example <span aria-hidden="true">&#8595;</span></button>
-            </div>
-        </div>
-    }
+@* The box, the answer and the notes on the box. The box never moves. While it holds a query only its class changes.
+   That way it keeps the focus and the caret. *@
+<section id="work" class="work" aria-label="Translator">
+    <div class="box">
+        <label class="caption" for="text">Search in English or paste a query</label>
+        <Editor Id="text" Text="@_text" Marks="marks" OnText="Typed" DescribedBy="messages" Placeholder="patients named Smith"
+                Query="@(!toQuery)" />
+        @if (_text.Length > 0)
+        {
+            <p class="box-line">
+                <span class="read-as">@(toQuery ? "Read as English." : "Read as a query.")</span>
+                <button type="button" class="link" @onclick="ReadOther">@(toQuery ? "Read it as a query instead" : "Read it as English instead")</button>
+                <button type="button" class="link" data-key="clear" aria-keyshortcuts="Escape" @onclick="Clear">Clear</button>
+            </p>
+        }
+    </div>
 
-    @* The heads name the two halves and choose the one that a person writes in. The arrow on the line between them
-       points from that half to the answer and turns the translation around. *@
-    <fieldset class="row heads">
-        <legend>Write in</legend>
-        <div class="english head">
-            <label><input type="radio" name="direction" checked="@toQuery" @onchange="() => Face(Direction.ToQuery)" /><span>English</span></label>
-        </div>
-        <div class="query head">
-            <label><input type="radio" name="direction" checked="@(!toQuery)" @onchange="() => Face(Direction.ToEnglish)" /><span>FHIR query</span></label>
-        </div>
-        <Seam PointsLeft="@(!toQuery)" OnTurn="TurnAround" Label="@(toQuery ? "Turn around: query to English" : "Turn around: English to query")" />
-    </fieldset>
-
-    @* The side that a person writes comes first, the answer second and the rest last: that is the order on a phone. *@
-    @if (toQuery)
-    {
-        <div class="row">
-            <div class="english write">
-                <label class="caption" for="text">What do you want to find?</label>
-                <Editor Id="text" Text="@_text" Marks="marks" OnText="Typed" DescribedBy="messages" Placeholder="patients named Smith" />
-            </div>
-            <div class="query">
-                <h2 class="unseen">FHIR search</h2>
-                @switch (result.Kind)
+    <div class="answer-side">
+        @if (toQuery)
+        {
+            <p class="caption">@Labels.Caption(_bench.Direction, _bench.Form, _bench.Version)@if (sql)
                 {
-                    case ResultKind.Done when result.Query is not null:
-                        <p class="answer"><QueryText Query="@result.Query" /></p>
-                        <div class="actions">
-                            <button type="button" @onclick="() => Copy(result.Query)">@_copyLabel</button>
-                            <button type="button" @onclick="Turn">Read it in English</button>
-                        </div>
-                        break;
-                    case ResultKind.Ambiguous:
-                        <p class="answer none">This can mean @result.Readings.Count things. Pick the one you mean below.</p>
-                        break;
-                    case ResultKind.Failed:
-                        <p class="answer none">No query. The error says why.</p>
-                        break;
-                    default:
-                        <p class="answer none">Write something or pick an example below.</p>
-                        break;
-                }
-            </div>
-        </div>
-        <div class="row">
-            <div class="english">
-                @Settings
-                <div id="messages">
-                    <Messages Items="result.Messages" OnFix="Use" />
-                </div>
-                @if (result.English is { } english)
-                {
-                    <p class="other-words">In other words: @english</p>
-                }
-            </div>
-            <div class="query">
-                <fieldset class="choice">
-                    <legend>Form of the query</legend>
-                    @foreach (var (form, name) in Forms)
-                    {
-                        <label><input type="radio" name="form" checked="@(_bench.Form == form)" @onchange="() => Choose(form)" /><span>@name</span></label>
-                    }
-                </fieldset>
-                @ServerCheck(result)
-            </div>
-        </div>
-    }
-    else
-    {
-        <div class="row">
-            <div class="query write">
-                <label class="caption" for="text">Paste a search</label>
-                <Editor Id="text" Text="@_text" Marks="marks" OnText="Typed" DescribedBy="messages" Placeholder="Patient?name=Smith" />
-            </div>
-            <div class="english">
-                <h2 class="unseen">What it asks for</h2>
-                @if (result.English is { } english)
-                {
-                    <p class="answer">@english</p>
+                    @(" ")
+                    <button type="button" class="link" @onclick="ShowFhirAsync">Show the FHIR query</button>
+                }</p>
+            @switch (result.Kind)
+            {
+                case ResultKind.Done when sql:
+                    <div class="copy-block"><code class="query-text">@result.Query</code></div>
                     <div class="actions">
-                        <button type="button" @onclick="() => Copy(english)">@_copyLabel</button>
-                        <button type="button" @onclick="Turn">Turn it back into a query</button>
+                        @CopyButton(CopyKind.Query, "Copy SQL", true)
+                    </div>
+                    @if (string.IsNullOrWhiteSpace(_bench.Dataset))
+                    {
+                        <p class="hint"><button type="button" class="link" @onclick="AddDatasetAsync">Add your dataset</button> to write its name in the SQL.</p>
+                    }
+                    break;
+                case ResultKind.Done when result.Search is not null:
+                    <div class="copy-block"><QueryText Query="@(result.Query!)" /></div>
+                    <div class="actions">
+                        @if (_address is null)
+                        {
+                            @CopyButton(CopyKind.Query, "Copy query", true)
+                        }
+                        else
+                        {
+                            @CopyButton(CopyKind.Url, "Copy URL", true)
+                            @CopyButton(CopyKind.Curl, "Copy curl", false)
+                            @CopyButton(CopyKind.Query, "Copy query", false)
+                        }
+                        <button type="button" @onclick="Swap">Edit this query</button>
+                    </div>
+                    break;
+                case ResultKind.Ambiguous:
+                    <p class="answer none">This can mean @result.Readings.Count things. Pick the one you mean.</p>
+                    break;
+                case ResultKind.Failed:
+                    <p class="answer none">@(sql ? "No SQL. The error says why." : "No query. The error says why.")</p>
+                    @if (_bench.NeedsSql)
+                    {
+                        <p class="hint"><button type="button" class="link" @onclick="() => SetFormAsync(QueryForm.Sql)">Show the BigQuery SQL</button></p>
+                    }
+                    break;
+                default:
+                    <p class="answer none">@(sql ? "The SQL shows here." : "The query shows here.")</p>
+                    break;
+            }
+        }
+        else
+        {
+            <p class="caption">@Labels.Caption(_bench.Direction, _bench.Form, _bench.Version)</p>
+            @if (result.English is { } english)
+            {
+                <p class="answer">@english</p>
+                <div class="actions">
+                    @CopyButton(CopyKind.English, "Copy", true)
+                    <button type="button" @onclick="Swap">Edit it in English</button>
+                </div>
+                @* With SQL chosen, the SQL of the query follows its English. *@
+                @if (sql && result.Query is not null)
+                {
+                    <p class="caption">@Labels.Caption(Direction.ToQuery, QueryForm.Sql, _bench.Version)</p>
+                    <div class="copy-block"><code class="query-text">@result.Query</code></div>
+                    <div class="actions">
+                        @CopyButton(CopyKind.Query, "Copy SQL", false)
                     </div>
                 }
-                else
+            }
+            else
+            {
+                <p class="answer none">@(result.Kind switch
                 {
-                    <p class="answer none">@(result.Kind switch
-                    {
-                        ResultKind.Empty => "Paste a query or pick an example below.",
-                        ResultKind.Failed => "No English. The error says why.",
-                        _ => "No English says exactly this.",
-                    })</p>
-                }
-            </div>
-        </div>
-        <div class="row">
-            <div class="query">
-                <div id="messages">
-                    <Messages Items="result.Messages" OnFix="Use" />
-                </div>
-                @ServerCheck(result)
-            </div>
-            <div class="english">
-                @Settings
-            </div>
-        </div>
-    }
+                    ResultKind.Empty => "The English shows here.",
+                    ResultKind.Failed => "No English. The error says why.",
+                    ResultKind.Ambiguous => $"This can mean {result.Readings.Count} things. Pick the one you mean.",
+                    _ => "No English says exactly this.",
+                })</p>
+            }
+        }
 
-    @foreach (var reading in result.Readings)
-    {
-        <div class="row reading">
-            <div class="english">
-                @if (reading.English.Length > 0)
+        @if (result.Readings.Count > 0)
+        {
+            <ol class="readings">
+                @for (var i = 0; i < result.Readings.Count; i++)
                 {
-                    <button type="button" class="phrase" @onclick="() => Use(reading.English)">@reading.English</button>
+                    var reading = result.Readings[i];
+                    var number = i + 1;
+                    <li class="reading">
+                        @if (reading.English.Length > 0)
+                        {
+                            <button type="button" class="phrase" data-reading="@(number <= 9 ? number : null)"
+                                    title="@(number <= 9 ? $"Alt+{number}" : null)" @onclick="() => Use(reading.English)">@reading.English</button>
+                        }
+                        @if (reading.Query.Length > 0)
+                        {
+                            <div class="copy-block">
+                                @if (sql)
+                                {
+                                    <code class="query-text">@reading.Query</code>
+                                }
+                                else
+                                {
+                                    <QueryText Query="@reading.Query" />
+                                }
+                            </div>
+                        }
+                        <Messages Items="reading.Messages" OnFix="Use" />
+                    </li>
                 }
-                <Messages Items="reading.Messages" OnFix="Use" />
-            </div>
-            <div class="query"><Seam /><QueryText Query="@reading.Query" /></div>
-        </div>
-    }
+            </ol>
+        }
+        @ServerCheck(result)
+    </div>
+
+    <div id="messages" class="notes">
+        <Messages Items="result.Messages" OnFix="Use" />
+        @if (toQuery && result.English is { } otherWords)
+        {
+            <p class="other-words">In other words: @otherWords</p>
+        }
+    </div>
 
     <p class="unseen" role="status">@Summary(result)</p>
 </section>
+
+@* Every setting, in a fold whose summary shows them. The fold is always in the page and never given its open
+   attribute: that way it stays open while a person types. *@
+<details class="fold" id="settings">
+    <summary>Settings: @Labels.Summary(_bench.Version, _bench.Form, ServerLabel, _bench.CheckGoogle, sql && _bench.SetupProblem is not null)</summary>
+    <div class="fold-body">
+        <fieldset class="group">
+            <legend id="version-legend">FHIR version</legend>
+            <select id="version" aria-labelledby="version-legend" value="@_bench.Version" @onchange="e => SetVersionAsync((string)e.Value!)">
+                <option value="@FhirVersion.R4">R4</option>
+                <option value="@FhirVersion.Stu3">STU3 (less tested)</option>
+                <option value="@FhirVersion.R5">R5 (less tested)</option>
+            </select>
+        </fieldset>
+
+        <fieldset class="group">
+            <legend>Answer</legend>
+            <div class="choice">
+                <label><input type="radio" name="answer" checked="@(!sql)" @onchange="ShowFhirAsync" /><span>FHIR query</span></label>
+                <label><input type="radio" name="answer" checked="@sql" @onchange="() => SetFormAsync(QueryForm.Sql)" /><span>BigQuery SQL</span></label>
+            </div>
+        </fieldset>
+
+        @if (!sql)
+        {
+            <fieldset class="group">
+                <legend>Query form</legend>
+                <div class="choice">
+                    @foreach (var (form, name) in Forms)
+                    {
+                        <label><input type="radio" name="form" checked="@(_bench.Form == form)" @onchange="() => SetFormAsync(form)" /><span>@name</span></label>
+                    }
+                </div>
+            </fieldset>
+        }
+
+        <fieldset class="group">
+            <legend>Your server</legend>
+            <p>Add your server's address to copy a URL or a curl command. Add its capability statement to check each query against it.</p>
+            <ServerFields AddressText="@_addressText" Address="@_address" AddressProblem="@_addressProblem" Statement="_statement"
+                          AddressOnlyHere="_addressOnlyHere" StatementProblem="@_statementProblem" KeptOnlyHere="_statementOnlyHere"
+                          Google="_bench.CheckGoogle"
+                          OnAddress="SetAddressAsync" OnStatement="LoadStatementAsync" OnGoogle="SetGoogleAsync" OnForget="ForgetAsync" />
+        </fieldset>
+
+        @if (sql)
+        {
+            <fieldset class="group">
+                <legend>BigQuery</legend>
+                <p>The <a href="bigquery/index.html">BigQuery page</a> says which tables the SQL reads and what each field does.</p>
+                <BigQueryFields Dataset="@_bench.Dataset" Placeholder="@Workbench.ExampleDataset" Mappings="@_bench.MappingsJson"
+                                Columns="@_bench.ColumnsText" Stream="_bench.Stream" OnStream="SetStreamAsync" Problem="@_bench.SetupProblem"
+                                KeptOnlyHere="_sqlNotKept.Count > 0"
+                                OnDataset="SetDatasetAsync" OnMappings="SetMappingsAsync" OnColumns="SetColumnsAsync" OnForget="ForgetSqlAsync" />
+            </fieldset>
+        }
+
+        <p class="aside">These settings are kept in this browser until you forget them.</p>
+    </div>
+</details>
+
+<ParameterList Version="_bench.Version" SearchType="@result.ResourceType" Statement="_statement" />
+
+<RecentList Items="_recent.Items" OnPick="PickRecentAsync" OnClear="() => _recent.Clear()" />
+
+<TryList OnPick="PickAsync" />
 
 @code {
     private static readonly (QueryForm Form, string Name)[] Forms =
@@ -150,66 +227,146 @@
     private static readonly TimeSpan Pause = TimeSpan.FromMilliseconds(150);
 
     private readonly Workbench _bench = new();
-    private ElementReference _section;
+    private readonly Recent _recent = new();
+    private Settings _settings = null!;
+    private DotNetObjectReference<Translator>? _self;
     private CancellationTokenSource? _typing;
     private CancellationTokenSource? _copying;
     private string _text = "";
-    private string _copyLabel = "Copy";
-    private GuideExample? _picked;
+    private ReadAs _readAs;
+    private CopyKind? _copied;
+    private string _copyNote = "";
+    private QueryForm _fhirForm = QueryForm.Readable;
+    private string? _focusNext;
+    private string _addressText = "";
+    private string? _address;
+    private string? _addressProblem;
+    private bool _addressOnlyHere;
+    private ServerStatement? _statement;
+    private string? _statementProblem;
+    private bool _statementOnlyHere;
+    private readonly HashSet<string> _sqlNotKept = [];
 
-    /// <summary>Puts an example in the translator and shows it.</summary>
-    public async Task LoadAsync(GuideExample example)
+    // The server in the summary of Settings: the host of its address, else the name in its statement.
+    private string? ServerLabel => _address is { } address ? ServerAddress.Label(address) : _statement?.Name;
+
+    private string CheckedNames => (_bench.Server is not null, _bench.CheckGoogle) switch
     {
-        Change(() => _bench.Load(example));
-        _picked = example;
-        StateHasChanged();
-        await Js.InvokeVoidAsync("hotsearch.show", _section);
-    }
+        (true, true) => "your server and Google Cloud Healthcare",
+        (true, false) => "your server",
+        _ => "Google Cloud Healthcare",
+    };
 
     /// <inheritdoc />
     public void Dispose()
     {
         _typing?.Dispose();
         _copying?.Dispose();
+        _self?.Dispose();
+    }
+
+    /// <summary>
+    /// Copies what the result shows first. Ctrl+Enter calls it, also before the page has caught up with the text. That
+    /// is why it works out what to copy from the text as it is now.
+    /// </summary>
+    [JSInvokable]
+    public async Task CopyFirstAsync()
+    {
+        Change(() => { });
+        if (Copying.First(_bench.Direction, _bench.Result, _address is not null) is { } kind)
+        {
+            await CopyAsync(kind);
+        }
+        else
+        {
+            StateHasChanged();
+        }
     }
 
     /// <inheritdoc />
-    protected override void OnInitialized() => Change(() => _bench.Load(Guide.First));
-
-    private RenderFragment Settings => @<p class="settings">
-        <label for="version">FHIR version</label>
-        <select id="version" value="@_bench.Version" @onchange="e => Change(() => _bench.Version = Enum.Parse<FhirVersion>((string)e.Value!))">
-            <option value="@FhirVersion.R4">R4</option>
-            <option value="@FhirVersion.Stu3">STU3 (less tested)</option>
-            <option value="@FhirVersion.R5">R5 (less tested)</option>
-        </select>
-    </p>;
-
-    private RenderFragment ServerCheck(Result result) => @<div class="server">
-        <label>
-            <input type="checkbox" checked="@_bench.CheckGoogle" @onchange="e => Change(() => _bench.CheckGoogle = (bool)e.Value!)" />
-            Check against Google Cloud Healthcare
-        </label>
-        @if (_bench.CheckGoogle && result.Kind == ResultKind.Ambiguous)
+    protected override async Task OnInitializedAsync()
+    {
+        // The sample shows at once. It is translated when the kept settings are read.
+        _text = Guide.First.Text;
+        _settings = new Settings(Js);
+        if (Enum.TryParse<FhirVersion>(await _settings.GetAsync(Settings.Version), out var version) && Enum.IsDefined(version))
         {
-            <p>Pick a meaning first. Then that query is checked.</p>
+            _bench.Version = version;
         }
-        @if (result.ServerChecked)
+
+        if (Enum.TryParse<QueryForm>(await _settings.GetAsync(Settings.Form), out var form) && Enum.IsDefined(form))
         {
-            @if (result.ServerMessages.Count == 0)
+            _bench.Form = form;
+            _fhirForm = form == QueryForm.Sql ? QueryForm.Readable : form;
+        }
+
+        _bench.Dataset = await _settings.GetAsync(Settings.Dataset) ?? "";
+        _bench.Stream = await _settings.GetAsync(Settings.Stream) == "true";
+        _bench.MappingsJson = await _settings.GetAsync(Settings.Mappings) ?? "";
+        _bench.ColumnsText = await _settings.GetAsync(Settings.Columns) ?? "";
+        _bench.CheckGoogle = await _settings.GetAsync(Settings.Google) == "true";
+        _address = ServerAddress.Normalize(await _settings.GetAsync(Settings.Address) ?? "");
+        _addressText = _address ?? "";
+        if (await _settings.GetAsync(Settings.Statement) is { } json)
+        {
+            try
             {
-                <p>Hotsearch knows of nothing in this query that Google does not support.</p>
+                _statement = ServerStatement.Read(json);
+                _bench.Server = _statement.Profile;
             }
-            else
+            catch (ArgumentException)
             {
+                await _settings.SetAsync(Settings.Statement, null);
+            }
+        }
+
+        // The text only, not the example: a kept version and Google check stay.
+        Use(Guide.First.Text);
+    }
+
+    /// <inheritdoc />
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            _self = DotNetObjectReference.Create(this);
+            await Js.InvokeVoidAsync("hotsearch.keys", _self);
+            // Where a person has a pointer, the focus is in the box with the sample selected. The first key replaces it.
+            await Js.InvokeVoidAsync("hotsearch.offer", "text");
+        }
+
+        if (_focusNext is { } id)
+        {
+            _focusNext = null;
+            await Js.InvokeVoidAsync("hotsearch.focus", id);
+        }
+    }
+
+    private RenderFragment CopyButton(CopyKind kind, string label, bool first) =>
+        @<button type="button" class="@(first ? "primary" : null)" aria-keyshortcuts="@(first ? "Control+Enter" : null)"
+                 @onclick="() => first ? CopyFirstAsync() : CopyAsync(kind)">@(_copied == kind ? _copyNote : label)</button>;
+
+    private RenderFragment ServerCheck(Result result) => __builder =>
+    {
+        if (result.Kind == ResultKind.Ambiguous && (_bench.Server is not null || _bench.CheckGoogle))
+        {
+            <p class="check">Pick a meaning first. Then that query is checked against @CheckedNames.</p>
+        }
+        else if (result.ServerChecked && result.ServerMessages.Count == 0)
+        {
+            <p class="check">As far as Hotsearch knows, @CheckedNames @(_bench.Server is not null && _bench.CheckGoogle ? "support" : "supports") everything in this query.</p>
+        }
+        else if (result.ServerChecked)
+        {
+            <div class="check">
                 <Messages Items="[.. result.ServerMessages.Select(m => new ShownMessage(m, string.Empty, []))]" />
-            }
+            </div>
         }
-    </div>;
+    };
 
     private static string Summary(Result result) => result.Kind switch
     {
-        ResultKind.Done => "Translated.",
+        ResultKind.Done => "Done.",
         ResultKind.Ambiguous => $"This can mean {result.Readings.Count} things.",
         ResultKind.Failed => "Error. " + result.Messages[0].Message.Text,
         _ => "",
@@ -234,41 +391,245 @@
         Change(() => _bench.Text = text);
     }
 
-    private void Use(string text) => Change(() => _bench.Text = text);
-
-    private void Turn() => Change(_bench.Turn);
-
-    private void Choose(QueryForm form) => Change(() => _bench.Form = form);
-
-    private void Face(Direction direction) => Change(() => _bench.Face(direction));
-
-    private void TurnAround() => Face(_bench.Direction == Direction.ToQuery ? Direction.ToEnglish : Direction.ToQuery);
-
-    // The example that was put in the translator, back in view, with the focus on it.
-    private async Task BackAsync(string id) => await Js.InvokeVoidAsync("hotsearch.showId", id);
-
-    // What is in the box counts, also when a person presses something before the pause is over.
+    // What is in the box counts, also when a person presses something before the pause is over. The direction follows
+    // the choice or the guess.
     private void Change(Action change)
     {
         _typing?.Cancel();
         _bench.Text = _text;
         change();
         _text = _bench.Text;
-        _copyLabel = "Copy";
+        _bench.Direction = ReadAsChoice.DirectionOf(_readAs, _bench.Text);
+        _copied = null;
     }
 
-    private async Task Copy(string text)
+    private void Use(string text) => Change(() => _bench.Text = text);
+
+    // The answer goes in the box and is read the other way.
+    private void Swap()
     {
+        Change(() => { });
+        if (_bench.Result.Other is not { } other)
+        {
+            return;
+        }
+
+        _readAs = ReadAsChoice.For(other, _bench.Direction == Direction.ToQuery ? Direction.ToEnglish : Direction.ToQuery);
+        Use(other);
+        _focusNext = "text";
+    }
+
+    // The link under the box reads the text the other way: the way that the line does not name.
+    private void ReadOther()
+    {
+        var other = _bench.Direction == Direction.ToQuery ? Direction.ToEnglish : Direction.ToQuery;
+        Change(() => _readAs = ReadAsChoice.For(_text, other));
+    }
+
+    private void Clear()
+    {
+        _readAs = ReadAs.Guess;
+        Use("");
+        _focusNext = "text";
+    }
+
+    // An example goes in the box. The version or Google check that it needs is for this visit only: it is not kept.
+    private async Task PickAsync(GuideExample example)
+    {
+        _readAs = ReadAsChoice.For(example.Text, example.Direction);
+        Change(() => _bench.Load(example));
+        await Js.InvokeVoidAsync("hotsearch.reveal", "work", "text");
+    }
+
+    private async Task PickRecentAsync(RecentText item)
+    {
+        _readAs = ReadAsChoice.For(item.Text, item.Direction);
+        Use(item.Text);
+        await Js.InvokeVoidAsync("hotsearch.reveal", "work", "text");
+    }
+
+    private async Task SetVersionAsync(string value)
+    {
+        Change(() => _bench.Version = Enum.Parse<FhirVersion>(value));
+        await _settings.SetAsync(Settings.Version, _bench.Version.ToString());
+    }
+
+    private async Task SetFormAsync(QueryForm form)
+    {
+        if (form != QueryForm.Sql)
+        {
+            _fhirForm = form;
+        }
+
+        Change(() => _bench.Form = form);
+        await _settings.SetAsync(Settings.Form, form.ToString());
+    }
+
+    // The answer is a FHIR query again, in the form that it had before SQL.
+    private Task ShowFhirAsync() => SetFormAsync(_fhirForm);
+
+    // Settings opens at the dataset.
+    private async Task AddDatasetAsync() => await Js.InvokeVoidAsync("hotsearch.open", "settings", "dataset");
+
+    private async Task SetGoogleAsync(bool on)
+    {
+        Change(() => _bench.CheckGoogle = on);
+        await _settings.SetAsync(Settings.Google, on ? "true" : null);
+    }
+
+    private async Task SetAddressAsync(string text)
+    {
+        _addressText = text;
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            _address = null;
+            _addressProblem = null;
+        }
+        else if (ServerAddress.Normalize(text) is { } address)
+        {
+            _address = address;
+            _addressText = address;
+            _addressProblem = null;
+        }
+        else
+        {
+            _addressProblem = ServerAddress.Problem(text);
+            return;
+        }
+
+        _copied = null;
+        _addressOnlyHere = !await _settings.SetAsync(Settings.Address, _address) && _address is not null;
+    }
+
+    private async Task LoadStatementAsync(string json)
+    {
+        ServerStatement statement;
+        try
+        {
+            statement = ServerStatement.Read(json);
+        }
+        catch (ArgumentException e)
+        {
+            // The message says why and never quotes the text.
+            _statementProblem = e.Message;
+            return;
+        }
+
+        _statement = statement;
+        _statementProblem = null;
+        Change(() => _bench.Server = statement.Profile);
+        _statementOnlyHere = !await _settings.SetAsync(Settings.Statement, json);
+        if (_statementOnlyHere)
+        {
+            // An older statement that was kept must not come back when the page is loaded again.
+            await _settings.SetAsync(Settings.Statement, null);
+        }
+    }
+
+    private async Task ForgetAsync()
+    {
+        _address = null;
+        _addressText = "";
+        _addressProblem = null;
+        _addressOnlyHere = false;
+        _statement = null;
+        _statementProblem = null;
+        _statementOnlyHere = false;
+        Change(() => _bench.Server = null);
+        await _settings.SetAsync(Settings.Address, null);
+        await _settings.SetAsync(Settings.Statement, null);
+    }
+
+    private async Task SetDatasetAsync(string text)
+    {
+        Change(() => _bench.Dataset = text);
+        await Keep(Settings.Dataset, _bench.Dataset);
+    }
+
+    private async Task SetStreamAsync(bool on)
+    {
+        Change(() => _bench.Stream = on);
+        await Keep(Settings.Stream, on ? "true" : "");
+    }
+
+    private async Task SetMappingsAsync(string text)
+    {
+        Change(() => _bench.MappingsJson = text);
+        await Keep(Settings.Mappings, _bench.MappingsJson);
+    }
+
+    private async Task SetColumnsAsync(string text)
+    {
+        Change(() => _bench.ColumnsText = text);
+        await Keep(Settings.Columns, _bench.ColumnsText);
+    }
+
+    // An empty value is forgotten. A value that the browser cannot keep must not leave an older one to come back.
+    private async Task Keep(string key, string value)
+    {
+        if (value.Length == 0)
+        {
+            await _settings.SetAsync(key, null);
+            _sqlNotKept.Remove(key);
+        }
+        else if (await _settings.SetAsync(key, value))
+        {
+            _sqlNotKept.Remove(key);
+        }
+        else
+        {
+            await _settings.SetAsync(key, null);
+            _sqlNotKept.Add(key);
+        }
+    }
+
+    private async Task ForgetSqlAsync()
+    {
+        Change(() =>
+        {
+            _bench.Dataset = "";
+            _bench.Stream = false;
+            _bench.MappingsJson = "";
+            _bench.ColumnsText = "";
+        });
+        _sqlNotKept.Clear();
+        await _settings.SetAsync(Settings.Dataset, null);
+        await _settings.SetAsync(Settings.Stream, null);
+        await _settings.SetAsync(Settings.Mappings, null);
+        await _settings.SetAsync(Settings.Columns, null);
+    }
+
+    private async Task CopyAsync(CopyKind kind)
+    {
+        Change(() => { });
+        var result = _bench.Result;
+        var post = _bench.Form == QueryForm.Post;
+        var text = kind switch
+        {
+            CopyKind.Url when result.Search is { } search && _address is { } address => Commands.Url(address, search, post),
+            CopyKind.Curl when result.Search is { } search && _address is { } address => Commands.Curl(address, search, post),
+            CopyKind.Query => result.Query,
+            CopyKind.English => result.English,
+            _ => null,
+        };
+        if (text is null)
+        {
+            return;
+        }
+
+        _recent.Add(_bench.Text, _bench.Direction);
         _copying?.Cancel();
         _copying?.Dispose();
         _copying = new CancellationTokenSource();
         var token = _copying.Token;
-        _copyLabel = await Js.InvokeAsync<bool>("hotsearch.copy", text) ? "Copied" : "Could not copy";
+        _copied = kind;
+        _copyNote = await Js.InvokeAsync<bool>("hotsearch.copy", text) ? "Copied" : "Could not copy";
         StateHasChanged();
         try
         {
             await Task.Delay(TimeSpan.FromSeconds(2), token);
-            _copyLabel = "Copy";
+            _copied = null;
+            StateHasChanged();
         }
         catch (OperationCanceledException)
         {

@@ -192,18 +192,6 @@ public class WorkbenchTests
     }
 
     [Fact]
-    public void Changing_the_direction_by_hand_takes_the_result_along()
-    {
-        var workbench = With("patients named Smith");
-        workbench.Face(Direction.ToEnglish);
-        Assert.Equal("Patient?name=Smith", workbench.Text);
-
-        workbench.Text = "not a query";
-        workbench.Face(Direction.ToQuery);
-        Assert.Equal((Direction.ToQuery, ""), (workbench.Direction, workbench.Text));
-    }
-
-    [Fact]
     public void A_text_that_is_too_long_is_an_error()
     {
         Assert.Equal(ResultKind.Done, With("patients named " + new string('a', 485)).Result.Kind);

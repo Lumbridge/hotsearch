@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url><loc>https://lumbridge.github.io/hotsearch/</loc></url>
-  <url><loc>https://lumbridge.github.io/hotsearch/tool/</loc></url>
   <url><loc>https://lumbridge.github.io/hotsearch/command-line/</loc></url>
   <url><loc>https://lumbridge.github.io/hotsearch/bigquery/</loc></url>
 </urlset>

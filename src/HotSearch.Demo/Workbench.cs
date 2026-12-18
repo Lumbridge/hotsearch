@@ -202,24 +202,6 @@ public sealed class Workbench(TimeProvider? clock = null)
         }
     }
 
-    /// <summary>
-    /// Changes the direction. Takes the result along when there is one and starts empty when there is none.
-    /// </summary>
-    public void Face(Direction direction)
-    {
-        if (direction == Direction)
-        {
-            return;
-        }
-
-        Turn();
-        if (direction != Direction)
-        {
-            Direction = direction;
-            Text = "";
-        }
-    }
-
     /// <summary>The words that a message is about. An empty string when it is about no part of the text.</summary>
     internal string QuoteOf(Message message) => HasPlace(message) ? Text.Substring(message.Start, message.Length) : "";
 

@@ -1,15 +1,16 @@
-@* Messages about the text, each with the words it is about and the suggestions that work. *@
+@* Messages about the text, each with the words it is about and the suggestions that work. A suggestion is a quiet
+   button at the end of its message. *@
 @if (Items.Count > 0)
 {
     <ul class="messages">
         @foreach (var item in Items)
         {
             <li class="@item.Message.Severity.ToString().ToLowerInvariant()">
-                <p><strong>@item.Message.Severity</strong>@About(item)@item.Message.Text</p>
-                @foreach (var fix in item.Fixes.Take(4))
-                {
-                    <button type="button" @onclick="() => OnFix.InvokeAsync(fix.Text)">Use &ldquo;@fix.Label&rdquo;</button>
-                }
+                <p><strong>@item.Message.Severity</strong>@About(item)@item.Message.Text@foreach (var fix in item.Fixes.Take(4))
+                    {
+                        @(" ")
+                        <button type="button" class="link fix" @onclick="() => OnFix.InvokeAsync(fix.Text)">Use &ldquo;@fix.Label&rdquo;</button>
+                    }</p>
             </li>
         }
     </ul>

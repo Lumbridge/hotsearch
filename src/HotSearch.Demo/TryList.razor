@@ -1,0 +1,53 @@
+@* The examples under the translator: one for each thing that Hotsearch does. The others follow in a closed fold. Nothing
+   is worked out ahead of time. An example is translated when a person picks it. *@
+<section class="try" aria-labelledby="try-title">
+    <h2 id="try-title">Try one</h2>
+    <ul class="examples">
+        @foreach (var example in Guide.Try)
+        {
+            <li>@Phrase(example) <span class="shows">@example.Shows</span></li>
+        }
+    </ul>
+</section>
+
+<details class="fold more">
+    <summary>More examples (@Guide.More.Sum(g => g.Examples.Count))</summary>
+    <div class="fold-body">
+        @foreach (var group in Guide.More)
+        {
+            <h3>@group.Title</h3>
+            <ul class="examples">
+                @foreach (var example in group.Examples)
+                {
+                    <li>@Phrase(example)@if (example.Tag is { } tag)
+                        {
+                            @(" ")
+                            <span class="tag">@tag</span>
+                        }</li>
+                }
+            </ul>
+        }
+    </div>
+</details>
+
+@code {
+    /// <summary>Called with the example that a person picks.</summary>
+    [Parameter, EditorRequired]
+    public EventCallback<GuideExample> OnPick { get; set; }
+
+    // The lists never change. Drawing them again at each change of the translator would only cost time. The first
+    // render happens all the same.
+    /// <inheritdoc />
+    protected override bool ShouldRender() => false;
+
+    // An example as a button. A query is in the type of a query.
+    private RenderFragment Phrase(GuideExample example) =>
+        @<button type="button" class="phrase @(example.Direction == Direction.ToEnglish ? "as-query" : null)" @onclick="() => OnPick.InvokeAsync(example)">@if (example.Direction == Direction.ToEnglish)
+        {
+            <QueryText Query="@example.Text" />
+        }
+        else
+        {
+            @example.Text
+        }</button>;
+}

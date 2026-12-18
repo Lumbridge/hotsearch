@@ -1,52 +1,59 @@
 @using HotSearch.Definitions
-@* The search parameters of a type: the type of the search, until a person chooses another. *@
-<section class="parameters" aria-labelledby="parameters-title">
-    <h2 id="parameters-title" class="caption">Search parameters</h2>
-    <p class="settings">
-        <label for="parameter-type">Of</label>
-        <select id="parameter-type" value="@(Type ?? "")" @onchange="e => _chosen = (string?)e.Value is { Length: > 0 } type ? type : null">
-            @if (Type is null)
-            {
-                <option value="">Choose a type</option>
-            }
-            @foreach (var type in Definitions.ResourceTypes)
-            {
-                <option value="@type">@type</option>
-            }
-        </select>
-        <label for="parameter-filter">Filter</label>
-        <input id="parameter-filter" type="search" spellcheck="false" value="@_filter" @oninput="e => _filter = (string?)e.Value ?? string.Empty" />
-    </p>
-    @if (Type is null)
-    {
-        <p class="aside">The parameters of the type that you search for show here.</p>
-    }
-    else
-    {
-        var all = Definitions.ParametersFor(Type);
-        var shown = all.Where(Matches).ToList();
-        <p class="aside">@Count(shown.Count, all.Count) of @Type in @Version.ToString().ToUpperInvariant().@(Statement is null ? "" : " Marked by what your server's statement lists.")</p>
-        <ul>
-            @foreach (var parameter in shown)
-            {
-                var listed = Statement?.Supports(Type, parameter.Code);
-                <li>
-                    <p><code>@parameter.Code</code> <span class="kind">@parameter.Type.ToString().ToLowerInvariant()</span>
-                        @if (listed == true)
-                        {
-                            <span class="listed">on your server</span>
-                        }
-                        else if (listed == false)
-                        {
-                            <span class="unlisted">not listed</span>
-                        }
-                    </p>
-                    <p class="description">@Clean(parameter.Description)</p>
-                </li>
-            }
-        </ul>
-    }
-</section>
+@* The search parameters of a type in a fold: the type of the search, until a person chooses another. The fold is always
+   in the page. That way it stays open or closed as a person left it. *@
+@{
+    var all = Type is null ? null : Definitions.ParametersFor(Type);
+}
+<details class="fold" id="parameters">
+    <summary>@(Type is null || all is null ? "Search parameters" : $"Search parameters of {Type} ({all.Count})")</summary>
+    <div class="fold-body">
+        <p class="field">
+            <label for="parameter-type">Type</label>
+            <select id="parameter-type" value="@(Type ?? "")" @onchange="e => _chosen = (string?)e.Value is { Length: > 0 } type ? type : null">
+                @if (Type is null)
+                {
+                    <option value="">Choose a type</option>
+                }
+                @foreach (var type in Definitions.ResourceTypes)
+                {
+                    <option value="@type">@type</option>
+                }
+            </select>
+        </p>
+        <p class="field">
+            <label for="parameter-filter">Filter</label>
+            <input id="parameter-filter" type="search" spellcheck="false" value="@_filter" @oninput="e => _filter = (string?)e.Value ?? string.Empty" />
+        </p>
+        @if (Type is null || all is null)
+        {
+            <p class="aside">The parameters of the type that you search for show here.</p>
+        }
+        else
+        {
+            var shown = all.Where(Matches).ToList();
+            <p class="aside">@Count(shown.Count, all.Count) of @Type in @Version.ToString().ToUpperInvariant().@(Statement is null ? "" : " Marked by what your server's statement lists.")</p>
+            <ul>
+                @foreach (var parameter in shown)
+                {
+                    var listed = Statement?.Supports(Type, parameter.Code);
+                    <li>
+                        <p><code>@parameter.Code</code> <span class="kind">@parameter.Type.ToString().ToLowerInvariant()</span>
+                            @if (listed == true)
+                            {
+                                <span class="listed">on your server</span>
+                            }
+                            else if (listed == false)
+                            {
+                                <span class="unlisted">not listed</span>
+                            }
+                        </p>
+                        <p class="description">@Clean(parameter.Description)</p>
+                    </li>
+                }
+            </ul>
+        }
+    </div>
+</details>
 
 @code {
     private string? _chosen;

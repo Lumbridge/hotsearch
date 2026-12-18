@@ -1,12 +1,8 @@
-@* The texts whose result was copied in this page, newest first. *@
-<section class="recent" aria-labelledby="recent-title">
-    <h2 id="recent-title" class="caption">Recent</h2>
-    @if (Items.Count == 0)
-    {
-        <p class="aside">A search shows here when you copy its result. The list is gone when you close or reload the page.</p>
-    }
-    else
-    {
+@* The texts whose result was copied in this page, newest first. Nothing shows until there is one. *@
+@if (Items.Count > 0)
+{
+    <section class="recent" aria-labelledby="recent-title">
+        <h2 id="recent-title">Recent</h2>
         <ol>
             @foreach (var item in Items)
             {
@@ -14,8 +10,8 @@
             }
         </ol>
         <p class="aside">Gone when you close or reload the page. <button type="button" class="link" @onclick="() => OnClear.InvokeAsync()">Clear the list</button></p>
-    }
-</section>
+    </section>
+}
 
 @code {
     /// <summary>The texts, newest first.</summary>

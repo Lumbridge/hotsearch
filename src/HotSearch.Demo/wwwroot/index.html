@@ -5,17 +5,17 @@
     <!-- The browser enforces what the page promises: it cannot send anything to another site. -->
     <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'self'; form-action 'none'" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="description" content="Write what you want to find in plain English and get the FHIR search for it." />
+    <meta name="description" content="Write what you want from a FHIR server and get the search for it. Paste a search to read it in English." />
     <title>Hotsearch: plain English to FHIR search</title>
     <meta name="google-site-verification" content="LAGtGix5KDNcJckj5nbySRIC4Q7Udskwr5JBNo7ytk4" />
     <link rel="canonical" href="https://lumbridge.github.io/hotsearch/" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Hotsearch" />
     <meta property="og:title" content="Hotsearch: plain English to FHIR search" />
-    <meta property="og:description" content="Write what you want to find in plain English and get the FHIR search for it." />
+    <meta property="og:description" content="Write what you want from a FHIR server and get the search for it. Paste a search to read it in English." />
     <meta property="og:url" content="https://lumbridge.github.io/hotsearch/" />
     <meta name="twitter:card" content="summary" />
-    <script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Hotsearch","url":"https://lumbridge.github.io/hotsearch/","description":"Write what you want to find in plain English and get the FHIR search for it.","applicationCategory":"DeveloperApplication","operatingSystem":"Any","offers":{"@type":"Offer","price":"0","priceCurrency":"GBP"},"license":"https://opensource.org/licenses/MIT"}</script>
+    <script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Hotsearch","url":"https://lumbridge.github.io/hotsearch/","description":"Write what you want from a FHIR server and get the search for it. Paste a search to read it in English.","applicationCategory":"DeveloperApplication","operatingSystem":"Any","offers":{"@type":"Offer","price":"0","priceCurrency":"GBP"},"license":"https://opensource.org/licenses/MIT"}</script>
     <base href="./" />
     <link rel="icon" type="image/svg+xml" href="favicon.svg" />
     <link rel="stylesheet" href="app.css" />
@@ -24,10 +24,8 @@
 </head>
 <body>
     <nav class="bar" aria-label="Site">
-        <a class="wordmark" href="./">Hotsearch</a>
+        <a class="wordmark" href="./" aria-current="page">Hotsearch</a>
         <ul>
-            <li><a href="./" aria-current="page">Examples</a></li>
-            <li><a href="tool/index.html">Tool</a></li>
             <li><a href="command-line/index.html">Command line</a></li>
             <li><a href="bigquery/index.html">BigQuery</a></li>
             <li><a href="https://github.com/Lumbridge/hotsearch"><svg class="mark" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><path d="M8 0c4.42 0 8 3.58 8 8a8.013 8.013 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27-.68 0-1.36.09-2 .27-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8 8-8Z" /></svg>Source<span class="away" aria-hidden="true">&#8599;</span><span class="unseen"> (on GitHub)</span></a></li>
@@ -36,47 +34,42 @@
     </nav>
 
     <header class="intro">
-        <div class="row">
-            <div class="english">
-                <h1>Plain English to FHIR search and back</h1>
-                <p class="lead">Write what you want to find in plain English and get the FHIR search for it. Or paste a search to read it in English.</p>
-            </div>
-            <div class="about">
-                <p>FHIR is a standard that health systems use to share records. Programs ask for records with a search like the one below. The rules for writing one are easy to get wrong.</p>
-                <p>The translator runs in your browser.</p>
-            </div>
-        </div>
+        <h1>Plain English to FHIR search and back</h1>
+        <p class="lead">Write what you want from a FHIR server and get the search for it. Paste a search to read it in English. It runs in your browser.</p>
     </header>
 
-    <div class="sheet">
-        <div id="app">
-            <div class="row">
-                <div class="english loading">
-                    <p>Loading the translator. It is about 3 MB. Your browser keeps it for next time.</p>
-                    <div class="loading-bar"></div>
-                    <noscript><p>The translator needs JavaScript, which is turned off in this browser.</p></noscript>
-                </div>
-            </div>
+    <div id="app">
+        <div class="loading">
+            <p>Loading the translator. It is about 3 MB. Your browser keeps it for next time.</p>
+            <div class="loading-bar"></div>
+            <noscript><p>The translator needs JavaScript, which is turned off in this browser.</p></noscript>
         </div>
-
-        <section class="row limits" aria-labelledby="limits">
-            <div class="english">
-                <h2 id="limits">What it leaves to you</h2>
-                <ul>
-                    <li>There are no results here: running the search is up to you.</li>
-                    <li>It does not know medical terms. Give the code for a condition or a test, not its name.</li>
-                    <li>Dates such as &ldquo;in the last 7 days&rdquo; use the date on your device.</li>
-                    <li>A server can support less than FHIR allows. Try a search on yours before you rely on it.</li>
-                </ul>
-            </div>
-        </section>
-
-        <footer class="row">
-            <div class="english">
-                <p>FHIR is a registered trademark of HL7. HL7 does not endorse this project.</p>
-            </div>
-        </footer>
     </div>
+
+    <section class="limits" aria-labelledby="limits">
+        <h2 id="limits">What it leaves to you</h2>
+        <ul>
+            <li>There are no results here: running the search is up to you.</li>
+            <li>It does not know medical terms. Give the code for a condition or a test, not its name.</li>
+            <li>Dates such as &ldquo;in the last 7 days&rdquo; use the date on your device.</li>
+            <li>A server can support less than FHIR allows. Try a search on yours before you rely on it.</li>
+        </ul>
+    </section>
+
+    <section class="elsewhere" aria-labelledby="elsewhere">
+        <h2 id="elsewhere">Use it in your code or a terminal</h2>
+        <p>In .NET, add the package <a href="https://www.nuget.org/packages/HotSearch">HotSearch</a>:</p>
+        <pre class="shell"><code>dotnet add package HotSearch</code></pre>
+        <p>In a terminal, install the tool that the <a href="command-line/index.html">command line page</a> describes:</p>
+        <pre class="shell"><code>dotnet tool install --global HotSearch.Cli</code></pre>
+        <p>The <a href="bigquery/index.html">BigQuery page</a> shows the SQL it writes for FHIR data in BigQuery.</p>
+    </section>
+
+    <footer class="band">
+        <p class="keys"><kbd>/</kbd> goes to the box. <kbd>Esc</kbd> clears it. <kbd>Ctrl+Enter</kbd> copies. <kbd>Alt+1</kbd> to <kbd>Alt+9</kbd> picks a meaning.</p>
+        <p>What you type is gone when you close or reload the page. Settings are kept in this browser until you forget them.</p>
+        <p>FHIR is a registered trademark of HL7. HL7 does not endorse this project.</p>
+    </footer>
 
     <div id="blazor-error-ui" role="alert">
         The translator stopped because of a fault in this page.

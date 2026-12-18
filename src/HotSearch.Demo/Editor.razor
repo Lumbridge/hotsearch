@@ -1,5 +1,6 @@
-@* A text box with a copy of the text behind it. The copy underlines the words that messages are about. *@
-<div class="editor">
+@* A text box with a copy of the text behind it. The copy underlines the words that messages are about. While the box
+   holds a query only its class changes. That way it keeps the focus and the caret. *@
+<div class="editor @(Query ? "is-query" : null)">
     <div class="echo" aria-hidden="true">@foreach (var mark in Marks)
     {
         if (mark.Severity is { } severity)
@@ -36,6 +37,10 @@
     /// <summary>The id of the element that has the messages.</summary>
     [Parameter]
     public string? DescribedBy { get; set; }
+
+    /// <summary>True while the text is a query. The box then has the colours and the type of a query.</summary>
+    [Parameter]
+    public bool Query { get; set; }
 
     /// <summary>Called with the whole text at each change.</summary>
     [Parameter]

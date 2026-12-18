@@ -1,22 +1,3 @@
-@inject NavigationManager Nav
-
-@if (IsTool)
-{
-    <ToolPage />
-}
-else
-{
-    <main>
-        <Translator @ref="_translator" />
-        <Examples OnPick="Pick" />
-    </main>
-}
-
-@code {
-    private Translator _translator = null!;
-
-    // tool/index.html is the same app, one folder down.
-    private bool IsTool => Nav.ToBaseRelativePath(Nav.Uri).Split('?', '#')[0].StartsWith("tool", StringComparison.Ordinal);
-
-    private Task Pick(GuideExample example) => _translator.LoadAsync(example);
-}
+<main>
+    <Translator />
+</main>

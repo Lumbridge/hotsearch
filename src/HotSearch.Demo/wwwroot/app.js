@@ -11,27 +11,54 @@ window.hotsearch = {
     },
 
     /**
-     * Brings an element to the top of the window and moves the focus there. It jumps when asked to or for reduced
-     * motion.
+     * Offers the text of the box with this id. Where the pointer can hover, the focus goes there with the text
+     * selected. On a phone it does not: the keyboard stays closed. Until a person types in the box, putting the focus
+     * there selects the text. Either way the first key replaces it.
      */
-    show(element, jump = false) {
-        const still = jump || matchMedia("(prefers-reduced-motion: reduce)").matches;
-        element.focus({ preventScroll: true });
-        element.scrollIntoView({ behavior: still ? "auto" : "smooth", block: "start" });
-    },
+    offer(id) {
+        const box = document.getElementById(id);
+        if (!box) {
+            return;
+        }
 
-    /** Brings the element with this id to the top of the window and moves the focus there, if there is one. */
-    showId(id, jump = false) {
-        const element = document.getElementById(id);
-        if (element) {
-            this.show(element, jump);
+        const select = () => {
+            box.select();
+            // A click puts the caret where it ends. This keeps the text selected.
+            box.addEventListener("mouseup", e => e.preventDefault(), { once: true });
+        };
+        box.addEventListener("focus", select);
+        box.addEventListener("input", () => box.removeEventListener("focus", select), { once: true });
+        if (matchMedia("(hover: hover)").matches) {
+            box.focus();
+            box.select();
         }
     },
 
-    /** Shows the element with this id and puts the id in the address without loading the page again. */
-    goTo(id) {
-        history.replaceState(history.state, "", `${location.pathname}${location.search}#${encodeURIComponent(id)}`);
-        this.showId(id);
+    /**
+     * Brings the element with the id viewId to the top of the window when its top is out of view. It jumps for reduced
+     * motion. Where the pointer can hover, the focus then goes to the element with the id focusId. On a phone it does
+     * not: the keyboard stays closed.
+     */
+    reveal(viewId, focusId) {
+        const view = document.getElementById(viewId);
+        const top = view?.getBoundingClientRect().top;
+        if (view && (top < 0 || top >= innerHeight)) {
+            const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+            view.scrollIntoView({ behavior: still ? "auto" : "smooth", block: "start" });
+        }
+
+        if (matchMedia("(hover: hover)").matches) {
+            document.getElementById(focusId)?.focus({ preventScroll: true });
+        }
+    },
+
+    /** Opens the fold with this id and moves the focus to the element with the id focusId in it. */
+    open(id, focusId) {
+        const fold = document.getElementById(id);
+        if (fold) {
+            fold.open = true;
+            document.getElementById(focusId)?.focus();
+        }
     },
 
     /** Moves the focus to the element with this id. */

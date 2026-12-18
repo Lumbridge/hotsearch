@@ -6,22 +6,26 @@ public partial class PagesTests
 {
     private const string Current = " aria-current=\"page\"";
 
+    // The old address of the tool. It sends people to the home page.
+    private const string Stub = "tool/index.html";
+
     // The pages of the site.
-    private static readonly string[] Pages = ["index.html", "tool/index.html", "command-line/index.html", "bigquery/index.html"];
+    private static readonly string[] Pages = ["index.html", "command-line/index.html", "bigquery/index.html"];
 
     [Fact]
     public void Every_page_has_the_same_bar()
     {
-        // Each page, and the link of the bar that it marks as the current page.
+        // Each page with the link of the bar that it marks as the current page. The home page's is the wordmark.
         (string Page, string Link)[] pages =
-            [("index.html", "./"), ("tool/index.html", "tool/index.html"), ("command-line/index.html", "command-line/index.html"),
-             ("bigquery/index.html", "bigquery/index.html")];
+            [("index.html", $"<a class=\"wordmark\" href=\"./\"{Current}>Hotsearch</a>"),
+             ("command-line/index.html", $"<a href=\"command-line/index.html\"{Current}>"),
+             ("bigquery/index.html", $"<a href=\"bigquery/index.html\"{Current}>")];
         var bars = pages.Select(p => Bar(p.Page)).ToList();
 
         for (var i = 0; i < pages.Length; i++)
         {
             Assert.Single(Regex.Matches(bars[i], Current));
-            Assert.Contains($"<a href=\"{pages[i].Link}\"{Current}>", bars[i], StringComparison.Ordinal);
+            Assert.Contains(pages[i].Link, bars[i], StringComparison.Ordinal);
         }
 
         Assert.Single(bars.Select(b => b.Replace(Current, "", StringComparison.Ordinal)).Distinct());
@@ -47,7 +51,7 @@ public partial class PagesTests
     [Fact]
     public void Every_page_has_the_same_content_security_policy()
     {
-        var policies = Pages
+        var policies = Pages.Append(Stub)
             .Select(page => Assert.Single(Policy().Matches(Html(page))).Groups[1].Value)
             .ToList();
 
@@ -68,20 +72,38 @@ public partial class PagesTests
     }
 
     [Fact]
-    public void The_ids_of_the_examples_are_not_ids_that_the_pages_already_use()
+    public void The_old_tool_address_sends_people_to_the_translator()
     {
-        // The ids written out in the pages and their components, such as "text" for the box.
-        var demo = Path.Combine(Repository().FullName, "src", "HotSearch.Demo");
-        var fixedIds = Directory.EnumerateFiles(demo, "*.razor", SearchOption.AllDirectories)
-            .Concat(Directory.EnumerateFiles(Path.Combine(demo, "wwwroot"), "*.html", SearchOption.AllDirectories))
-            .SelectMany(file => WrittenId().Matches(File.ReadAllText(file)).Select(m => m.Groups[1].Value))
-            .ToHashSet(StringComparer.Ordinal);
-        var made = Guide.Sections
-            .SelectMany(s => s.Examples.Select(Guide.IdOf).Append(s.Id).Append($"{s.Id}-title"))
-            .ToList();
+        var stub = Html(Stub);
+        var head = Assert.Single(Head().Matches(stub)).Groups[1].Value;
 
-        Assert.Contains("text", fixedIds);
-        Assert.DoesNotContain(made, id => fixedIds.Contains(id!));
+        Assert.True(head.IndexOf("<base href=\"../\" />", StringComparison.Ordinal)
+            < head.IndexOf("<meta http-equiv=\"refresh\" content=\"0; url=./\" />", StringComparison.Ordinal));
+        Assert.Contains("<link rel=\"canonical\" href=\"https://lumbridge.github.io/hotsearch/\" />", head, StringComparison.Ordinal);
+        Assert.Contains("<a href=\"./\">", stub, StringComparison.Ordinal);
+        Assert.DoesNotContain("blazor.webassembly", stub, StringComparison.Ordinal);
+        Assert.DoesNotContain("<nav class=\"bar\"", stub, StringComparison.Ordinal);
+        Assert.DoesNotContain("tool/", Html("sitemap.xml"), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void No_fold_sets_its_open_attribute()
+    {
+        // Blazor would set it again at each render and close a fold that a person opened.
+        var demo = Path.Combine(Repository().FullName, "src", "HotSearch.Demo");
+        foreach (var file in Directory.EnumerateFiles(demo, "*.razor", SearchOption.AllDirectories))
+        {
+            Assert.DoesNotMatch(new Regex("<details[^>]*\\bopen\\b"), File.ReadAllText(file));
+        }
+    }
+
+    [Fact]
+    public void The_bar_has_no_examples_or_tool_link()
+    {
+        var bar = Bar("index.html");
+
+        Assert.DoesNotContain(">Examples<", bar, StringComparison.Ordinal);
+        Assert.DoesNotContain("tool/index.html", bar, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -92,7 +114,7 @@ public partial class PagesTests
     [Fact]
     public void Every_page_sets_its_colours_before_it_is_drawn()
     {
-        foreach (var page in Pages)
+        foreach (var page in Pages.Append(Stub))
         {
             var head = Assert.Single(Head().Matches(Html(page))).Groups[1].Value;
             var @base = head.IndexOf("<base ", StringComparison.Ordinal);
@@ -136,8 +158,4 @@ public partial class PagesTests
 
     [GeneratedRegex("<head>(.*?)</head>", RegexOptions.Singleline | RegexOptions.CultureInvariant)]
     private static partial Regex Head();
-
-    // An id, or the Id of a component, that is written out rather than worked out with @.
-    [GeneratedRegex("\\b[Ii]d=\"([A-Za-z][\\w-]*)\"", RegexOptions.CultureInvariant)]
-    private static partial Regex WrittenId();
 }
