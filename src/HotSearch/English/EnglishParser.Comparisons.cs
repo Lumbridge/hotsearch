@@ -63,7 +63,7 @@ internal readonly record struct Operand(SearchValue Value, int From, int Next, b
 // EnglishParser.Operands.cs, and "value" in EnglishParser.ValueGroups.cs.
 internal sealed partial class EnglishParser
 {
-    private static readonly PhraseTable<CompareWord> CompareWords = new(
+    internal static readonly PhraseTable<CompareWord> CompareWords = new(
     [
         ("after", new CompareWord(Prefix.Gt, CompareKind.Prefix, WordUse.Time, false)),
         ("before", new CompareWord(Prefix.Lt, CompareKind.Prefix, WordUse.Time, false)),
@@ -106,18 +106,18 @@ internal sealed partial class EnglishParser
     ];
 
     // After the value: "60 or over".
-    private static readonly PhraseTable<Prefix> AfterWords =
+    internal static readonly PhraseTable<Prefix> AfterWords =
         new([("or over", Prefix.Ge), ("or more", Prefix.Ge), ("or under", Prefix.Le), ("or less", Prefix.Le)]);
 
     // Words for ages only: "older than 60", with or without "aged".
-    private static readonly PhraseTable<CompareWord> AgeOnlyWords = new(
+    internal static readonly PhraseTable<CompareWord> AgeOnlyWords = new(
     [
         ("older than", new CompareWord(Prefix.Gt, CompareKind.Prefix, WordUse.Amount, true)),
         ("younger than", new CompareWord(Prefix.Lt, CompareKind.Prefix, WordUse.Amount, true)),
     ]);
 
     // After an age: "60 or over", and also "18 and over" and "60 or older".
-    private static readonly PhraseTable<Prefix> AgeAfterWords = new(
+    internal static readonly PhraseTable<Prefix> AgeAfterWords = new(
     [
         ("or over", Prefix.Ge), ("or more", Prefix.Ge), ("or under", Prefix.Le), ("or less", Prefix.Le),
         ("and over", Prefix.Ge), ("and under", Prefix.Le), ("or older", Prefix.Ge), ("or younger", Prefix.Le),

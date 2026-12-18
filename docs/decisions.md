@@ -318,6 +318,13 @@ open.
 - **R176, R181** Each reading has its own messages, those that not every reading has. R181 replaced R176, which dropped
   them: a user who picks a reading must see its warnings.
 
+## The parts of the words
+
+- **R251** `Words` says which words of English give a type, a parameter, a prefix or a value. It compares the words with
+  the request after the parse. It does not record them during it. A word counts only for a part that the request has.
+  When the text has several readings, only the words that every reading shares count. Text that gives no request has
+  none.
+
 ## Server check
 
 - **R67** A text that is not a capability statement throws. The message never holds the JSON.

@@ -5,8 +5,8 @@
     var result = _bench.Result;
     var toQuery = _bench.Direction == Direction.ToQuery;
     var sql = _bench.Form == QueryForm.Sql;
-    // Until the text is translated nothing is underlined: the old positions are wrong.
-    IReadOnlyList<Mark> marks = _text == _bench.Text ? result.Marks : [new Mark(_text, null)];
+    // Until the text is translated nothing is underlined: the old positions are wrong. The colours before a change stay.
+    IReadOnlyList<Mark> marks = Marks.Paint(_text == _bench.Text ? result.Marks : [new Mark(_text, null)], ColoursNow(result, toQuery));
 }
 
 @* The box, the answer and the notes on the box. The box never moves. While it holds a query only its class changes.
@@ -243,6 +243,8 @@
     private CancellationTokenSource? _typing;
     private CancellationTokenSource? _copying;
     private string _text = "";
+    private string _colouredText = "";
+    private IReadOnlyList<ColourSpan> _colours = [];
     private ReadAs _readAs;
     private CopyKind? _copied;
     private string _copyNote = "";
@@ -388,6 +390,24 @@
         ResultKind.Failed => "Error. " + result.Messages[0].Message.Text,
         _ => "",
     };
+
+    // The colours of the text in the box. A query has them at once. English has those of its last search where the text
+    // has not changed since, until it gives a search again.
+    private IReadOnlyList<ColourSpan> ColoursNow(Result result, bool toQuery)
+    {
+        if (!toQuery)
+        {
+            return Colours.OfQuery(_text);
+        }
+
+        if (_text == _bench.Text && result.Colours.Count > 0)
+        {
+            (_colouredText, _colours) = (_text, result.Colours);
+            return _colours;
+        }
+
+        return Colours.Kept(_colouredText, _colours, _text);
+    }
 
     // Because a translation can take a moment, it waits until a person stops typing.
     private async Task Typed(string text)

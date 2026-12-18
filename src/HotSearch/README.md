@@ -26,6 +26,9 @@ Console.WriteLine(explanation.English);  // observations for patient 23, newest 
 When the outcome is `Ambiguous`, `result.Readings` has each query that the text can mean, with English that gives
 only that query.
 
+`result.Words` says which words give a part of the query: a type, a parameter name, a prefix or a value. The site
+colours them as it colours the query.
+
 `translator.Interpret(text)` gives the requests that the text means before they are written as FHIR queries. It is
 for another output such as SQL: a request there can have a breakdown, which no FHIR query can ask.
 

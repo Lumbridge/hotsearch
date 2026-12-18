@@ -424,9 +424,31 @@ h2 {
     font-feature-settings: "calt" 0, "liga" 0;
 }
 
+/* The copy behind the text box shows the text, in the colours of the query. Colours never change the weight or the
+   width of a letter, so the caret stays in line with the copy. */
 .echo {
-    color: transparent;
+    color: var(--text);
     user-select: none;
+}
+
+:is(.echo, .english-text) .path {
+    color: var(--path);
+}
+
+:is(.echo, .english-text) .name {
+    color: var(--name);
+}
+
+:is(.echo, .english-text) .value {
+    color: var(--value);
+}
+
+:is(.echo, .english-text) .prefix {
+    color: var(--prefix);
+}
+
+:is(.echo, .english-text) .separator {
+    color: var(--faint);
 }
 
 .editor textarea {
@@ -437,7 +459,7 @@ h2 {
     overflow: hidden;
     border-radius: 0;
     background: transparent;
-    color: var(--text);
+    color: transparent;
     caret-color: var(--path);
 }
 
@@ -450,7 +472,7 @@ h2 {
     outline-offset: -3px;
 }
 
-.echo span {
+.echo :is(.error, .warning, .note) {
     text-decoration-line: underline;
     text-decoration-style: wavy;
     text-decoration-thickness: 1px;

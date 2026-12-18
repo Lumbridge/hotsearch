@@ -74,12 +74,13 @@ public sealed class BigQueryTranslator
     {
         ArgumentNullException.ThrowIfNull(text);
         var interpretation = _translator.Interpret(text);
-        return interpretation.Outcome switch
+        var translation = interpretation.Outcome switch
         {
             Outcome.Success => One(interpretation.Readings[0].English, interpretation.Request!, interpretation.Messages, interpretation.Readings[0].Messages),
             Outcome.Ambiguous => Several(interpretation),
             _ => Failed(interpretation.Messages),
         };
+        return translation.Outcome == Outcome.Failed ? translation : translation with { Words = interpretation.Words };
     }
 
     /// <summary>

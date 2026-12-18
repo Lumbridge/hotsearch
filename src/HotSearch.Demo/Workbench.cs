@@ -87,6 +87,12 @@ public sealed record Result(
 
     /// <summary>The resource type of the search or of its first meaning. Null when there is none.</summary>
     public string? ResourceType { get; init; }
+
+    /// <summary>
+    /// Where the text has the colours of its query: each word of English that gives a part, or each part of a query.
+    /// Empty when English gave no search.
+    /// </summary>
+    public IReadOnlyList<ColourSpan> Colours { get; init; } = [];
 }
 
 /// <summary>
@@ -331,35 +337,46 @@ public sealed class Workbench(TimeProvider? clock = null)
         var translation = toQuery ? _sqlTranslator.Translate(Text) : _sqlTranslator.TranslateQuery(Text.Trim());
         var shown = toQuery ? translation.Messages : Moved(translation.Messages);
         var marks = Marks.Split(Text, shown.Concat(translation.Readings.SelectMany(r => r.Messages)));
-        switch (translation.Outcome)
+        var colours = toQuery ? Colours.OfWords(translation.Words) : Colours.OfQuery(Text);
+        return Written() with { Colours = colours };
+
+        Result Written()
         {
-            case Outcome.Success:
-                var request = translation.Request!;
-                var reading = translation.Readings[0];
-                var (isChecked, found) = Check(request, false);
-                var query = Query.QueryWriter.Write(request);
-                var english = toQuery ? (SaysTheSame(reading.English) ? null : reading.English) : reading.English;
-                return new Result(ResultKind.Done, translation.Sql!.Readable, english, Shown(shown.Concat(reading.Messages)), [], marks, isChecked, found)
-                {
-                    Other = toQuery ? (Reads(query.Readable, query) ? query.Readable : query.Encoded) : reading.English,
-                    ResourceType = TypeOf(request),
-                };
+            switch (translation.Outcome)
+            {
+                case Outcome.Success:
+                    var request = translation.Request!;
+                    var reading = translation.Readings[0];
+                    var (isChecked, found) = Check(request, false);
+                    var query = Query.QueryWriter.Write(request);
+                    var english = toQuery ? (SaysTheSame(reading.English) ? null : reading.English) : reading.English;
+                    return new Result(ResultKind.Done, translation.Sql!.Readable, english, Shown(shown.Concat(reading.Messages)), [], marks, isChecked, found)
+                    {
+                        Other = toQuery ? (Reads(query.Readable, query) ? query.Readable : query.Encoded) : reading.English,
+                        ResourceType = TypeOf(request),
+                    };
 
-            case Outcome.Ambiguous:
-                var readings = translation.Readings.Select(r => new ShownReading(r.English, r.Sql?.Readable ?? "", Shown(r.Messages)));
-                return new Result(ResultKind.Ambiguous, null, null, Shown(shown), [.. readings], marks, false, [])
-                {
-                    ResourceType = TypeOf(translation.Readings[0].Request),
-                };
+                case Outcome.Ambiguous:
+                    var readings = translation.Readings.Select(r => new ShownReading(r.English, r.Sql?.Readable ?? "", Shown(r.Messages)));
+                    return new Result(ResultKind.Ambiguous, null, null, Shown(shown), [.. readings], marks, false, [])
+                    {
+                        ResourceType = TypeOf(translation.Readings[0].Request),
+                    };
 
-            default:
-                return new Result(ResultKind.Failed, null, null, Shown(shown), [], marks, false, []);
+                default:
+                    return new Result(ResultKind.Failed, null, null, Shown(shown), [], marks, false, []);
+            }
         }
     }
 
     private Result Translate()
     {
         var translation = Translator.Translate(Text);
+        return Translated(translation) with { Colours = Colours.OfWords(translation.Words) };
+    }
+
+    private Result Translated(Translation translation)
+    {
         var marks = Marks.Split(Text, translation.Messages.Concat(translation.Readings.SelectMany(r => r.Messages)));
         switch (translation.Outcome)
         {
@@ -393,12 +410,13 @@ public sealed class Workbench(TimeProvider? clock = null)
         var marks = Marks.Split(Text, messages.Select(m => m.Message));
         if (explanation.Request is null)
         {
-            return new Result(ResultKind.Failed, null, null, messages, [], marks, false, []);
+            return new Result(ResultKind.Failed, null, null, messages, [], marks, false, []) { Colours = Colours.OfQuery(Text) };
         }
 
         var (isChecked, found) = Check(explanation.Request, false);
         return new Result(ResultKind.Done, null, explanation.English, messages, [], marks, isChecked, found)
         {
+            Colours = Colours.OfQuery(Text),
             Other = explanation.English,
             ResourceType = TypeOf(explanation.Request),
         };

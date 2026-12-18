@@ -39,4 +39,22 @@ public class MarksTests
 
         Assert.Equal("abcdef", string.Concat(marks.Select(m => m.Text)));
     }
+
+    [Fact]
+    public void Colours_split_the_marks_and_keep_their_messages()
+    {
+        IReadOnlyList<Mark> marks = [new("ab", null), new("cd", Severity.Error)];
+
+        Assert.Equal(
+            [new Mark("a", null), new Mark("b", null, "path"), new Mark("c", Severity.Error, "path"), new Mark("d", Severity.Error)],
+            Marks.Paint(marks, [new ColourSpan(1, 2, "path")]));
+    }
+
+    [Fact]
+    public void No_text_is_lost_when_a_colour_is_outside()
+    {
+        var painted = Marks.Paint([new Mark("abc", null)], [new ColourSpan(-2, 3, "name"), new ColourSpan(2, 9, "value")]);
+
+        Assert.Equal([new Mark("a", null, "name"), new Mark("b", null), new Mark("c", null, "value")], painted);
+    }
 }

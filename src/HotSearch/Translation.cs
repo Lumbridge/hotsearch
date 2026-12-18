@@ -42,7 +42,14 @@ public sealed record Explanation(string? English, SearchRequest? Request, IReadO
 /// failed, at least one error.
 /// </param>
 public sealed record Translation(
-    Outcome Outcome, SearchRequest? Request, SearchQuery? Query, IReadOnlyList<Reading> Readings, IReadOnlyList<Message> Messages);
+    Outcome Outcome, SearchRequest? Request, SearchQuery? Query, IReadOnlyList<Reading> Readings, IReadOnlyList<Message> Messages)
+{
+    /// <summary>
+    /// The words that give a part of the search, in order. When the text has several meanings, only the words that give
+    /// the same part in each. None when the text gave no search.
+    /// </summary>
+    public IReadOnlyList<WordSpan> Words { get; init; } = [];
+}
 
 /// <summary>One meaning of a text, before it is written as a FHIR query.</summary>
 /// <param name="English">English that gives only this request. Empty when there is none. A message then says why.</param>
@@ -65,4 +72,33 @@ public sealed record RequestReading(string English, SearchRequest Request, IRead
 /// failed, at least one error.
 /// </param>
 public sealed record Interpretation(
-    Outcome Outcome, SearchRequest? Request, IReadOnlyList<RequestReading> Readings, IReadOnlyList<Message> Messages);
+    Outcome Outcome, SearchRequest? Request, IReadOnlyList<RequestReading> Readings, IReadOnlyList<Message> Messages)
+{
+    /// <summary>
+    /// The words that give a part of the request, in order. When the text has several meanings, only the words that give
+    /// the same part in each. None when the text gave no request.
+    /// </summary>
+    public IReadOnlyList<WordSpan> Words { get; init; } = [];
+}
+
+/// <summary>What a word of English gives in its search: the part of the query that it has the colour of.</summary>
+public enum WordRole
+{
+    /// <summary>A resource type, such as <c>patients</c>.</summary>
+    Type,
+
+    /// <summary>A parameter, such as <c>named</c> or <c>born</c>.</summary>
+    Name,
+
+    /// <summary>A prefix of a number or a date, such as <c>after</c> or <c>over</c>.</summary>
+    Prefix,
+
+    /// <summary>A value, such as <c>Smith</c>, <c>1980</c> or <c>SNOMED</c>.</summary>
+    Value,
+}
+
+/// <summary>Words of English with the part of the search that they give.</summary>
+/// <param name="Start">The position in the text as written.</param>
+/// <param name="Length">The length. Several words, such as <c>medication requests</c>, are one span.</param>
+/// <param name="Role">The part of the search.</param>
+public sealed record WordSpan(int Start, int Length, WordRole Role);

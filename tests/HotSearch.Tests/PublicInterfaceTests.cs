@@ -73,6 +73,8 @@ public class PublicInterfaceTests
             "HotSearch.UrlReferenceValue",
             "HotSearch.ValueList",
             "HotSearch.ValueList`1",
+            "HotSearch.WordRole",
+            "HotSearch.WordSpan",
         ];
         var actual = Library.GetExportedTypes().Select(t => t.FullName!).Order(StringComparer.Ordinal).ToList();
         Assert.Equal(expected.Order(StringComparer.Ordinal), actual);

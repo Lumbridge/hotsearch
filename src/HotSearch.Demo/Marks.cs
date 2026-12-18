@@ -1,7 +1,10 @@
 namespace HotSearch.Demo;
 
 /// <summary>A part of a text and the most serious message about it. The message is null when there is none.</summary>
-public sealed record Mark(string Text, Severity? Severity);
+/// <param name="Text">The text.</param>
+/// <param name="Severity">The most serious message about it, or null.</param>
+/// <param name="Part">The class of its colour, as <see cref="ColourSpan.Part"/> has it, or null for none.</param>
+public sealed record Mark(string Text, Severity? Severity, string? Part = null);
 
 /// <summary>Splits a text at the words that messages are about so that the page can underline them.</summary>
 public static class Marks
@@ -39,5 +42,49 @@ public static class Marks
         }
 
         return marks;
+    }
+
+    /// <summary>The marks split again where the colours start and end, each with its colour. No text is lost.</summary>
+    public static IReadOnlyList<Mark> Paint(IReadOnlyList<Mark> marks, IReadOnlyList<ColourSpan> colours)
+    {
+        ArgumentNullException.ThrowIfNull(marks);
+        ArgumentNullException.ThrowIfNull(colours);
+        if (colours.Count == 0)
+        {
+            return marks;
+        }
+
+        var length = marks.Sum(m => m.Text.Length);
+        var parts = new string?[length];
+        foreach (var colour in colours)
+        {
+            var start = Math.Clamp(colour.Start, 0, length);
+            var end = Math.Clamp((long)colour.Start + colour.Length, start, length);
+            for (var i = start; i < end; i++)
+            {
+                parts[i] = colour.Part;
+            }
+        }
+
+        var painted = new List<Mark>();
+        var at = 0;
+        foreach (var mark in marks)
+        {
+            for (var start = 0; start < mark.Text.Length;)
+            {
+                var end = start + 1;
+                while (end < mark.Text.Length && parts[at + end] == parts[at + start])
+                {
+                    end++;
+                }
+
+                painted.Add(mark with { Text = mark.Text[start..end], Part = parts[at + start] });
+                start = end;
+            }
+
+            at += mark.Text.Length;
+        }
+
+        return painted;
     }
 }

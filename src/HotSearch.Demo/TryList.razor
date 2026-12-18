@@ -40,7 +40,7 @@
     /// <inheritdoc />
     protected override bool ShouldRender() => false;
 
-    // An example as a button. A query is in the type of a query.
+    // An example as a button. A query is in the type of a query. English has the colours of the parts that its words give.
     private RenderFragment Phrase(GuideExample example) =>
         @<button type="button" class="phrase @(example.Direction == Direction.ToEnglish ? "as-query" : null)" @onclick="() => OnPick.InvokeAsync(example)">@if (example.Direction == Direction.ToEnglish)
         {
@@ -48,6 +48,16 @@
         }
         else
         {
-            @example.Text
+            <span class="english-text">@foreach (var mark in Marks.Paint([new Mark(example.Text, null)], Colours.OfExample(example)))
+            {
+                if (mark.Part is { } part)
+                {
+                    <span class="@part">@mark.Text</span>
+                }
+                else
+                {
+                    @mark.Text
+                }
+            }</span>
         }</button>;
 }

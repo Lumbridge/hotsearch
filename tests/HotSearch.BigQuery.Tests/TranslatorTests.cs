@@ -26,6 +26,19 @@ public class TranslatorTests
     }
 
     [Fact]
+    public void English_has_the_parts_of_its_words()
+    {
+        const string text = "how many patients by gender";
+        var words = Sql.English(text).Words;
+        Assert.Equal(
+            [("patients", WordRole.Type), ("gender", WordRole.Name)],
+            words.Select(w => (text.Substring(w.Start, w.Length), w.Role)));
+    }
+
+    [Fact]
+    public void A_query_has_no_words() => Assert.Empty(Sql.Query("Patient?gender=male").Words);
+
+    [Fact]
     public void How_many_counts() =>
         Assert.Equal("SELECT COUNT(*) AS count\nFROM `my-project.fhir_export.Patient` AS t", Sql.English("how many patients").Sql!.Readable);
 

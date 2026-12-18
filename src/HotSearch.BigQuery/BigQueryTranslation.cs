@@ -38,4 +38,11 @@ public sealed record SqlReading(string English, SearchRequest Request, SqlQuery?
 /// least one error.
 /// </param>
 public sealed record BigQueryTranslation(
-    Outcome Outcome, SearchRequest? Request, SqlQuery? Sql, IReadOnlyList<SqlReading> Readings, IReadOnlyList<Message> Messages);
+    Outcome Outcome, SearchRequest? Request, SqlQuery? Sql, IReadOnlyList<SqlReading> Readings, IReadOnlyList<Message> Messages)
+{
+    /// <summary>
+    /// The words of English that give a part of the search, in order, as <see cref="Interpretation.Words"/> has them. None
+    /// for a FHIR query and when the text gave no search.
+    /// </summary>
+    public IReadOnlyList<WordSpan> Words { get; init; } = [];
+}

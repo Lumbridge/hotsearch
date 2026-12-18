@@ -1,11 +1,12 @@
-@* A text box with a copy of the text behind it. The copy underlines the words that messages are about. While the box
-   holds a query only its class changes. That way it keeps the focus and the caret. *@
+@* A text box with a copy of the text behind it. The text box's own text is clear, so the copy shows: in the colours of the
+   query, with a line under the words that messages are about. While the box holds a query only its class changes. That
+   way it keeps the focus and the caret. *@
 <div class="editor @(Query ? "is-query" : null)">
     <div class="echo" aria-hidden="true">@foreach (var mark in Marks)
     {
-        if (mark.Severity is { } severity)
+        if (mark.Severity is not null || mark.Part is not null)
         {
-            <span class="@severity.ToString().ToLowerInvariant()">@mark.Text</span>
+            <span class="@Class(mark)">@mark.Text</span>
         }
         else
         {
@@ -45,4 +46,7 @@
     /// <summary>Called with the whole text at each change.</summary>
     [Parameter]
     public EventCallback<string> OnText { get; set; }
+
+    private static string Class(Mark mark) =>
+        string.Join(' ', new[] { mark.Severity?.ToString().ToLowerInvariant(), mark.Part }.OfType<string>());
 }

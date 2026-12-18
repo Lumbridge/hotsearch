@@ -62,7 +62,10 @@ public sealed class SearchTranslator
             interpretation.Request,
             interpretation.Request is null ? null : readings[0].Query,
             readings.AsReadOnly(),
-            interpretation.Messages);
+            interpretation.Messages)
+        {
+            Words = interpretation.Words,
+        };
     }
 
     /// <summary>
@@ -89,7 +92,11 @@ public sealed class SearchTranslator
         }
 
         var english = EnglishWriter.Writer(_vocabulary, _maxTextLength).WriteAll([.. interpretation.Readings.Select(r => r.Request)]);
-        return interpretation with { Readings = [.. interpretation.Readings.Zip(english, WithEnglish)] };
+        return interpretation with
+        {
+            Readings = [.. interpretation.Readings.Zip(english, WithEnglish)],
+            Words = WordRoles.Find(text, [.. interpretation.Readings.Select(r => r.Request)], _vocabulary),
+        };
     }
 
     // True when the text with a suggestion gives a request as Interpret reads it. Translate and Interpret both use this
