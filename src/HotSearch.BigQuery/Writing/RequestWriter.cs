@@ -281,8 +281,16 @@ internal sealed class RequestWriter
     /// here from the shape of the paths. A chain or a _has goes to <see cref="Links"/>. It writes a semi-join on a new
     /// table row and calls this again with the remaining steps on that row.
     /// </summary>
+    /// <param name="context">The context.</param>
+    /// <param name="row">The row.</param>
+    /// <param name="criterion">The criterion.</param>
+    /// <param name="sql">The text to write to.</param>
+    /// <param name="write">
+    /// The writer of each path in place of the type's own, such as one for a <c>_filter</c> operator that no search
+    /// has. Null for the type's own.
+    /// </param>
     /// <returns>False after adding an error.</returns>
-    internal static bool TryWriteCriterion(WriterContext context, string row, ParameterCriterion criterion, SqlText sql)
+    internal static bool TryWriteCriterion(WriterContext context, string row, ParameterCriterion criterion, SqlText sql, PathWriter? write = null)
     {
         if (criterion.Steps.Count > 0)
         {
@@ -323,6 +331,11 @@ internal sealed class RequestWriter
         if (criterion.Modifier == Modifier.Missing)
         {
             return MissingSql.TryWrite(context, row, paths, definition.Type, criterion, sql);
+        }
+
+        if (write is not null)
+        {
+            return TryWritePaths(context, row, paths, definition.Type, criterion, sql, write);
         }
 
         return IsPlainId(criterion, paths)
@@ -556,8 +569,13 @@ internal sealed class RequestWriter
                 }
 
                 break;
-            case FilterCriterion:
-                context.Error(BigQueryMessageCodes.NotInSql, "_filter has no SQL.");
+            case FilterCriterion filter:
+                var start = sql.Mark();
+                if ((!FilterSql.TryWrite(context, row, filter.Expression, sql) || sql.Mark() == start) && !context.HasErrors)
+                {
+                    context.Error(BigQueryMessageCodes.NotInSql, "_filter has no SQL.");
+                }
+
                 break;
             default:
                 context.Error(BigQueryMessageCodes.NotInSql, "A parameter that is passed on as it is has no SQL.");

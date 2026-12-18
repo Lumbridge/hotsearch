@@ -427,6 +427,11 @@ open.
   a measure. A group on the measured part, such as by `component-code`, has no SQL. Two conditions on the part have no
   SQL. They would both have to hold on one part. One condition with values joined by `or` picks out each part that has
   any of them.
+- **R242** `_filter` is its tree in the WHERE: one condition, with `and` and `or` as AND and OR in brackets. Each test
+  is written by its type's writer as a search with one value. A NOT is `NOT IFNULL(..., FALSE)`. A record with no
+  value then passes it as in FHIR. A pair of type and operator with no SQL is an error, `not-in-sql`. Its message names
+  the operator and the parameter and no value. The core's warnings about servers that do not support `_filter` are
+  left out of SQL. The `loinc`, `snomed`, `rxnorm` and `ucum` systems stand for their URLs.
 
 ## Tests
 

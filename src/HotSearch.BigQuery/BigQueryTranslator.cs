@@ -93,11 +93,16 @@ public sealed class BigQueryTranslator
     private BigQueryTranslation One(string english, SearchRequest request, IReadOnlyList<Message> messages, IReadOnlyList<Message> readingMessages)
     {
         var written = _writer.Write(request);
-        IReadOnlyList<Message> all = [.. messages.Select(AsWritten), .. written.Messages];
+        IReadOnlyList<Message> all = [.. AsWritten(messages), .. written.Messages];
         return written.Sql is { } sql
-            ? new BigQueryTranslation(Outcome.Success, request, sql, [new SqlReading(english, request, sql, [.. readingMessages.Select(AsWritten)])], all)
+            ? new BigQueryTranslation(Outcome.Success, request, sql, [new SqlReading(english, request, sql, [.. AsWritten(readingMessages)])], all)
             : Failed(all);
     }
+
+    // The core's messages as they hold for SQL. Its warnings about _filter on a server are about FHIR servers. Many do
+    // not support it. Some read a quantity in it in another way. SQL has neither problem. They are left out (R242).
+    private static IEnumerable<Message> AsWritten(IEnumerable<Message> messages) =>
+        messages.Where(m => m.Code is not (MessageCodes.FilterSupport or MessageCodes.FilterQuantity)).Select(AsWritten);
 
     // The core warns that :not with a list matches almost everything. The SQL is the NOT of the OR of the values. It
     // matches records that have none of them. The note says so and names only the parameter.
@@ -133,9 +138,9 @@ public sealed class BigQueryTranslator
             w.Reading.English,
             w.Reading.Request,
             w.Result.Sql,
-            [.. w.Reading.Messages.Select(AsWritten), .. w.Result.Messages.Where(m => !shared.Contains(Key(m)))]));
+            [.. AsWritten(w.Reading.Messages), .. w.Result.Messages.Where(m => !shared.Contains(Key(m)))]));
         IReadOnlyList<Message> messages =
-            [.. interpretation.Messages.Select(AsWritten), .. written[0].Result.Messages.Where(m => shared.Contains(Key(m)))];
+            [.. AsWritten(interpretation.Messages), .. written[0].Result.Messages.Where(m => shared.Contains(Key(m)))];
         return new BigQueryTranslation(Outcome.Ambiguous, null, null, [.. readings], messages);
 
         static (Severity, string, string) Key(Message m) => (m.Severity, m.Code, m.Text);
