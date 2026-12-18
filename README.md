@@ -87,7 +87,8 @@ The query (or the English of `explain`) goes to standard output. Messages go to 
 ## BigQuery SQL
 
 `hotsearch sql` gives one BigQuery `SELECT` for the tables that the Google Cloud Healthcare API exports. It takes
-English or a FHIR query. `--dataset` names the dataset. Without it each table name stands alone, for a job that sets a default dataset. The package [HotSearch.BigQuery](src/HotSearch.BigQuery/README.md)
+English or a FHIR query. `--dataset` names the dataset, such as `my-project.fhir_export`. Without it the SQL uses bare table names such as
+`Patient`. The query job must then set a default dataset. The package [HotSearch.BigQuery](src/HotSearch.BigQuery/README.md)
 does the same from C#, with column mappings for extensions. It works for STU3, R4 and R5. `--fhir stu3|r4|r5` picks the version.
 
 ```

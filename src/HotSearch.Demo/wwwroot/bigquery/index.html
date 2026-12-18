@@ -165,7 +165,7 @@ ORDER BY 1 ASC NULLS LAST, 2 ASC NULLS LAST, 3 ASC NULLS LAST, 4 ASC NULLS LAST<
                     <p>Write <code>hotsearch sql</code> and the text in quotes. It prints the SQL.</p>
                     <dl>
                         <dt><code>--dataset my-project.fhir_export</code></dt>
-                        <dd>The dataset that goes in front of each table name. Without it each table name stands alone, such as <code>Patient</code>, for a job that sets a default dataset.</dd>
+                        <dd>The dataset that goes in front of each table name. Without it the SQL uses bare table names such as <code>Patient</code>. The query job must then set a default dataset.</dd>
                         <dt><code>--parameterized</code></dt>
                         <dd>Prints the SQL with query parameters. A blank line and one <code>name TYPE value</code> line for each parameter follow. Each value is written as JSON.</dd>
                         <dt><code>--stream</code></dt>

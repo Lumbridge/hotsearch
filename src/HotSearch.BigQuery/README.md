@@ -12,7 +12,7 @@ using HotSearch.BigQuery;
 
 var translator = new BigQueryTranslator(FhirVersion.R4, new BigQueryOptions
 {
-    Dataset = "my-project.fhir_export",           // optional: without it a table name stands alone
+    Dataset = "my-project.fhir_export",           // optional: without it, bare names such as Patient
     Mappings = ColumnMappings.Parse(mappingJson), // optional
     Columns = ColumnList.Parse(columnCsv),        // optional
     Source = BigQuerySource.Export,               // optional: Stream reads the views of a stream

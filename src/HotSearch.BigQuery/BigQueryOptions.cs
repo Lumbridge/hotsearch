@@ -4,8 +4,8 @@ namespace HotSearch.BigQuery;
 public sealed record BigQueryOptions
 {
     /// <summary>
-    /// The dataset of the tables, as project.dataset or dataset. Null writes each table name alone, for a job that
-    /// sets a default dataset.
+    /// The dataset of the tables, as project.dataset or dataset. Null writes bare table names such as Patient. The
+    /// query job must then set a default dataset.
     /// </summary>
     public string? Dataset { get; init; }
 
