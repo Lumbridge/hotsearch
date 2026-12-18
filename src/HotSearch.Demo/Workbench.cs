@@ -103,6 +103,9 @@ public sealed class Workbench(TimeProvider? clock = null)
     /// <summary>An example of a dataset, for the box that takes one. The SQL never uses it.</summary>
     public const string ExampleDataset = "my-project.fhir_export";
 
+    // The code of the message that says why there is no SQL.
+    private const string NoSql = "no-sql";
+
     private readonly Dictionary<FhirVersion, SearchTranslator> _translators = [];
     private Result? _result;
     private BigQueryTranslator? _sqlTranslator;
@@ -299,12 +302,25 @@ public sealed class Workbench(TimeProvider? clock = null)
             return new Result(ResultKind.Empty, null, null, [], [], [], false, []);
         }
 
+        if (Form == QueryForm.Sql && Direction == Direction.ToEnglish && SetupProblem is { } problem)
+        {
+            return ExplainWithoutSql(problem);
+        }
+
         if (Form == QueryForm.Sql)
         {
             return WriteSql();
         }
 
         return Direction == Direction.ToQuery ? Translate() : Explain();
+    }
+
+    // A bad setup stops the SQL but not the English of a query. The setup problem is a warning among its messages.
+    private Result ExplainWithoutSql(string problem)
+    {
+        var result = Explain();
+        var warning = new ShownMessage(new Message(Severity.Warning, NoSql, problem, 0, 0, []), "", []);
+        return result with { Messages = [.. result.Messages.Append(warning).OrderByDescending(m => m.Message.Severity)] };
     }
 
     // The same result as for a query, with the SQL in the place of the query.
@@ -314,7 +330,7 @@ public sealed class Workbench(TimeProvider? clock = null)
         if (_sqlTranslator is null)
         {
             var text = _setupProblem ?? string.Empty;
-            var message = new Message(Severity.Error, "no-sql", text, 0, 0, []);
+            var message = new Message(Severity.Error, NoSql, text, 0, 0, []);
             return new Result(ResultKind.Failed, null, null, [new ShownMessage(message, "", [])], [], Marks.Split(Text, []), false, []);
         }
 

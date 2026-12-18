@@ -331,6 +331,28 @@ public class WorkbenchTests
     }
 
     [Fact]
+    public void A_bad_sql_setup_still_reads_a_query_in_english()
+    {
+        var bench = new Workbench(FixedClock.Default)
+            { Form = QueryForm.Sql, MappingsJson = "[1]", Text = "Patient?name=Smith", Direction = Direction.ToEnglish };
+
+        Assert.Equal(ResultKind.Done, bench.Result.Kind);
+        Assert.Equal("patients named Smith", bench.Result.English);
+        Assert.Null(bench.Result.Query);
+        var message = Assert.Single(bench.Result.Messages, m => m.Message.Code == "no-sql");
+        Assert.Equal((Severity.Warning, bench.SetupProblem), (message.Message.Severity, message.Message.Text));
+    }
+
+    [Fact]
+    public void A_bad_sql_setup_still_fails_english()
+    {
+        var bench = new Workbench(FixedClock.Default) { Form = QueryForm.Sql, MappingsJson = "[1]", Text = "how many patients" };
+
+        Assert.Equal(ResultKind.Failed, bench.Result.Kind);
+        Assert.Equal("no-sql", bench.Result.Messages[0].Message.Code);
+    }
+
+    [Fact]
     public void A_query_gives_sql_with_its_english()
     {
         var bench = new Workbench { Form = QueryForm.Sql, Text = "Patient?gender=male", Direction = Direction.ToEnglish };
