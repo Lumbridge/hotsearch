@@ -1,0 +1,59 @@
+# Cases for the rows command, run with --stream yes, on the views of the stream test store. The store got
+# Bundles/stream-create.json and then Bundles/stream-change.json. A case is a FHIR query or an English line. Then come
+# the expected rows, one for each line (tab-separated, NULL for a null). A blank line ends it. A line that starts
+# with # is ignored.
+#
+# The views hold these records and no others:
+#   Patient s1: updated by the second bundle. Family name Streamchanged, female, born 1980-02-03.
+#   Patient s3: family name Streamthree, other, born 1990-11-12.
+#   Observation so1: code 271649006, subject Patient/s1.
+#   Observation so2: code 1091811000000102, subject Patient/s1.
+# Patient s2 was deleted by the second bundle. The table of Patient still has its rows. The view leaves it out.
+# Every record has the tag http://example.org/tags|test of the bundles. Google adds a tag with no system to each
+# version. The SQL does not count that one.
+
+# Two patients are left. The deleted one is not counted.
+how many patients
+2
+
+# The ids of the current patients.
+Patient?_elements=id&_sort=_id
+s1
+s3
+
+# The new family name finds the updated patient.
+Patient?family=Streamchanged&_elements=id
+s1
+
+# The old family name of s1 finds nothing. Only the current version is read.
+Patient?family=Streamone&_elements=id
+
+# s2 was the only man. The table would find it. The view does not.
+Patient?gender=male&_elements=id
+
+# The family name of s2 finds nothing for the same reason.
+Patient?family=Streamtwo&_elements=id
+
+# The tag of the bundles is on both patients.
+Patient?_tag=http://example.org/tags|test&_elements=id&_sort=_id
+s1
+s3
+
+# Every record has the tag of the bundles. Google's own tag does not count. No patient is without a tag.
+Patient?_tag:missing=true&_elements=id
+
+# Both observations point at s1.
+how many observations
+2
+
+# A chain from the observations to the patient finds both.
+Observation?subject:Patient.family=Streamchanged&_elements=id&_sort=_id
+so1
+so2
+
+# The chain to the old family name finds none.
+Observation?subject:Patient.family=Streamone&_elements=id
+
+# Counts by tag. The tag of the bundles is on both patients. Google's tag is left out.
+how many patients by _tag
+http://example.org/tags	test	2

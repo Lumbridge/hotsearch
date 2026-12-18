@@ -43,7 +43,7 @@
 @if (_sqlOpen)
 {
     <BigQueryPanel Dataset="@_bench.Dataset" Placeholder="@Workbench.ExampleDataset" Mappings="@_bench.MappingsJson"
-                   Columns="@_bench.ColumnsText" Problem="@_bench.SetupProblem" KeptOnlyHere="_sqlNotKept.Count > 0"
+                   Columns="@_bench.ColumnsText" Stream="_bench.Stream" OnStream="SetStreamAsync" Problem="@_bench.SetupProblem" KeptOnlyHere="_sqlNotKept.Count > 0"
                    OnDataset="SetDatasetAsync" OnMappings="SetMappingsAsync" OnColumns="SetColumnsAsync"
                    OnForget="ForgetSqlAsync" OnClose="CloseSql" />
 }
@@ -304,6 +304,7 @@
         }
 
         _bench.Dataset = await _settings.GetAsync(Settings.Dataset) ?? "";
+        _bench.Stream = await _settings.GetAsync(Settings.Stream) == "true";
         _bench.MappingsJson = await _settings.GetAsync(Settings.Mappings) ?? "";
         _bench.ColumnsText = await _settings.GetAsync(Settings.Columns) ?? "";
         _bench.CheckGoogle = await _settings.GetAsync(Settings.Google) == "true";
@@ -541,6 +542,12 @@
         await Keep(Settings.Dataset, _bench.Dataset);
     }
 
+    private async Task SetStreamAsync(bool on)
+    {
+        Change(() => _bench.Stream = on);
+        await Keep(Settings.Stream, on ? "true" : "");
+    }
+
     private async Task SetMappingsAsync(string text)
     {
         Change(() => _bench.MappingsJson = text);
@@ -577,11 +584,13 @@
         Change(() =>
         {
             _bench.Dataset = "";
+            _bench.Stream = false;
             _bench.MappingsJson = "";
             _bench.ColumnsText = "";
         });
         _sqlNotKept.Clear();
         await _settings.SetAsync(Settings.Dataset, null);
+        await _settings.SetAsync(Settings.Stream, null);
         await _settings.SetAsync(Settings.Mappings, null);
         await _settings.SetAsync(Settings.Columns, null);
     }

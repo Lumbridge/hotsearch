@@ -29,6 +29,7 @@ public static class Program
           --dataset <name>    For sql: the BigQuery dataset, as project.dataset. Without it the SQL has bare table names, for a job with a default dataset.
           --mapping <file>    For sql: a JSON file of columns for search parameters.
           --columns <file>    For sql: a text file with the columns of the dataset. Every column the SQL uses is checked.
+          --stream            For sql: reads the views of a stream (the current version of each resource) and not the tables of an export.
           --parameterized     For sql: prints the SQL with query parameters, a blank line and one line for each
                               parameter: name TYPE value. Each value is written as JSON.
           --help              Shows this text.
@@ -134,7 +135,7 @@ public static class Program
         }
 
         if (!(options.Words.Count > 0 && options.Words[0] == "sql")
-            && (options.Parameterized ? "--parameterized" : options.Dataset is not null ? "--dataset"
+            && (options.Parameterized ? "--parameterized" : options.Stream ? "--stream" : options.Dataset is not null ? "--dataset"
                 : options.Mapping is not null ? "--mapping" : options.Columns is not null ? "--columns" : null) is { } sqlOption)
         {
             return Fail(error, $"{sqlOption} is for the sql command, such as: hotsearch sql \"how many patients\" {sqlOption}.");

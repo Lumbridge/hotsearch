@@ -26,6 +26,9 @@ public sealed class Settings(IJSRuntime js)
     /// <summary>The BigQuery dataset of the SQL.</summary>
     public const string Dataset = "hotsearch.dataset";
 
+    /// <summary>"true" to read the views of a stream.</summary>
+    public const string Stream = "hotsearch.stream";
+
     /// <summary>The JSON of the column mappings of the SQL.</summary>
     public const string Mappings = "hotsearch.mappings";
 

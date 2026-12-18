@@ -287,6 +287,15 @@ public class WorkbenchTests
     }
 
     [Fact]
+    public void Stream_setting_reads_views()
+    {
+        var bench = new Workbench { Form = QueryForm.Sql, Dataset = "my-project.fhir_export", Text = "how many patients", Stream = true };
+        Assert.Equal("SELECT COUNT(*) AS count\nFROM `my-project.fhir_export.PatientView` AS t", bench.Result.Query);
+        bench.Stream = false;
+        Assert.Equal("SELECT COUNT(*) AS count\nFROM `my-project.fhir_export.Patient` AS t", bench.Result.Query);
+    }
+
+    [Fact]
     public void A_bad_mapping_file_is_shown_not_thrown()
     {
         var bench = new Workbench { Form = QueryForm.Sql, MappingsJson = "[1]", Text = "how many patients" };

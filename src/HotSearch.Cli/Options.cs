@@ -18,6 +18,9 @@ internal sealed class Options
     /// <summary>The <c>--dataset</c> value. Null when it is not given.</summary>
     public string? Dataset { get; private set; }
 
+    /// <summary>True for <c>--stream</c>: the SQL reads the views of a stream.</summary>
+    public bool Stream { get; private set; }
+
     /// <summary>The <c>--mapping</c> value: the path of a mappings file. Null when it is not given.</summary>
     public string? Mapping { get; private set; }
 
@@ -72,6 +75,9 @@ internal sealed class Options
                     break;
                 case "--parameterized":
                     options.Parameterized = true;
+                    break;
+                case "--stream":
+                    options.Stream = true;
                     break;
                 case "--fhir" or "--server" or "--dataset" or "--mapping" or "--columns":
                     if (i + 1 == args.Count)

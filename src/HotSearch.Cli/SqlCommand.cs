@@ -96,6 +96,7 @@ internal static class SqlCommand
                 Dataset = options.Dataset,
                 Mappings = options.Mapping is null ? null : ColumnMappings.Parse(ReadFile(options.Mapping)),
                 Columns = options.Columns is null ? null : ColumnList.Parse(ReadFile(options.Columns)),
+                Source = options.Stream ? BigQuerySource.Stream : BigQuerySource.Export,
             };
             return new BigQueryTranslator(options.Version, bigQuery);
         }

@@ -953,6 +953,18 @@ public sealed partial class CommandLineTests
         Assert.Equal(1, Run(["sql", "how many patients", "--dataset", "x`;DROP"]).Code);
 
     [Fact]
+    public void Stream_reads_views() =>
+        Assert.Contains("FROM `PatientView` AS t", Run(["sql", "Patient?gender=male", "--stream"]).Out);
+
+    [Fact]
+    public void Stream_needs_sql()
+    {
+        var result = Run(["params", "Patient", "--stream"]);
+        Assert.Equal(1, result.Code);
+        Assert.Contains("--stream is for the sql command", result.Err);
+    }
+
+    [Fact]
     public void Sql_without_a_dataset_has_bare_table_names() =>
         Assert.Equal(["SELECT COUNT(*) AS count", "FROM `Patient` AS t"], Run(["sql", "how many patients"]).OutLines);
 

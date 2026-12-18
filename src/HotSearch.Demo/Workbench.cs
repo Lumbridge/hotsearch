@@ -124,6 +124,9 @@ public sealed class Workbench(TimeProvider? clock = null)
     /// <summary>The BigQuery dataset of the SQL, as project.dataset. Empty for bare table names, for a job with a default dataset.</summary>
     public string Dataset { get; set => SetSetup(ref field, value); } = "";
 
+    /// <summary>True to read the views of a stream (current versions) and not the tables of an export.</summary>
+    public bool Stream { get; set => SetSetup(ref field, value); }
+
     /// <summary>The JSON of the column mappings. Empty for none.</summary>
     public string MappingsJson { get; set => SetSetup(ref field, value); } = "";
 
@@ -254,6 +257,7 @@ public sealed class Workbench(TimeProvider? clock = null)
                 Dataset = string.IsNullOrWhiteSpace(Dataset) ? null : Dataset.Trim(),
                 Mappings = string.IsNullOrWhiteSpace(MappingsJson) ? null : ColumnMappings.Parse(MappingsJson),
                 Columns = string.IsNullOrWhiteSpace(ColumnsText) ? null : ColumnList.Parse(ColumnsText),
+                Source = Stream ? BigQuerySource.Stream : BigQuerySource.Export,
                 Translator = new TranslatorOptions { Clock = clock ?? TimeProvider.System, MaxTextLength = MaxTextLength },
             };
             _sqlTranslator = new BigQueryTranslator(Version, options);

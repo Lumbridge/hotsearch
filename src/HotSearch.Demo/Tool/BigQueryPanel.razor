@@ -3,7 +3,7 @@
     <div class="english">
         <h2 id="bigquery-title" class="caption">BigQuery SQL</h2>
         <p>The SQL is for the tables that the Google Cloud Healthcare API exports to BigQuery. It is for FHIR R4.</p>
-        <p>The dataset goes in front of each table name. Column mappings choose the columns of a search parameter. They are
+        <p>Tick streamed tables to read the views of a stream (the current version of each resource) and not the tables of an export. The dataset goes in front of each table name. Column mappings choose the columns of a search parameter. They are
             a JSON object with a <code>mappings</code> list. A column list names the columns of your dataset. With one, every column the SQL uses is checked.</p>
         <p>Load a file or paste its text. Nothing is sent anywhere. All three are kept in this browser until you forget
             them.</p>
@@ -14,6 +14,11 @@
             <input id="dataset" type="text" spellcheck="false" autocomplete="off" placeholder="@Placeholder"
                    value="@Dataset" aria-describedby="@(Problem is null ? null : "bigquery-problem")"
                    @onchange="e => ChangedAsync(OnDataset, e)" />
+        </p>
+
+        <p class="field">
+            <input id="stream" type="checkbox" checked="@Stream" @onchange="e => OnStream.InvokeAsync((bool)(e.Value ?? false))" />
+            <label for="stream">Streamed tables (current versions)</label>
         </p>
 
         <p class="field">
@@ -69,6 +74,14 @@
     /// <summary>The dataset that is used when the box is empty.</summary>
     [Parameter]
     public string Placeholder { get; set; } = "";
+
+    /// <summary>True to read the views of a stream.</summary>
+    [Parameter]
+    public bool Stream { get; set; }
+
+    /// <summary>Called with the choice when the box is ticked or cleared.</summary>
+    [Parameter]
+    public EventCallback<bool> OnStream { get; set; }
 
     /// <summary>The text of the mappings.</summary>
     [Parameter]

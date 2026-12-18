@@ -146,7 +146,7 @@ ORDER BY 1 ASC NULLS LAST, 2 ASC NULLS LAST, 3 ASC NULLS LAST, 4 ASC NULLS LAST<
                 <div class="english">
                     <h2 id="in-the-tool-title">In the tool</h2>
                     <p>Open the <a href="tool/index.html">Tool</a> and write a sentence or a search. Under Form of the query choose BigQuery SQL. The SQL appears where the search did.</p>
-                    <p>The BigQuery panel takes the dataset and a mappings file. It also takes a column list. Load a file or paste its text. They stay in your browser and nothing is sent anywhere.</p>
+                    <p>The BigQuery panel takes the dataset and a mappings file. It also takes a column list and a choice of streamed tables (the current version of each resource). Load a file or paste its text. They stay in your browser and nothing is sent anywhere.</p>
                 </div>
             </div>
         </section>
@@ -160,6 +160,8 @@ ORDER BY 1 ASC NULLS LAST, 2 ASC NULLS LAST, 3 ASC NULLS LAST, 4 ASC NULLS LAST<
                         <dd>The dataset that goes in front of each table name. Without it each table name stands alone, such as <code>Patient</code>, for a job that sets a default dataset.</dd>
                         <dt><code>--parameterized</code></dt>
                         <dd>Prints the SQL with query parameters. A blank line and one <code>name TYPE value</code> line for each parameter follow. Each value is written as JSON.</dd>
+                        <dt><code>--stream</code></dt>
+                        <dd>Reads the views of a stream, such as <code>PatientView</code>, and not the tables of an export.</dd>
                         <dt><code>--mapping &lt;file&gt;</code></dt>
                         <dd>Gives the columns for search parameters.</dd>
                         <dt><code>--columns &lt;file&gt;</code></dt>

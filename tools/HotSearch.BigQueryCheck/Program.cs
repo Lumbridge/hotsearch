@@ -25,13 +25,14 @@ const string Usage = """
           Use it on synthetic data only. It keeps nothing.
       columns --to <bigquery dataset> --out <csv>
           Writes table_name,field_path,data_type for every column of the dataset.
-      dry-run --to <bigquery dataset> --queries <file>[,<file>...] [--out <tsv>] [--mapping <file>] [--samples no]
+      dry-run --to <bigquery dataset> --queries <file>[,<file>...] [--out <tsv>] [--mapping <file>] [--samples no] [--stream yes]
           Writes SQL for one criterion of every R4 search parameter and for each query in the files.
           With --samples no it leaves out the search parameters and writes SQL for the files only.
           Sends the readable SQL and the parameterized SQL of each as a free dry run. Lists every one that BigQuery
           rejects. A line of a file is a FHIR query or an English sentence. A line that starts with # is ignored.
           The mapping file holds column mappings, such as uk-core-mappings.json.
-      rows --to <bigquery dataset> --cases <file> [--mapping <file>]
+          With --stream yes the SQL reads the views of a stream (PatientView) and not the tables of an export.
+      rows --to <bigquery dataset> --cases <file> [--mapping <file>] [--stream yes]
           Runs the readable SQL of each case and compares the rows with the expected rows. A case is a FHIR query
           or an English line, told apart as in the query files of dry-run. Then come the expected rows, one for
           each line (cells separated by a tab, NULL for a null). A blank
@@ -68,9 +69,9 @@ var required = args[0] switch
 string[] optional = args[0] switch
 {
     "create-store" => ["version"],
-    "dry-run" => ["out", "mapping", "samples"],
+    "dry-run" => ["out", "mapping", "samples", "stream"],
     "compare" => ["out"],
-    "rows" => ["mapping"],
+    "rows" => ["mapping", "stream"],
     _ => [],
 };
 if (required is null)

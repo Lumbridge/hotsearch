@@ -15,6 +15,7 @@ var translator = new BigQueryTranslator(FhirVersion.R4, new BigQueryOptions
     Dataset = "my-project.fhir_export",           // optional: without it a table name stands alone
     Mappings = ColumnMappings.Parse(mappingJson), // optional
     Columns = ColumnList.Parse(columnCsv),        // optional
+    Source = BigQuerySource.Export,               // optional: Stream reads the views of a stream
 });
 
 BigQueryTranslation result = translator.Translate("how many patients born after 1980");
@@ -183,15 +184,21 @@ With it the translator checks that every column it uses exists. It also learns t
 type from the FHIR definitions. Without it a missing column is an error from BigQuery when the SQL runs. It is not a
 silent wrong answer.
 
-## Batch exports
+## Exports and streams
 
 The translator assumes one row for each resource. An export with `WRITE_APPEND` adds rows for the same resource each
 time it runs. A search then finds a resource once for each export and a count is too high. Use `WRITE_TRUNCATE` for a
-batch export. Streaming the changes also works. This package has no option for the streaming views yet.
+batch export.
+
+A stream keeps every version of a resource in its table. It also keeps a view of the current versions for each type.
+Set `Source = BigQuerySource.Stream` and every table name becomes the name of its view, such as `PatientView`. The
+view leaves out a deleted resource. Google adds a tag to every version with the code `CREATE`, `UPDATE` or `DELETE`
+and no system. With the stream option `_tag` searches, `_tag:missing`, sorts and groups skip those tags. With the
+default `Source = BigQuerySource.Export` the SQL reads the tables of an export. Use the stream option only for a
+dataset that a stream fills. `hotsearch sql` takes `--stream`.
 
 ## Limits
 
-- Streaming views are not here yet.
 - R4 only. STU3 and R5 give `NotSupportedException` when the translator is built.
 - The SQL is written for the layout of `ANALYTICS_V2`. A dataset exported with another schema is not supported.
 - A part of a search that SQL on these tables cannot give is an error with the code `not-in-sql`. It is never a

@@ -517,7 +517,13 @@ internal sealed partial class Commands
         var mappings = options.TryGetValue("mapping", out var file)
             ? File.Exists(file) ? ColumnMappings.Parse(File.ReadAllText(file)) : throw new CheckException("The mapping file was not found.")
             : null;
-        return new(FhirVersion.R4, new BigQueryOptions { Dataset = $"{Project}.{Target}", Mappings = mappings });
+        if (options.TryGetValue("stream", out var stream) && stream is not ("yes" or "no"))
+        {
+            throw new CheckException("--stream takes yes or no.");
+        }
+
+        var source = stream == "yes" ? BigQuerySource.Stream : BigQuerySource.Export;
+        return new(FhirVersion.R4, new BigQueryOptions { Dataset = $"{Project}.{Target}", Mappings = mappings, Source = source });
     }
 
     // A line is a FHIR query or English. QueryLook tells which.

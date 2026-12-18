@@ -745,6 +745,25 @@ A search of every type in a compartment (`Patient/1/*`) has no SQL.
 | `_filter` | A tree of tests. See the `_filter` section. |
 | `_content`, `_text`, `_list`, `_query` | No SQL. See the table below. |
 
+## Streaming
+
+With the stream option every table is read as the view that Google's stream keeps. The view holds the current version
+of each resource. The view of a type is the type followed by `View`, such as `PatientView`. Chains, `_has`,
+compartments and breakdowns read views too.
+
+```text
+# Patient?gender=male with the stream option
+SELECT t.*
+FROM `my-project.fhir_export.PatientView` AS t
+WHERE t.gender = 'male'
+```
+
+- The view leaves out a resource whose latest version is a delete. The SQL adds no condition for it.
+- Google adds one tag to every version. It has no system. Its code is `CREATE`, `UPDATE` or `DELETE`. In stream mode
+  a `_tag` search, `_tag:missing`, a sort and a group by `_tag` skip these tags. A tag of the user with no system and
+  one of those codes is skipped too.
+- A column list for a stream lists the views.
+
 ## Where Google's FHIR search differs
 
 The SQL finds what R4 says a search finds. The search of a Google FHIR store does not always do the same. The check
