@@ -193,9 +193,9 @@ batch export.
 A stream keeps every version of a resource in its table. It also keeps a view of the current versions for each type.
 Set `Source = BigQuerySource.Stream` and every table name becomes the name of its view, such as `PatientView`. The
 view leaves out a deleted resource. Google adds a tag to every version with the code `CREATE`, `UPDATE` or `DELETE`
-and no system. With the stream option `_tag` searches, `_tag:missing`, sorts and groups skip those tags. Google's view also leaves out an id whose latest version has any tag with the code `DELETE`,
-whatever its system. A live resource with a user tag whose code is `DELETE` is left out by the view. Stream mode does
-not find it. With the
+and no system. With the stream option `_tag` searches, `_tag:missing`, sorts and groups skip those tags. Google's
+view also leaves out an id whose latest version has any tag with the code `DELETE`, whatever its system. A live
+resource with a user tag whose code is `DELETE` is left out by the view. Stream mode does not find it. With the
 default `Source = BigQuerySource.Export` the SQL reads the tables of an export. Use the stream option only for a
 dataset that a stream fills. `hotsearch sql` takes `--stream`.
 
