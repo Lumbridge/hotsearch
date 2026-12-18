@@ -526,6 +526,10 @@ time.
    version. It has no system and no display. Its code is `CREATE`, `UPDATE` or `DELETE`. The view keeps the tags of
    `CREATE` and `UPDATE`. `commitTimestamp` is the same as `meta.lastUpdated` and differs between versions.
 5. **STU3 and R5.** One test export of each, before that version ships.
+   **Done 2026-12-18.** `ANALYTICS_V2` works for both: 117 STU3 types and 158 R5 types. `integer64` is `INT64`. A
+   `CodeableReference` is a struct of `concept` and `reference`. Its `reference` has `display`, `identifier`,
+   `reference`, `resourceId` and `type`, as a `Reference(Any)` has. It has no typed ids. STU3 Money has the fields of
+   a Quantity. A STU3 reference has no `type`. Other rules are the same as R4's.
 
 ## How we know it works
 
