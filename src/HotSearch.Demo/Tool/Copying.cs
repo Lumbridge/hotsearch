@@ -14,6 +14,9 @@ public enum CopyKind
 
     /// <summary>The English of a query.</summary>
     English,
+
+    /// <summary>The SQL that follows the answer when both are chosen.</summary>
+    Sql,
 }
 
 /// <summary>Which result is copied first.</summary>

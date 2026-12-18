@@ -14,6 +14,9 @@ public sealed class Settings(IJSRuntime js)
     /// <summary>The form of the query.</summary>
     public const string Form = "hotsearch.form";
 
+    /// <summary>"true" to show the SQL after the FHIR query or the English.</summary>
+    public const string Both = "hotsearch.both";
+
     /// <summary>"true" to check against Google Cloud Healthcare.</summary>
     public const string Google = "hotsearch.google";
 

@@ -58,6 +58,9 @@ public sealed record ShownReading(string English, string Query, IReadOnlyList<Sh
 {
     /// <summary>Where the English has the colours of the query.</summary>
     public IReadOnlyList<ColourSpan> EnglishColours { get; init; } = [];
+
+    /// <summary>The SQL of this meaning when both are chosen. Else null.</summary>
+    public string? Sql { get; init; }
 }
 
 /// <summary>Everything that the page shows about a text.</summary>
@@ -100,6 +103,15 @@ public sealed record Result(
 
     /// <summary>Where <see cref="English"/> has the colours of the query. Empty when there is no English.</summary>
     public IReadOnlyList<ColourSpan> EnglishColours { get; init; } = [];
+
+    /// <summary>
+    /// The SQL when both are chosen: it follows the FHIR query or the English of a query. Null when they are not chosen
+    /// or when there is no SQL, and then <see cref="SqlMessages"/> says why.
+    /// </summary>
+    public string? Sql { get; init; }
+
+    /// <summary>The messages about the SQL when both are chosen that the answer does not have already.</summary>
+    public IReadOnlyList<ShownMessage> SqlMessages { get; init; } = [];
 }
 
 /// <summary>
@@ -136,6 +148,12 @@ public sealed class Workbench(TimeProvider? clock = null)
 
     /// <summary>How the query is written.</summary>
     public QueryForm Form { get; set => Set(ref field, value); }
+
+    /// <summary>
+    /// True to show the SQL after the FHIR query, or after the English of a query. It counts only while
+    /// <see cref="Form"/> is a form of a FHIR query.
+    /// </summary>
+    public bool AlsoSql { get; set => Set(ref field, value); }
 
     /// <summary>The BigQuery dataset of the SQL, as project.dataset. Empty for bare table names, for a job with a default dataset.</summary>
     public string Dataset { get; set => SetSetup(ref field, value); } = "";
@@ -318,7 +336,24 @@ public sealed class Workbench(TimeProvider? clock = null)
             return WriteSql();
         }
 
-        return Direction == Direction.ToQuery ? Translate() : Explain();
+        var result = Direction == Direction.ToQuery ? Translate() : Explain();
+        return AlsoSql ? WithSql(result) : result;
+    }
+
+    // Both: the answer, with the SQL after it. The SQL's messages that the answer has already are said once.
+    private Result WithSql(Result result)
+    {
+        var sql = WriteSql();
+        var said = result.Messages.Select(m => (m.Message.Code, m.Message.Text)).ToHashSet();
+        var readings = sql.Readings.Count == result.Readings.Count
+            ? result.Readings.Zip(sql.Readings, (r, s) => r with { Sql = s.Query.Length > 0 ? s.Query : null }).ToList()
+            : result.Readings;
+        return result with
+        {
+            Sql = sql.Kind == ResultKind.Done ? sql.Query : null,
+            SqlMessages = [.. sql.Messages.Where(m => !said.Contains((m.Message.Code, m.Message.Text)))],
+            Readings = readings,
+        };
     }
 
     // A bad setup stops the SQL but not the English of a query. The setup problem is a warning among its messages.

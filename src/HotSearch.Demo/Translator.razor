@@ -66,7 +66,7 @@
                     break;
                 case ResultKind.Failed:
                     <p class="answer none">@(sql ? "No SQL." : "No query.")</p>
-                    @if (_bench.NeedsSql)
+                    @if (_bench.NeedsSql && !_bench.AlsoSql)
                     {
                         <p class="hint"><button type="button" class="link" @onclick="() => SetFormAsync(QueryForm.Sql)">Show the BigQuery SQL</button></p>
                     }
@@ -75,6 +75,7 @@
                     <p class="answer none">@(sql ? "The SQL shows here." : "The query shows here.")</p>
                     break;
             }
+            @SqlAfter(result)
         }
         else
         {
@@ -112,6 +113,7 @@
                     _ => "No English says exactly this.",
                 })</p>
             }
+            @SqlAfter(result)
         }
 
         @if (result.Readings.Count > 0)
@@ -139,6 +141,10 @@
                                     <QueryText Query="@reading.Query" />
                                 }
                             </div>
+                        }
+                        @if (reading.Sql is { } readingSql)
+                        {
+                            <div class="copy-block"><SqlText Sql="@readingSql" /></div>
                         }
                         <Messages Items="reading.Messages" OnFix="Use" />
                     </li>
@@ -309,6 +315,8 @@
             _fhirForm = form == QueryForm.Sql ? QueryForm.Readable : form;
         }
 
+        _bench.AlsoSql = await _settings.GetAsync(Settings.Both) == "true";
+
         _bench.Dataset = await _settings.GetAsync(Settings.Dataset) ?? "";
         _bench.Stream = await _settings.GetAsync(Settings.Stream) == "true";
         _bench.MappingsJson = await _settings.GetAsync(Settings.Mappings) ?? "";
@@ -355,13 +363,38 @@
         @<button type="button" class="@(first ? "primary" : null)" aria-keyshortcuts="@(first ? "Control+Enter" : null)"
                  @onclick="() => first ? CopyFirstAsync() : CopyAsync(kind)">@(_copied == kind ? _copyNote : label)</button>;
 
-    // A FHIR query or BigQuery SQL, or for a query in the box its English or BigQuery SQL. Only one of these is in the
-    // page at a time.
+    // A FHIR query, BigQuery SQL or both; for a query in the box its English, BigQuery SQL or both. Only one of these is
+    // in the page at a time.
     private RenderFragment AnswerChoice() =>
         @<div class="choice" role="radiogroup" aria-label="Answer">
-            <label><input type="radio" name="answer" checked="@(_bench.Form != QueryForm.Sql)" @onchange="ShowFhirAsync" /><span>@(_bench.Direction == Direction.ToEnglish ? "English" : "FHIR query")</span></label>
-            <label><input type="radio" name="answer" checked="@(_bench.Form == QueryForm.Sql)" @onchange="() => SetFormAsync(QueryForm.Sql)" /><span>BigQuery SQL</span></label>
+            <label><input type="radio" name="answer" checked="@(_bench.Form != QueryForm.Sql && !_bench.AlsoSql)" @onchange="ShowFhirAsync" /><span>@(_bench.Direction == Direction.ToEnglish ? "English" : "FHIR query")</span></label>
+            <label><input type="radio" name="answer" checked="@(_bench.Form == QueryForm.Sql)" @onchange="ShowSqlAsync" /><span>BigQuery SQL</span></label>
+            <label><input type="radio" name="answer" checked="@(_bench.Form != QueryForm.Sql && _bench.AlsoSql)" @onchange="ShowBothAsync" /><span>Both</span></label>
         </div>;
+
+    // With both chosen, the SQL after the answer, with what only the SQL has to say.
+    private RenderFragment SqlAfter(Result result) => __builder =>
+    {
+        if (result.Sql is { } sql)
+        {
+            <p class="caption">@Labels.Caption(Direction.ToQuery, QueryForm.Sql, _bench.Version)</p>
+            <div class="copy-block"><SqlText Sql="@sql" /></div>
+            <div class="actions">
+                @CopyButton(CopyKind.Sql, "Copy SQL", false)
+            </div>
+            @if (string.IsNullOrWhiteSpace(_bench.Dataset))
+            {
+                <p class="hint"><button type="button" class="link" @onclick="AddDatasetAsync">Add your dataset</button></p>
+            }
+        }
+        else if (_bench.AlsoSql && _bench.Form != QueryForm.Sql && result.Kind == ResultKind.Done)
+        {
+            <p class="caption">@Labels.Caption(Direction.ToQuery, QueryForm.Sql, _bench.Version)</p>
+            <p class="answer none">No SQL.</p>
+        }
+
+        <Messages Items="result.SqlMessages" OnFix="Use" />
+    };
 
     private RenderFragment ServerCheck(Result result) => __builder =>
     {
@@ -507,8 +540,20 @@
         await _settings.SetAsync(Settings.Form, form.ToString());
     }
 
-    // The answer is a FHIR query again, in the form that it had before SQL.
-    private Task ShowFhirAsync() => SetFormAsync(_fhirForm);
+    // The choice over the answer: a FHIR query (or the English of a query), the SQL, or both. A query keeps the form
+    // that it had before SQL.
+    private async Task ChooseAnswerAsync(QueryForm form, bool both)
+    {
+        Change(() => _bench.AlsoSql = both);
+        await _settings.SetAsync(Settings.Both, both ? "true" : null);
+        await SetFormAsync(form);
+    }
+
+    private Task ShowFhirAsync() => ChooseAnswerAsync(_fhirForm, false);
+
+    private Task ShowSqlAsync() => ChooseAnswerAsync(QueryForm.Sql, false);
+
+    private Task ShowBothAsync() => ChooseAnswerAsync(_fhirForm, true);
 
     // Settings opens at the dataset.
     private async Task AddDatasetAsync() => await Js.InvokeVoidAsync("hotsearch.open", "settings", "dataset");
@@ -651,6 +696,7 @@
             CopyKind.Url when result.Search is { } search && _address is { } address => Commands.Url(address, search, post),
             CopyKind.Curl when result.Search is { } search && _address is { } address => Commands.Curl(address, search, post),
             CopyKind.Query => result.Query,
+            CopyKind.Sql => result.Sql,
             CopyKind.English => result.English,
             _ => null,
         };
