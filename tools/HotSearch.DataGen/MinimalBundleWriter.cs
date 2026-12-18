@@ -139,6 +139,8 @@ internal static class MinimalBundleWriter
                     return new JsonObject { ["display"] = "synthetic" };
                 case "CodeableConcept":
                     return new JsonObject { ["text"] = "x" };
+                case "CodeableReference":
+                    return new JsonObject { ["concept"] = new JsonObject { ["text"] = "x" } };
                 case "Resource" or "DomainResource":
                     Notes.Add(element.Path + ": a resource of any type, left out");
                     return null;
@@ -218,7 +220,37 @@ internal static class MinimalBundleWriter
                 return value;
             }
 
-            Notes.Add(element.Path + ": no primitive child, left as an empty object");
+            // No primitive child. The first complex child that gives content does, such as a CodeableConcept's text.
+            foreach (var child in structure.Elements.Values)
+            {
+                if (!child.Path.StartsWith(prefix, StringComparison.Ordinal) || child.Path.IndexOf('.', prefix.Length) >= 0
+                    || child.Types.Count == 0)
+                {
+                    continue;
+                }
+
+                var baseName = child.Path[prefix.Length..];
+                var type = child.Types[0].Code;
+                if (baseName is "extension" or "modifierExtension" || !char.IsUpper(type[0])
+                    || type is "BackboneElement" or "Element")
+                {
+                    continue;
+                }
+
+                var node = TypedValue(type, child, depth + 1);
+                if (node is null || node is JsonObject { Count: 0 })
+                {
+                    continue;
+                }
+
+                var key = baseName.EndsWith("[x]", StringComparison.Ordinal)
+                    ? baseName[..^3] + char.ToUpperInvariant(type[0]) + type[1..]
+                    : baseName;
+                value[key] = child.Repeats ? new JsonArray(node) : node;
+                return value;
+            }
+
+            Notes.Add(element.Path + ": no child gives content, left as an empty object");
             return value;
         }
 
