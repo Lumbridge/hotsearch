@@ -4,9 +4,8 @@ Hotsearch turns plain English into FHIR search queries. From `patients named Smi
 `Patient?name=Smith&birthdate=gt1980`. It also explains a query in English. It is for people who know what they want
 from a FHIR server but not the search syntax. It is a .NET library and a CLI tool.
 
-Try it on the [demo site](https://lumbridge.github.io/hotsearch/): the library runs in your browser. For everyday use,
-the [tool](https://lumbridge.github.io/hotsearch/tool/) has one box for both directions. It keeps your server's address
-and capability statement. It also gives a URL or curl command to copy.
+Try it on the [demo site](https://lumbridge.github.io/hotsearch/). One box works both ways and the library runs in your
+browser. It keeps your server's address and capability statement. It also gives a URL or curl command to copy.
 
 ## Install
 
