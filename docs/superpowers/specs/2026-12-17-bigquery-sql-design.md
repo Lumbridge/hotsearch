@@ -519,6 +519,12 @@ time.
    needs a record with one, which this export did not have.
 4. **Streaming.** A stream from the test store, with an update and a delete. This shows the table and view
    names, history rows and deletes.
+   **Done 2026-12-18.** The table of a type is named after the type and holds a row for each version. The view is
+   the type followed by `View`, such as `PatientView`. It keeps the latest version of each id by `meta.lastUpdated`
+   and then `commitTimestamp`. It leaves out an id whose latest version has a tag with the code `DELETE` of any
+   system. A delete adds a row to the table that repeats the last content with that tag. Google adds one tag to every
+   version. It has no system and no display. Its code is `CREATE`, `UPDATE` or `DELETE`. The view keeps the tags of
+   `CREATE` and `UPDATE`. `commitTimestamp` is the same as `meta.lastUpdated` and differs between versions.
 5. **STU3 and R5.** One test export of each, before that version ships.
 
 ## How we know it works
