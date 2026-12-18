@@ -33,73 +33,32 @@
     </nav>
 
     <header class="intro">
-        <div class="row">
-            <div class="english">
-                <h1>Hotsearch on the command line</h1>
-                <p class="lead">The translator of these pages, in a terminal. It turns plain English into the FHIR search. Given <code>explain</code> and a search, it prints the English.</p>
-            </div>
-            <div class="about">
-                <p>It writes the search and works without a server.</p>
-                <p>It runs on Windows, macOS and Linux with .NET 10. On Windows it also runs without it.</p>
-            </div>
-        </div>
+        <h1>Hotsearch on the command line</h1>
+        <p class="lead">The same translator in a terminal. It turns plain English into a FHIR search and reads a search back in English. It only writes the search. It never connects to a FHIR server.</p>
+        <p>It needs .NET 10 on Windows, macOS or Linux. On Windows you can also download a version that runs without .NET.</p>
     </header>
 
-    <nav class="row contents" aria-label="On this page">
-        <div class="english">
-            <ul>
-                <li><a href="command-line/index.html#install">Install</a></li>
-                <li><a href="command-line/index.html#both-ways">Both ways</a></li>
-                <li><a href="command-line/index.html#more-than-one-meaning">When a sentence has more than one meaning</a></li>
-                <li><a href="command-line/index.html#many-at-once">Many at once</a></li>
-                <li><a href="command-line/index.html#search-parameters">Search parameters</a></li>
-                <li><a href="command-line/index.html#options">Options</a></li>
-                <li><a href="command-line/index.html#quoting">Quoting</a></li>
-                <li><a href="command-line/index.html#output-and-exit-codes">Output and exit codes</a></li>
-            </ul>
-        </div>
-    </nav>
+    <main class="doc">
+        <section id="install" aria-labelledby="install-title">
+            <h2 id="install-title">Install</h2>
+            <p>Hotsearch is the .NET tool <a href="https://www.nuget.org/packages/HotSearch.Cli">HotSearch.Cli</a>. Install it with:</p>
+            <pre class="shell"><code>dotnet tool install --global HotSearch.Cli</code></pre>
+            <p>The tool goes in <code>~/.dotnet/tools</code> (on Windows, <code>%USERPROFILE%\.dotnet\tools</code>). That folder must be on the PATH. To update it, run <code>dotnet tool update --global HotSearch.Cli</code>. To remove it, run <code>dotnet tool uninstall --global HotSearch.Cli</code>.</p>
+            <p>On Windows without .NET, download <code>hotsearch-&lt;version&gt;-win-x64.zip</code> from the <a href="https://github.com/Lumbridge/hotsearch/releases">releases on GitHub</a> (<code>-win-arm64.zip</code> for an Arm computer). Unzip it and run <code>hotsearch.exe</code>.</p>
+        </section>
 
-    <main>
-        <section class="guide" id="install" aria-labelledby="install-title">
-            <div class="row">
-                <div class="english">
-                    <h2 id="install-title">Install</h2>
-                    <p>Hotsearch is the .NET tool <a href="https://www.nuget.org/packages/HotSearch.Cli">HotSearch.Cli</a>. It needs .NET 10. Install it with:</p>
-                    <pre class="shell"><code>dotnet tool install --global HotSearch.Cli</code></pre>
-                    <p>The tool goes in <code>~/.dotnet/tools</code> (on Windows, <code>%USERPROFILE%\.dotnet\tools</code>). That folder must be on the PATH. To update it, run <code>dotnet tool update --global HotSearch.Cli</code>. To remove it, run <code>dotnet tool uninstall --global HotSearch.Cli</code>.</p>
-                    <p>On Windows without .NET, download <code>hotsearch-&lt;version&gt;-win-x64.zip</code> from the <a href="https://github.com/Lumbridge/hotsearch/releases">releases on GitHub</a> (<code>-win-arm64.zip</code> for an Arm computer). Unzip it and run <code>hotsearch.exe</code>.</p>
-                </div>
-            </div>
+        <section id="both-ways" aria-labelledby="both-ways-title">
+            <h2 id="both-ways-title">Both ways</h2>
+            <p>Write what you want to find in quotes: hotsearch prints the FHIR search. Write <code>explain</code> and a search to get the search in English.</p>
+            <div class="run"><pre class="command"><code>hotsearch "patients named Smith born after 1980"</code></pre><pre class="printed query"><code>Patient?name=Smith&amp;birthdate=gt1980</code></pre></div>
+            <div class="run"><pre class="command"><code>hotsearch explain "Observation?patient=23&amp;_sort=-date"</code></pre><pre class="printed"><code>observations for patient 23, newest first</code></pre></div>
+            <div class="run"><pre class="command"><code>hotsearch explain "Patient?_has:Observation:patient:code=http://loinc.org|8867-4"</code></pre><pre class="printed"><code>patients with an observation with code LOINC 8867-4</code></pre></div>
         </section>
-        <section class="guide" id="both-ways" aria-labelledby="both-ways-title">
-            <div class="row">
-                <div class="english">
-                    <h2 id="both-ways-title">Both ways</h2>
-                    <p>Write what you want to find in quotes: hotsearch prints the FHIR search. Write <code>explain</code> and a search to get the search in English.</p>
-                </div>
-            </div>
-            <div class="sheet">
-                <div class="row run">
-                    <div class="english"><pre class="command"><code>hotsearch "patients named Smith born after 1980"</code></pre></div>
-                    <div class="query"><span class="seam to-right" aria-hidden="true"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false"><path d="M4 12h15M13 6l6 6-6 6" /></svg></span><pre class="printed"><code>Patient?name=Smith&amp;birthdate=gt1980</code></pre></div>
-                </div>
-                <div class="row run">
-                    <div class="query"><pre class="command"><code>hotsearch explain "Observation?patient=23&amp;_sort=-date"</code></pre></div>
-                    <div class="english"><span class="seam to-left" aria-hidden="true"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false"><path d="M4 12h15M13 6l6 6-6 6" /></svg></span><pre class="printed"><code>observations for patient 23, newest first</code></pre></div>
-                </div>
-                <div class="row run">
-                    <div class="query"><pre class="command"><code>hotsearch explain "Patient?_has:Observation:patient:code=http://loinc.org|8867-4"</code></pre></div>
-                    <div class="english"><span class="seam to-left" aria-hidden="true"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false"><path d="M4 12h15M13 6l6 6-6 6" /></svg></span><pre class="printed"><code>patients with an observation with code LOINC 8867-4</code></pre></div>
-                </div>
-            </div>
-        </section>
-        <section class="guide" id="more-than-one-meaning" aria-labelledby="more-than-one-meaning-title">
-            <div class="row">
-                <div class="english">
-                    <h2 id="more-than-one-meaning-title">When a sentence has more than one meaning</h2>
-                    <p>Hotsearch prints each search that the sentence can mean, each with English that means only that one. It does not choose: it exits with 2. Run it again with the English you meant.</p>
-                    <pre class="terminal"><code>$ hotsearch "patients born after 01/02/1980"
+
+        <section id="more-than-one-meaning" aria-labelledby="more-than-one-meaning-title">
+            <h2 id="more-than-one-meaning-title">More than one meaning</h2>
+            <p>Hotsearch prints each search that the sentence can mean, each with English that means only that one. It does not choose: it exits with 2. Run it again with the English you meant.</p>
+            <pre class="terminal"><code>$ hotsearch "patients born after 01/02/1980"
 ambiguous: The text has 2 readings. Say which is meant:
   1. Patient?birthdate=gt1980-02-01
      patients born after 1980-02-01
@@ -111,91 +70,56 @@ ambiguous: The text has 2 readings. Say which is meant:
      note: 01/02/1980 is read as 2 January 1980.
        patients born after 01/02/1980
                            ^^^^^^^^^^</code></pre>
-                </div>
-            </div>
         </section>
-        <section class="guide" id="many-at-once" aria-labelledby="many-at-once-title">
-            <div class="row">
-                <div class="english">
-                    <h2 id="many-at-once-title">Many at once</h2>
-                    <p>With no text, <code>hotsearch</code> asks for one text on each line and answers each one until you write <code>exit</code>. A line that starts with <code>explain</code> gives a search in English.</p>
-                </div>
-            </div>
+
+        <section id="other-commands" aria-labelledby="other-commands-title">
+            <h2 id="other-commands-title">Other commands</h2>
+            <p>With no text, <code>hotsearch</code> asks for one text on each line and answers each one until you write <code>exit</code>. A line that starts with <code>explain</code> gives a search in English.</p>
+            <p><code>hotsearch params Patient</code> lists the search parameters of a type of resource: each one's name, its kind and what it searches.</p>
+            <p><code>hotsearch sql</code> writes BigQuery SQL. The <a href="bigquery/index.html">BigQuery page</a> shows how.</p>
         </section>
-        <section class="guide" id="search-parameters" aria-labelledby="search-parameters-title">
-            <div class="row">
-                <div class="english">
-                    <h2 id="search-parameters-title">Search parameters</h2>
-                    <p><code>hotsearch params Patient</code> lists the search parameters of a type of resource: each one's name, its kind and what it searches.</p>
-                </div>
-            </div>
-        </section>
-        <section class="guide" id="options" aria-labelledby="options-title">
-            <div class="row">
-                <div class="english">
-                    <h2 id="options-title">Options</h2>
-                    <p>The options can go before or after the text.</p>
-                    <dl>
-                        <dt><code>--fhir stu3</code>, <code>--fhir r4</code>, <code>--fhir r5</code></dt>
-                        <dd>The version of FHIR. The default is R4.</dd>
-                        <dt><code>--encoded</code></dt>
-                        <dd>Prints the search with every value percent-encoded, ready to send.</dd>
-                        <dt><code>--post</code></dt>
-                        <dd>Prints a POST <code>_search</code>: the path, a new line and the form body.</dd>
-                        <dt><code>--server metadata.json</code></dt>
-                        <dd>Checks the search against the capability statement of a server: the answer to <code>GET [base]/metadata</code>, saved as a file.</dd>
-                        <dt><code>--server google</code></dt>
-                        <dd>Checks the search against the Google Cloud Healthcare API. <code>--server</code> can be given twice, to check against both.</dd>
-                        <dt><code>--help</code>, <code>--version</code></dt>
-                        <dd>Show all the options and the version of hotsearch.</dd>
-                    </dl>
-                </div>
-            </div>
-            <div class="sheet">
-                <div class="row run">
-                    <div class="english"><pre class="command"><code>hotsearch --encoded 'patients named "Smith, John"'</code></pre></div>
-                    <div class="query"><span class="seam to-right" aria-hidden="true"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false"><path d="M4 12h15M13 6l6 6-6 6" /></svg></span><pre class="printed"><code>Patient?name=Smith%5C%2C%20John</code></pre></div>
-                </div>
-                <div class="row run">
-                    <div class="english"><pre class="command"><code>hotsearch --post "patients named Smith born after 1980"</code></pre></div>
-                    <div class="query"><span class="seam to-right" aria-hidden="true"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false"><path d="M4 12h15M13 6l6 6-6 6" /></svg></span><pre class="printed"><code>POST Patient/_search
+
+        <section id="options" aria-labelledby="options-title">
+            <h2 id="options-title">Options</h2>
+            <p>The options can go before or after the text.</p>
+            <dl>
+                <dt><code>--fhir stu3</code>, <code>--fhir r4</code>, <code>--fhir r5</code></dt>
+                <dd>The version of FHIR. The default is R4.</dd>
+                <dt><code>--encoded</code></dt>
+                <dd>Prints the search with every value percent-encoded, ready to send.</dd>
+                <dt><code>--post</code></dt>
+                <dd>Prints a POST <code>_search</code>: the path, a new line and the form body.</dd>
+                <dt><code>--server metadata.json</code></dt>
+                <dd>Checks the search against the capability statement of a server: the answer to <code>GET [base]/metadata</code>, saved as a file.</dd>
+                <dt><code>--server google</code></dt>
+                <dd>Checks the search against the Google Cloud Healthcare API. <code>--server</code> can be given twice, to check against both.</dd>
+                <dt><code>--help</code>, <code>--version</code></dt>
+                <dd>Show all the options and the version of hotsearch.</dd>
+            </dl>
+            <div class="run"><pre class="command"><code>hotsearch --encoded 'patients named "Smith, John"'</code></pre><pre class="printed query"><code>Patient?name=Smith%5C%2C%20John</code></pre></div>
+            <div class="run"><pre class="command"><code>hotsearch --post "patients named Smith born after 1980"</code></pre><pre class="printed query"><code>POST Patient/_search
 name=Smith&amp;birthdate=gt1980</code></pre></div>
-                </div>
-            </div>
         </section>
-        <section class="guide" id="quoting" aria-labelledby="quoting-title">
-            <div class="row">
-                <div class="english">
-                    <h2 id="quoting-title">Quoting</h2>
-                    <p>Put the whole text in quotes. In bash, zsh and PowerShell, double quotes change a <code>$</code>. A text with a <code>$</code> or with double quotes in it goes in single quotes, which keep it as it is.</p>
-                </div>
-            </div>
-            <div class="sheet">
-                <div class="row run">
-                    <div class="english"><pre class="command"><code>hotsearch 'patients named "Smith, John"'</code></pre></div>
-                    <div class="query"><span class="seam to-right" aria-hidden="true"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false"><path d="M4 12h15M13 6l6 6-6 6" /></svg></span><pre class="printed"><code>Patient?name=Smith\, John</code></pre></div>
-                </div>
-            </div>
-            <div class="row">
-                <div class="english">
-                    <p>In Windows PowerShell 5.1, also put a backslash before each double quote inside: <code>'patients named \"Smith, John\"'</code>. In <code>cmd</code>, use double quotes and write each double quote inside twice: <code>"patients named ""Smith, John"""</code>. Put <code>--</code> before a text that starts with a dash.</p>
-                </div>
-            </div>
+
+        <section id="quoting" aria-labelledby="quoting-title">
+            <h2 id="quoting-title">Quoting</h2>
+            <p>Put the whole text in quotes. In bash, zsh and PowerShell, double quotes change a <code>$</code>. A text with a <code>$</code> or with double quotes in it goes in single quotes, which keep it as it is.</p>
+            <div class="run"><pre class="command"><code>hotsearch 'patients named "Smith, John"'</code></pre><pre class="printed query"><code>Patient?name=Smith\, John</code></pre></div>
+            <p>In Windows PowerShell 5.1, also put a backslash before each double quote inside: <code>'patients named \"Smith, John\"'</code>. In <code>cmd</code>, use double quotes and write each double quote inside twice: <code>"patients named ""Smith, John"""</code>. Put <code>--</code> before a text that starts with a dash.</p>
         </section>
-        <section class="guide" id="output-and-exit-codes" aria-labelledby="output-and-exit-codes-title">
-            <div class="row">
-                <div class="english">
-                    <h2 id="output-and-exit-codes-title">Output and exit codes</h2>
-                    <p>The search (or the English of <code>explain</code>) goes to standard output, where a file or another program can take it. Messages go to standard error.</p>
-                    <dl>
-                        <dt><code>0</code></dt>
-                        <dd>A search or the English of a search.</dd>
-                        <dt><code>1</code></dt>
-                        <dd>One of these: the text is not understood; a search has an error or no English; an argument is wrong, such as words that are not in quotes.</dd>
-                        <dt><code>2</code></dt>
-                        <dd>The text has more than one meaning.</dd>
-                    </dl>
-                    <pre class="terminal"><code>$ hotsearch "the weather tomorrow"
+
+        <section id="output-and-exit-codes" aria-labelledby="output-and-exit-codes-title">
+            <h2 id="output-and-exit-codes-title">Output and exit codes</h2>
+            <p>The search (or the English of <code>explain</code>) goes to standard output, where a file or another program can take it. Messages go to standard error.</p>
+            <dl>
+                <dt><code>0</code></dt>
+                <dd>A search or the English of a search.</dd>
+                <dt><code>1</code></dt>
+                <dd>One of these: the text is not understood; a search has an error or no English; an argument is wrong, such as words that are not in quotes.</dd>
+                <dt><code>2</code></dt>
+                <dd>The text has more than one meaning.</dd>
+            </dl>
+            <pre class="terminal"><code>$ hotsearch "the weather tomorrow"
 error: "the" is not a resource type. Start with what to find, such as patients or observations.
   the weather tomorrow
   ^^^
@@ -205,8 +129,6 @@ note: Encounter and Patient are also linked by participant, which is not searche
                  ^^^^^^^^^^
   Suggestion: patient 23 via participant
 Encounter?patient=23</code></pre>
-                </div>
-            </div>
         </section>
     </main>
 

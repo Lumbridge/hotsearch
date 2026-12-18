@@ -33,163 +33,61 @@
     </nav>
 
     <header class="intro">
-        <div class="row">
-            <div class="english">
-                <h1>Hotsearch for BigQuery</h1>
-                <p class="lead">It turns plain English or a FHIR search into SQL for the FHIR tables that the Google Cloud Healthcare API exports to BigQuery.</p>
-            </div>
-            <div class="about">
-                <p>The SQL is one SELECT over a FHIR STU3, R4 or R5 export.</p>
-                <p>It is in the <a href="tool/index.html">Tool</a> on this site, in the <a href="command-line/index.html">command line</a> and in a .NET package.</p>
-            </div>
-        </div>
+        <h1>Hotsearch for BigQuery</h1>
+        <p class="lead">It turns plain English or a FHIR search into SQL for the FHIR tables that the Google Cloud Healthcare API exports to BigQuery. The SQL is one SELECT over a FHIR STU3, R4 or R5 export.</p>
     </header>
 
-    <nav class="row contents" aria-label="On this page">
-        <div class="english">
-            <ul>
-                <li><a href="bigquery/index.html#from-english-to-sql">From English to SQL</a></li>
-                <li><a href="bigquery/index.html#by-groups">By groups</a></li>
-                <li><a href="bigquery/index.html#in-the-tool">In the tool</a></li>
-                <li><a href="bigquery/index.html#in-a-terminal">In a terminal</a></li>
-                <li><a href="bigquery/index.html#in-dotnet">In .NET</a></li>
-                <li><a href="bigquery/index.html#your-own-columns">Your own columns</a></li>
-                <li><a href="bigquery/index.html#the-column-list">The column list</a></li>
-                <li><a href="bigquery/index.html#what-it-covers">What it covers</a></li>
-                <li><a href="bigquery/index.html#before-you-run-it">Before you run it</a></li>
-            </ul>
-        </div>
-    </nav>
-
-    <main>
-        <section class="guide" id="from-english-to-sql" aria-labelledby="from-english-to-sql-title">
-            <div class="row">
-                <div class="english">
-                    <h2 id="from-english-to-sql-title">From English to SQL</h2>
-                    <p>Write what you want to find. Hotsearch writes one SELECT for the tables that the Google Cloud Healthcare API exports. The examples use the dataset <code>my-project.fhir_export</code>.</p>
-                    <p>A link between two types becomes an <code>IN (SELECT ...)</code> over the second table.</p>
-                </div>
-            </div>
-            <div class="sheet">
-                <div class="row run">
-                    <div class="english"><pre class="printed"><code>how many patients</code></pre></div>
-                    <div class="query"><span class="seam to-right" aria-hidden="true"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false"><path d="M4 12h15M13 6l6 6-6 6" /></svg></span><pre class="printed"><code>SELECT COUNT(*) AS count
+    <main class="doc">
+        <section id="from-english-to-sql" aria-labelledby="from-english-to-sql-title">
+            <h2 id="from-english-to-sql-title">From English to SQL</h2>
+            <p>Write what you want to find. The examples use the dataset <code>my-project.fhir_export</code>.</p>
+            <div class="pair"><p class="english">how many patients</p><pre class="printed query"><code>SELECT COUNT(*) AS count
 FROM `my-project.fhir_export.Patient` AS t</code></pre></div>
-                </div>
-                <div class="row run">
-                    <div class="english"><pre class="printed"><code>conditions with code SNOMED 44054006</code></pre></div>
-                    <div class="query"><span class="seam to-right" aria-hidden="true"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false"><path d="M4 12h15M13 6l6 6-6 6" /></svg></span><pre class="printed"><code>SELECT t.*
+            <div class="pair"><p class="english">conditions with code SNOMED 44054006</p><pre class="printed query"><code>SELECT t.*
 FROM `my-project.fhir_export.Condition` AS t
 WHERE EXISTS (SELECT 1 FROM UNNEST(t.code.coding) AS c1 WHERE c1.system = 'http://snomed.info/sct' AND c1.code = '44054006')</code></pre></div>
-                </div>
-                <div class="row run">
-                    <div class="english"><pre class="printed"><code>encounters for patients born after 1980</code></pre></div>
-                    <div class="query"><span class="seam to-right" aria-hidden="true"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false"><path d="M4 12h15M13 6l6 6-6 6" /></svg></span><pre class="printed"><code>SELECT t.*
-FROM `my-project.fhir_export.Encounter` AS t
-WHERE t.subject.patientId IN (SELECT t2.id FROM `my-project.fhir_export.Patient` AS t2 WHERE CASE LENGTH(t2.birthDate) WHEN 4 THEN LAST_DAY(SAFE.PARSE_DATE('%Y', t2.birthDate), YEAR) WHEN 7 THEN LAST_DAY(SAFE.PARSE_DATE('%Y-%m', t2.birthDate), MONTH) ELSE SAFE.PARSE_DATE('%Y-%m-%d', SUBSTR(t2.birthDate, 1, 10)) END &gt;= DATE '1981-01-01')</code></pre></div>
-                </div>
-            </div>
-        </section>
-        <section class="guide" id="by-groups" aria-labelledby="by-groups-title">
-            <div class="row">
-                <div class="english">
-                    <h2 id="by-groups-title">By groups</h2>
-                    <p>Add <code>by</code> and a part of the record to count in groups. Date parts such as <code>by month</code> work too. The SQL has a <code>GROUP BY</code>. A record counts once in each group it belongs to.</p>
-                    <p>A record with no value for the group is in a row of its own. Hotsearch says so in a note.</p>
-                    <p>An average, a smallest or a largest value works too. A measure of a part, such as one reading of a blood pressure panel, takes only the parts that a condition picks out.</p>
-                </div>
-            </div>
-            <div class="sheet">
-                <div class="row run">
-                    <div class="english"><pre class="printed"><code>how many patients by gender</code></pre></div>
-                    <div class="query"><span class="seam to-right" aria-hidden="true"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false"><path d="M4 12h15M13 6l6 6-6 6" /></svg></span><pre class="printed"><code>SELECT
+            <p>A link between two types becomes an <code>IN (SELECT ...)</code> over the second table.</p>
+            <p>Add <code>by</code> and a part of the record to count in groups. Date parts such as <code>by month</code> work too. The SQL has a <code>GROUP BY</code>.</p>
+            <div class="pair"><p class="english">how many patients by gender</p><pre class="printed query"><code>SELECT
   t.gender AS gender,
   COUNT(DISTINCT t.id) AS count
 FROM `my-project.fhir_export.Patient` AS t
 GROUP BY 1
 ORDER BY 1 ASC NULLS LAST</code></pre></div>
-                </div>
-                <div class="row run">
-                    <div class="english"><pre class="printed"><code>how many encounters in 2024 by month</code></pre></div>
-                    <div class="query"><span class="seam to-right" aria-hidden="true"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false"><path d="M4 12h15M13 6l6 6-6 6" /></svg></span><pre class="printed"><code>SELECT
-  IF(LENGTH(t.period.start) &gt;= 7, SUBSTR(t.period.start, 1, 7), NULL) AS date_month,
-  COUNT(DISTINCT t.id) AS count
-FROM `my-project.fhir_export.Encounter` AS t
-WHERE (CASE LENGTH(t.period.start) WHEN 4 THEN SAFE.PARSE_DATE('%Y', t.period.start) WHEN 7 THEN SAFE.PARSE_DATE('%Y-%m', t.period.start) ELSE SAFE.PARSE_DATE('%Y-%m-%d', SUBSTR(t.period.start, 1, 10)) END &gt;= DATE '2024-01-01' AND CASE LENGTH(t.period.`end`) WHEN 4 THEN LAST_DAY(SAFE.PARSE_DATE('%Y', t.period.`end`), YEAR) WHEN 7 THEN LAST_DAY(SAFE.PARSE_DATE('%Y-%m', t.period.`end`), MONTH) ELSE SAFE.PARSE_DATE('%Y-%m-%d', SUBSTR(t.period.`end`, 1, 10)) END &lt; DATE '2025-01-01')
-GROUP BY 1
-ORDER BY 1 ASC NULLS LAST</code></pre></div>
-                </div>
-                <div class="row run">
-                    <div class="english"><pre class="printed"><code>average component value of observations with component code SNOMED 271649006 by month</code></pre></div>
-                    <div class="query"><span class="seam to-right" aria-hidden="true"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false"><path d="M4 12h15M13 6l6 6-6 6" /></svg></span><pre class="printed"><code>SELECT
-  r.date_month AS date_month,
-  r.unit_system AS unit_system,
-  r.unit_code AS unit_code,
-  r.unit AS unit,
-  AVG(r.value) AS average_component_value
-FROM (
-  SELECT DISTINCT
-    t.id AS id,
-    m1_part AS part,
-    COALESCE(IF(LENGTH(t.effective.dateTime) &gt;= 7, SUBSTR(t.effective.dateTime, 1, 7), NULL), IF(LENGTH(t.effective.period.start) &gt;= 7, SUBSTR(t.effective.period.start, 1, 7), NULL), FORMAT_TIMESTAMP('%Y-%m', t.effective.instant, 'UTC')) AS date_month,
-    IF(m1.value.quantity.comparator IS NULL, m1.value.quantity.value, NULL) AS value,
-    m1.value.quantity.system AS unit_system,
-    m1.value.quantity.code AS unit_code,
-    m1.value.quantity.unit AS unit
-  FROM `my-project.fhir_export.Observation` AS t
-  CROSS JOIN UNNEST(t.component) AS m1 WITH OFFSET AS m1_part
-  WHERE EXISTS (SELECT 1 FROM UNNEST(t.component) AS c1 WHERE EXISTS (SELECT 1 FROM UNNEST(c1.code.coding) AS c2 WHERE c2.system = 'http://snomed.info/sct' AND c2.code = '271649006'))
-    AND EXISTS (SELECT 1 FROM UNNEST(m1.code.coding) AS c3 WHERE c3.system = 'http://snomed.info/sct' AND c3.code = '271649006')
-) AS r
-GROUP BY 1, 2, 3, 4
-ORDER BY 1 ASC NULLS LAST, 2 ASC NULLS LAST, 3 ASC NULLS LAST, 4 ASC NULLS LAST</code></pre></div>
-                </div>
-            </div>
+            <p>A record counts once in each group it belongs to. A record with no value for the group is in a row of its own.</p>
+            <p>An average, a smallest or a largest value works too. A measure of a part, such as one reading of a blood pressure panel, takes only the parts that a condition picks out.</p>
         </section>
-        <section class="guide" id="in-the-tool" aria-labelledby="in-the-tool-title">
-            <div class="row">
-                <div class="english">
-                    <h2 id="in-the-tool-title">In the tool</h2>
-                    <p>Open the <a href="tool/index.html">Tool</a> and write a sentence or a search. Under Form of the query choose BigQuery SQL. The SQL appears where the search did.</p>
-                    <p>The version of the Tool picks the layout. STU3, R4 and R5 all work.</p>
-                    <p>The BigQuery panel takes the dataset and a mappings file. It also takes a column list and a choice of streamed tables (the current version of each resource). Load a file or paste its text. They stay in your browser and nothing is sent anywhere.</p>
-                </div>
-            </div>
-        </section>
-        <section class="guide" id="in-a-terminal" aria-labelledby="in-a-terminal-title">
-            <div class="row">
-                <div class="english">
-                    <h2 id="in-a-terminal-title">In a terminal</h2>
-                    <p>Write <code>hotsearch sql</code> and the text in quotes. It prints the SQL.</p>
-                    <dl>
-                        <dt><code>--dataset my-project.fhir_export</code></dt>
-                        <dd>The dataset that goes in front of each table name. Without it the SQL uses bare table names such as <code>Patient</code>. The query job must then set a default dataset.</dd>
-                        <dt><code>--parameterized</code></dt>
-                        <dd>Prints the SQL with query parameters. A blank line and one <code>name TYPE value</code> line for each parameter follow. Each value is written as JSON.</dd>
-                        <dt><code>--stream</code></dt>
-                        <dd>Reads the views of a stream (such as <code>PatientView</code>) and not the tables of an export.</dd>
-                        <dt><code>--mapping &lt;file&gt;</code></dt>
-                        <dd>Gives the columns for search parameters.</dd>
-                        <dt><code>--columns &lt;file&gt;</code></dt>
-                        <dd>Gives the columns of the dataset.</dd>
-                    </dl>
-                    <pre class="terminal"><code>$ hotsearch sql "conditions with code SNOMED 44054006" --dataset my-project.fhir_export --parameterized
+
+        <section id="where-to-use-it" aria-labelledby="where-to-use-it-title">
+            <h2 id="where-to-use-it-title">Where to use it</h2>
+            <h3>In the translator</h3>
+            <p>Open Settings under the <a href="./">translator</a>. Choose BigQuery SQL as the answer and add your dataset. The FHIR version picks the layout. STU3, R4 and R5 all work.</p>
+            <p>Settings also take streamed tables (the current version of each resource), column mappings and a column list. Load a file or paste its text. Everything stays on your machine.</p>
+            <h3>In a terminal</h3>
+            <p>Write <code>hotsearch sql</code> and the text in quotes. It prints the SQL.</p>
+            <dl>
+                <dt><code>--dataset my-project.fhir_export</code></dt>
+                <dd>The dataset that goes in front of each table name. Without it the SQL uses bare table names such as <code>Patient</code>. The query job must then set a default dataset.</dd>
+                <dt><code>--parameterized</code></dt>
+                <dd>Prints the SQL with query parameters. A blank line and one <code>name TYPE value</code> line for each parameter follow. Each value is written as JSON.</dd>
+                <dt><code>--stream</code></dt>
+                <dd>Reads the views of a stream (such as <code>PatientView</code>) and not the tables of an export.</dd>
+                <dt><code>--mapping &lt;file&gt;</code></dt>
+                <dd>Gives the columns for search parameters.</dd>
+                <dt><code>--columns &lt;file&gt;</code></dt>
+                <dd>Gives the columns of the dataset.</dd>
+            </dl>
+            <pre class="terminal"><code>$ hotsearch sql "conditions with code SNOMED 44054006" --dataset my-project.fhir_export --parameterized
 SELECT t.*
 FROM `my-project.fhir_export.Condition` AS t
 WHERE EXISTS (SELECT 1 FROM UNNEST(t.code.coding) AS c1 WHERE c1.system = @p1 AND c1.code = @p2)
 
 p1 STRING "http://snomed.info/sct"
 p2 STRING "44054006"</code></pre>
-                    <p>The <code>sql</code> command is in the releases after 0.1.0. The <a href="command-line/index.html#install">Command line page</a> shows how to install hotsearch.</p>
-                </div>
-            </div>
-        </section>
-        <section class="guide" id="in-dotnet" aria-labelledby="in-dotnet-title">
-            <div class="row">
-                <div class="english">
-                    <h2 id="in-dotnet-title">In .NET</h2>
-                    <p>The package <a href="https://www.nuget.org/packages/HotSearch.BigQuery">HotSearch.BigQuery</a> is in the releases after 0.1.0. Bad input never throws. The result says whether it worked, was ambiguous or failed.</p>
-                    <pre class="shell"><code>using HotSearch;
+            <p>The <code>sql</code> command is in the releases after 0.1.0. The <a href="command-line/index.html#install">command line page</a> shows how to install hotsearch.</p>
+            <h3>In .NET</h3>
+            <p>The package <a href="https://www.nuget.org/packages/HotSearch.BigQuery">HotSearch.BigQuery</a> is in the releases after 0.1.0. Bad input never throws. The result says whether it worked, was ambiguous or failed.</p>
+            <pre class="shell"><code>using HotSearch;
 using HotSearch.BigQuery;
 
 var translator = new BigQueryTranslator(FhirVersion.R4, new BigQueryOptions
@@ -203,59 +101,35 @@ if (result.Outcome == Outcome.Success)
     Console.WriteLine(result.Sql!.Readable);       // values written as literals
     Console.WriteLine(result.Sql.Parameterized);   // values as @p1, @p2 ...
 }</code></pre>
-                    <p>Give <code>FhirVersion.Stu3</code> or <code>FhirVersion.R5</code> for another version. The tables and columns follow it.</p>
-                    <p>A text with two meanings gives each reading with its English, its search and its SQL.</p>
-                </div>
-            </div>
+            <p>Give <code>FhirVersion.Stu3</code> or <code>FhirVersion.R5</code> for another version. The tables and columns follow it.</p>
+            <p>A text with two meanings gives each reading with its English, its search and its SQL.</p>
         </section>
-        <section class="guide" id="your-own-columns" aria-labelledby="your-own-columns-title">
-            <div class="row">
-                <div class="english">
-                    <h2 id="your-own-columns-title">Your own columns</h2>
-                    <p>Google names a column after the URL of an extension. Data that does not follow that naming needs a mapping from a search parameter to a column. This file maps three UK Core extensions of a patient:</p>
-                    <pre class="shell"><code>{
+
+        <section id="your-own-columns" aria-labelledby="your-own-columns-title">
+            <h2 id="your-own-columns-title">Your own columns</h2>
+            <p>Google names a column after the URL of an extension. Data that does not follow that naming needs a mapping from a search parameter to a column. This file maps a UK Core extension of a patient:</p>
+            <pre class="shell"><code>{
   "mappings": [
     { "resource": "Patient", "parameter": "ethnic-category", "type": "token",
-      "column": "Extension_UKCore_EthnicCategory.value.codeableConcept" },
-    { "resource": "Patient", "parameter": "death-notification-status", "type": "token",
-      "column": "Extension_UKCore_DeathNotificationStatus.deathNotificationStatus.value.codeableConcept" },
-    { "resource": "Patient", "parameter": "death-notification-date", "type": "date",
-      "column": "Extension_UKCore_DeathNotificationStatus.systemEffectiveDate.value.dateTime" }
+      "column": "Extension_UKCore_EthnicCategory.value.codeableConcept" }
   ]
 }</code></pre>
-                    <p>A mapping wins over the column that Hotsearch would choose. It can point a known parameter at a different column. It can also add a parameter.</p>
-                </div>
-            </div>
-        </section>
-        <section class="guide" id="the-column-list" aria-labelledby="the-column-list-title">
-            <div class="row">
-                <div class="english">
-                    <h2 id="the-column-list-title">The column list</h2>
-                    <p>The column list is optional. It is the result of this query, saved as CSV or JSON:</p>
-                    <pre class="shell"><code>SELECT table_name, field_path, data_type
+            <p>The column list is optional. It is the result of this query, saved as CSV or JSON:</p>
+            <pre class="shell"><code>SELECT table_name, field_path, data_type
 FROM `my-project.fhir_export`.INFORMATION_SCHEMA.COLUMN_FIELD_PATHS</code></pre>
-                    <p>With it every column that the SQL uses is checked. Without it a missing column is an error from BigQuery when the SQL runs. It is never a silent wrong answer.</p>
-                </div>
-            </div>
+            <p>With it every column that the SQL uses is checked. Without it a missing column is an error from BigQuery when the SQL runs. It is never a silent wrong answer.</p>
+            <p>The <a href="https://github.com/Lumbridge/hotsearch/blob/main/src/HotSearch.BigQuery/README.md#mappings">package README</a> says more about both.</p>
         </section>
-        <section class="guide" id="what-it-covers" aria-labelledby="what-it-covers-title">
-            <div class="row">
-                <div class="english">
-                    <h2 id="what-it-covers-title">What it covers</h2>
-                    <p>The SQL never matches more than FHIR search would. When Hotsearch cannot write exact SQL it gives no SQL and says why. When it leaves a part out it adds a note.</p>
-                    <p>The <a href="https://github.com/Lumbridge/hotsearch/blob/main/docs/bigquery-coverage.md">coverage page</a> lists each part of FHIR search with its SQL or its error. Its section on <a href="https://github.com/Lumbridge/hotsearch/blob/main/docs/bigquery-coverage.md#stu3-and-r5">STU3 and R5</a> says what differs from R4. Its section on <a href="https://github.com/Lumbridge/hotsearch/blob/main/docs/bigquery-coverage.md#where-googles-fhir-search-differs">where Google&rsquo;s FHIR search differs</a> shows where a Google FHIR store and the SQL find different records. It says why for each one.</p>
-                </div>
-            </div>
-        </section>
-        <section class="guide" id="before-you-run-it" aria-labelledby="before-you-run-it-title">
-            <div class="row">
-                <div class="english">
-                    <h2 id="before-you-run-it-title">Before you run it</h2>
-                    <p>The SQL assumes one row for each resource. A batch export that uses WRITE_APPEND adds rows for the same resource each time it runs. A search then finds a resource once for each export and a count is too high. Use WRITE_TRUNCATE for a batch export.</p>
-                    <p><code>_count</code> and &ldquo;first 10&rdquo; give a <code>LIMIT</code>. That keeps the first rows. It is not a page. A note says so.</p>
-                    <p>A search with no time is compared with the stored date as written. The time zone of the stored value is ignored. Google&rsquo;s own search compares in UTC.</p>
-                </div>
-            </div>
+
+        <section id="before-you-run-it" aria-labelledby="before-you-run-it-title">
+            <h2 id="before-you-run-it-title">Before you run it</h2>
+            <ul>
+                <li>The SQL assumes one row for each resource. A batch export that uses WRITE_APPEND adds rows for the same resource each time it runs. A search then finds a resource once for each export and a count is too high. Use WRITE_TRUNCATE for a batch export.</li>
+                <li><code>_count</code> and &ldquo;first 10&rdquo; give a <code>LIMIT</code>. That keeps the first rows. It is not a page. A note says so.</li>
+                <li>A search with no time is compared with the stored date as written. The time zone of the stored value is ignored. Google&rsquo;s own search compares in UTC.</li>
+                <li>The SQL never matches more than FHIR search would. When Hotsearch cannot write exact SQL it gives no SQL and says why. When it leaves a part out it adds a note.</li>
+            </ul>
+            <p>The <a href="https://github.com/Lumbridge/hotsearch/blob/main/docs/bigquery-coverage.md">coverage page</a> lists each part of FHIR search with its SQL or its error. Its section on <a href="https://github.com/Lumbridge/hotsearch/blob/main/docs/bigquery-coverage.md#stu3-and-r5">STU3 and R5</a> says what differs from R4. Its section on <a href="https://github.com/Lumbridge/hotsearch/blob/main/docs/bigquery-coverage.md#where-googles-fhir-search-differs">where Google&rsquo;s FHIR search differs</a> shows where a Google FHIR store and the SQL find different records. It says why for each one.</p>
         </section>
     </main>
 
