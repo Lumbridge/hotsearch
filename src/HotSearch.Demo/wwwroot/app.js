@@ -137,4 +137,29 @@ window.hotsearch = {
             }
         });
     },
+
+    /**
+     * Lays out BigQuery SQL with sql-formatter, which is loaded the first time it is needed. Only the spaces and the
+     * line breaks change. When the formatter cannot load or cannot read the SQL, gives the SQL as it was.
+     */
+    async formatSql(sql) {
+        try {
+            sqlFormatterLoad ??= new Promise((resolve, reject) => {
+                const script = document.createElement("script");
+                script.src = new URL("vendor/sql-formatter-15.10.1.min.js", appScript).href;
+                script.onload = resolve;
+                script.onerror = reject;
+                document.head.append(script);
+            });
+            await sqlFormatterLoad;
+            return sqlFormatter.format(sql, { language: "bigquery", keywordCase: "preserve", tabWidth: 2 });
+        } catch {
+            sqlFormatterLoad = null;
+            return sql;
+        }
+    },
 };
+
+// Where this file is, so that the formatter is found from any page.
+const appScript = document.currentScript.src;
+let sqlFormatterLoad = null;

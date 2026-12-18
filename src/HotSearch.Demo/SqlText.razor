@@ -1,6 +1,9 @@
-@* SQL with its words, functions, tables and values each in its colour. Each line is a block that keeps its indent. A
-   long line wraps, after a space or a bracket, and the rest of it hangs further in. *@
-<code class="query-text sql">@foreach (var line in SqlParts.Lines(Sql))
+@inject IJSRuntime Js
+
+@* SQL laid out by sql-formatter, with its words, functions, tables and values each in its colour. Until the layout
+   comes back the SQL shows as it was written. Each line is a block that keeps its indent. A long line wraps, after a
+   space or a bracket, and the rest of it hangs further in. *@
+<code class="query-text sql">@foreach (var line in SqlParts.Lines(_shown))
 {
     <span class="sql-line" style="--indent: @(line.Indent)ch">@if (line.Indent > 0) { @(new string(' ', line.Indent)) }@foreach (var part in line.Parts)
         {
@@ -25,9 +28,29 @@
 }</code>
 
 @code {
+    private string _sql = "";
+    private string _shown = "";
+
     /// <summary>The SQL.</summary>
     [Parameter, EditorRequired]
     public string Sql { get; set; } = "";
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (Sql == _sql)
+        {
+            return;
+        }
+
+        _sql = Sql;
+        _shown = Sql;
+        var laidOut = await Js.InvokeAsync<string>("hotsearch.formatSql", Sql);
+        // The SQL may have changed while the layout was being made. Only the latest is shown.
+        if (Sql == _sql && !string.IsNullOrWhiteSpace(laidOut))
+        {
+            _shown = laidOut;
+        }
+    }
 
     private static string Class(SqlPart part) => "sql-" + part.Kind.ToString().ToLowerInvariant();
 }
