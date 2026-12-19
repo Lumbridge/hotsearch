@@ -26,9 +26,9 @@ On Windows without .NET, download `hotsearch-<version>-win-x64.zip` (or `-win-ar
 
 | Package | Version | What it is |
 |---|---|---|
-| [HotSearch](https://www.nuget.org/packages/HotSearch) | [![HotSearch](https://img.shields.io/nuget/v/HotSearch.svg)](https://www.nuget.org/packages/HotSearch) | The library: English to FHIR search and back |
-| [HotSearch.BigQuery](https://www.nuget.org/packages/HotSearch.BigQuery) | [![HotSearch.BigQuery](https://img.shields.io/nuget/v/HotSearch.BigQuery.svg)](https://www.nuget.org/packages/HotSearch.BigQuery) | BigQuery SQL for the Google Cloud Healthcare API export |
-| [HotSearch.Cli](https://www.nuget.org/packages/HotSearch.Cli) | [![HotSearch.Cli](https://img.shields.io/nuget/v/HotSearch.Cli.svg)](https://www.nuget.org/packages/HotSearch.Cli) | The `hotsearch` .NET tool |
+| [HotSearch](https://www.nuget.org/packages/HotSearch) | [![HotSearch](https://img.shields.io/nuget/v/HotSearch.svg)](https://www.nuget.org/packages/HotSearch) | Main library: allows for bi-directional English to FHIR search translation |
+| [HotSearch.BigQuery](https://www.nuget.org/packages/HotSearch.BigQuery) | [![HotSearch.BigQuery](https://img.shields.io/nuget/v/HotSearch.BigQuery.svg)](https://www.nuget.org/packages/HotSearch.BigQuery) | Add-on package which allows for translating English to a SQL query directly usable in (Google Cloud Platform) BigQuery FHIR resource tables |
+| [HotSearch.Cli](https://www.nuget.org/packages/HotSearch.Cli) | [![HotSearch.Cli](https://img.shields.io/nuget/v/HotSearch.Cli.svg)](https://www.nuget.org/packages/HotSearch.Cli) | A `hotsearch` .NET tool usable in your terminal |
 
 ```
 dotnet add package HotSearch
