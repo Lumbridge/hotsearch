@@ -22,9 +22,33 @@ HotSearch.Cli`.
 On Windows without .NET, download `hotsearch-<version>-win-x64.zip` (or `-win-arm64.zip`) from the
 [releases](https://github.com/Lumbridge/hotsearch/releases). Unzip it and run `hotsearch.exe`.
 
-The library is the package [HotSearch](https://www.nuget.org/packages/HotSearch): `dotnet add package HotSearch`.
-The BigQuery SQL is the package [HotSearch.BigQuery](https://www.nuget.org/packages/HotSearch.BigQuery):
-`dotnet add package HotSearch.BigQuery`.
+### NuGet packages
+
+| Package | Version | What it is |
+|---|---|---|
+| [HotSearch](https://www.nuget.org/packages/HotSearch) | [![HotSearch](https://img.shields.io/nuget/v/HotSearch.svg)](https://www.nuget.org/packages/HotSearch) | The library: English to FHIR search and back |
+| [HotSearch.BigQuery](https://www.nuget.org/packages/HotSearch.BigQuery) | [![HotSearch.BigQuery](https://img.shields.io/nuget/v/HotSearch.BigQuery.svg)](https://www.nuget.org/packages/HotSearch.BigQuery) | BigQuery SQL for the Google Cloud Healthcare API export |
+| [HotSearch.Cli](https://www.nuget.org/packages/HotSearch.Cli) | [![HotSearch.Cli](https://img.shields.io/nuget/v/HotSearch.Cli.svg)](https://www.nuget.org/packages/HotSearch.Cli) | The `hotsearch` .NET tool |
+
+```
+dotnet add package HotSearch
+dotnet add package HotSearch.BigQuery
+```
+
+Or in the project file:
+
+```xml
+<ItemGroup>
+  <PackageReference Include="HotSearch" Version="0.2.0" />
+  <PackageReference Include="HotSearch.BigQuery" Version="0.2.0" />
+</ItemGroup>
+```
+
+- The packages target .NET 10. They are AOT compatible.
+- `HotSearch` has no dependencies. `HotSearch.BigQuery` depends only on `HotSearch`.
+- All three share one version. Use the same version of each.
+- Before 1.0, a minor version (0.1 to 0.2) can break the C# interface. A patch version does not.
+- Each package has a symbol package and Source Link. The debugger can step into the source.
 
 ### From source
 
