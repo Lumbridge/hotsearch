@@ -25,10 +25,10 @@ internal sealed partial class EnglishParser
         {
             Absence(draft, position, position + 1, afterConnector);
         }
-        else if (IsWord(position, "for"))
+        else if (ForEnd(position) is { } forEnd)
         {
-            ForIds(draft, position, results);
-            NounPhrase(draft, new NounStart(NounForm.For, position, position + 1), results);
+            ForIds(draft, forEnd - 1, results);
+            NounPhrase(draft, new NounStart(NounForm.For, position, forEnd), results);
         }
 
         foreach (var (_, next) in WithWords.Match(_tokens, position))
@@ -49,6 +49,29 @@ internal sealed partial class EnglishParser
         }
 
         return results;
+    }
+
+    // The token after "for", or after "of", "at" and "belonging to" where they mean "for" (R258): "of" and "belonging to" before
+    // a type, and "at" before a place. Else null.
+    private int? ForEnd(int position)
+    {
+        if (IsWord(position, "for"))
+        {
+            return position + 1;
+        }
+
+        var place = IsWord(position, "at");
+        var next = place || IsWord(position, "of") ? position + 1
+            : IsWord(position, "belonging") && IsWord(position + 1, "to") ? position + 2
+            : -1;
+        if (next < 0)
+        {
+            return null;
+        }
+
+        var at = SkipBrackets(next);
+        at = IsWord(at, "a") || IsWord(at, "an") ? at + 1 : at;
+        return Nouns(at).Any(n => (!place || n.Type is "Location" or "Organization") && ReadableAdjectives(n)) ? next : null;
     }
 
     // "and an observation", with no "with" (R60): parallel to the last noun, so linked to the same parent. After a
@@ -377,6 +400,11 @@ internal sealed partial class EnglishParser
                 position,
                 position + 1,
                 [$"{string.Join(' ', ResourceNames.Words(type))} {id}"]));
+            return;
+        }
+
+        if (NearType(position))
+        {
             return;
         }
 

@@ -69,7 +69,7 @@ public static class Guide
         new("Find records",
         [
             new("medication requests with status active or completed", "MedicationRequest?status=active,completed"),
-            new("encounters for patient 23 from 2024-01-01 to 2024-06-30", "Encounter?patient=23&date=ge2024-01-01&date=le2024-06-30"),
+            new("procedures performed by practitioner 12 from 2024-01-01 to 2024-06-30", "Procedure?performer=Practitioner/12&date=ge2024-01-01&date=le2024-06-30"),
             new("locations within 10 km of 52.48,-1.89", "Location?near=52.48|-1.89|10|km"),
             new("patients without a gender", "Patient?gender:missing=true"),
             new("patients with an observation with code LOINC 8867-4 and value over 100", "Patient?_has:Observation:patient:code-value-quantity=http://loinc.org|8867-4$gt100"),
@@ -81,7 +81,7 @@ public static class Guide
             new("patients named Smith including their encounters", "Patient?name=Smith&_revinclude=Encounter:patient"),
             new("diagnostic reports for patient 23 including the performer", "DiagnosticReport?patient=23&_include=DiagnosticReport:performer"),
             new("observations for patient 23 newest first, 10 per page", "Observation?patient=23&_sort=-date&_count=10"),
-            new("how many patients named Smith", "Patient?name=Smith&_summary=count"),
+            new("how many patients over 65", "Patient?birthdate=le1960-12-15&_summary=count"),
             new("patients only identifier and name", "Patient?_elements=identifier,name"),
         ]),
         new("Meanings and messages",

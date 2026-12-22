@@ -84,7 +84,8 @@ internal sealed partial class EnglishParser
 
         // The clause families about one noun, which run for each open noun. A later task adds its parser here.
         // Comparisons come first, so that at a tie their message about a comparison word wins over "not a parameter".
-        _clauses = [ComparisonClause, SimpleClause, MissingClause, WhoseClause, LinkClause, CommonClause, NearClause, BooleanClause, .. If("(", BracketClause)];
+        _clauses = [ComparisonClause, SimpleClause, MissingClause, WhoseClause, LinkClause, CommonClause, NearClause, BooleanClause,
+            .. tokens.Any(StartsEveryday) ? (ClauseParser[])[EverydayClause] : [], .. If("(", BracketClause)];
         _hasOr = tokens.Any(t => t.Is("or"));
 
         // A clause family that always starts with one word, when the text has that word.
@@ -292,6 +293,19 @@ internal sealed partial class EnglishParser
     private List<(Draft Draft, int Next)> Subjects()
     {
         var starts = new List<int> { 0 };
+
+        // "all patients", "the patients named Smith" (R253).
+        var filler = 0;
+        while (IsWord(filler, "all") || IsWord(filler, "the"))
+        {
+            filler++;
+        }
+
+        if (filler > 0)
+        {
+            starts.Add(filler);
+        }
+
         foreach (var (_, afterVerb) in Vocabulary.Verbs.Match(_tokens, 0))
         {
             var next = afterVerb;
@@ -303,14 +317,14 @@ internal sealed partial class EnglishParser
             starts.Add(next);
         }
 
-        var verbAtStart = starts.Count > 1;
+        var wordsAtStart = starts.Count > 1;
         var subjects = new List<(Draft, int)>();
         foreach (var start in starts)
         {
             // One type or several, with any adjectives, or every type (EnglishParser.Scopes.cs).
             var found = SubjectsAt(start);
             subjects.AddRange(found);
-            if (found.Count == 0 && !(start == 0 && verbAtStart))
+            if (found.Count == 0 && !(start == 0 && wordsAtStart))
             {
                 UnknownSubject(start);
             }
@@ -327,6 +341,11 @@ internal sealed partial class EnglishParser
         if (position == _tokens.Count)
         {
             Fail(position, Specific, Error(MessageCodes.Incomplete, "Say what to find, such as patients.", position - 1, position));
+            return;
+        }
+
+        if (NearType(position))
+        {
             return;
         }
 
@@ -359,6 +378,24 @@ internal sealed partial class EnglishParser
             position,
             end,
             suggestions));
+    }
+
+    // "doctors": a word near a type, which is never read as it (R252), and not a part of a longer name. True after
+    // recording the error that suggests the type.
+    private bool NearType(int position)
+    {
+        if (_vocabulary.Resources.Near(_tokens, position) is not var (suggestions, next) || !(EndsClause(next) || DescribesStraight(next)))
+        {
+            return false;
+        }
+
+        Fail(position, Specific, Error(
+            MessageCodes.UnknownResource,
+            $"\"{Original(position, next)}\" is not a resource type. The nearest is {string.Join(" or ", suggestions)}, which can be more or less than you mean.",
+            position,
+            next,
+            suggestions));
+        return true;
     }
 
     /// <summary>Counts one step of work.</summary>

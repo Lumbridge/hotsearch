@@ -330,6 +330,15 @@ internal sealed partial class EnglishParser
             }
         }
 
+        // "dead", "inactive" (R254). A type with a code of that name has the code.
+        foreach (var (word, code, value) in TruthWords.Where(t => position < end && IsWord(position, t.Word)))
+        {
+            if (items.Count == 0 && _vocabulary.Definitions.Find(type, code) is { Type: ParameterType.Token } parameter && IsBoolean(parameter))
+            {
+                items.Add((parameter, value, position + 1, false));
+            }
+        }
+
         return items;
     }
 

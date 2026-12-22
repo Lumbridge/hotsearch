@@ -438,6 +438,9 @@ public static class MessageCodes
     /// <summary>Note: <c>newest first</c> sorted by one of several dates of the type. The text names the date used and the others.</summary>
     public const string SortDate = "sort-date";
 
+    /// <summary>Which date a verb such as recorded is read as, where FHIR has no search for the time of the verb itself.</summary>
+    public const string VerbDate = "verb-date";
+
     /// <summary>Error: a sort key that cannot be sorted, such as a composite or special parameter.</summary>
     public const string CannotSort = "cannot-sort";
 

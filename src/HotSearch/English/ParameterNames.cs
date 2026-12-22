@@ -10,7 +10,7 @@ internal sealed record ParameterName(string Code, string? IdentifierSystem);
 
 /// <summary>
 /// The names of the parameters of each type: the code, with hyphens or spaces, in any case; an underscore parameter
-/// by its exact code; and the everyday words of <see cref="Everyday"/>. The name of an identifier system, such as NHS
+/// by its exact code; and the everyday words of <see cref="Everyday"/> and <see cref="AlsoRead"/>. The name of an identifier system, such as NHS
 /// number, names <c>identifier</c> with that system.
 /// </summary>
 internal sealed class ParameterNames(FhirDefinitions definitions, CodeSystems codeSystems)
@@ -29,6 +29,26 @@ internal sealed class ParameterNames(FhirDefinitions definitions, CodeSystems co
         ("GP", "general-practitioner"),
         ("content type", "contenttype"),
         ("id", "_id"),
+    ];
+
+    // More words that are read (R252). The English of a query never uses them.
+    private static readonly (string Phrase, string Code)[] AlsoRead =
+    [
+        ("forename", "given"),
+        ("birthday", "birthdate"),
+        ("date of death", "death-date"),
+        ("sex", "gender"),
+        ("postcode", "address-postalcode"),
+        ("post code", "address-postalcode"),
+        ("postal code", "address-postalcode"),
+        ("zip code", "address-postalcode"),
+        ("city", "address-city"),
+        ("town", "address-city"),
+        ("country", "address-country"),
+        ("phone number", "phone"),
+        ("telephone", "phone"),
+        ("telephone number", "phone"),
+        ("email address", "email"),
     ];
 
     private readonly ConcurrentDictionary<string, PhraseTable<ParameterName>> _byType = new(StringComparer.Ordinal);
@@ -67,8 +87,8 @@ internal sealed class ParameterNames(FhirDefinitions definitions, CodeSystems co
             }
         }
 
-        entries.AddRange(Everyday
-            .Where(e => definitions.Find(type, e.Code) is not null)
+        entries.AddRange(Everyday.Concat(AlsoRead)
+            .Where(e => definitions.Find(type, e.Code) is not null && definitions.Find(type, e.Phrase) is null)
             .Select(e => (e.Phrase, new ParameterName(e.Code, null))));
 
         // "value" for value-quantity, value-string, value-concept and value-date, on a type with no value of its own.

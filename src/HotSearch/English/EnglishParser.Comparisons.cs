@@ -114,6 +114,11 @@ internal sealed partial class EnglishParser
     [
         ("older than", new CompareWord(Prefix.Gt, CompareKind.Prefix, WordUse.Amount, true)),
         ("younger than", new CompareWord(Prefix.Lt, CompareKind.Prefix, WordUse.Amount, true)),
+        ("over the age of", new CompareWord(Prefix.Gt, CompareKind.Prefix, WordUse.Amount, true)),
+        ("above the age of", new CompareWord(Prefix.Gt, CompareKind.Prefix, WordUse.Amount, true)),
+        ("under the age of", new CompareWord(Prefix.Lt, CompareKind.Prefix, WordUse.Amount, true)),
+        ("below the age of", new CompareWord(Prefix.Lt, CompareKind.Prefix, WordUse.Amount, true)),
+        ("between the ages of", new CompareWord(null, CompareKind.Between, WordUse.Amount, true)),
     ]);
 
     // After an age: "60 or over", and also "18 and over" and "60 or older".
@@ -255,10 +260,12 @@ internal sealed partial class EnglishParser
             }
         }
 
+        var ages = NamelessAge(draft, position, words);
+        results.AddRange(ages);
         var onDateOnly = words.Count > 0 && words.All(w => w.Word.Kind == CompareKind.OnDate);
         if (!unclear && !day && !words.Any(w => w.Word.DateWord))
         {
-            if (draft.LastComparison is null)
+            if (draft.LastComparison is null && ages.Count == 0)
             {
                 Fail(position, Specific, Error(
                     MessageCodes.UnknownParameter,

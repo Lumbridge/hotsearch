@@ -96,6 +96,13 @@ internal sealed partial class EnglishParser
             return results;
         }
 
+        // "aged 18 to 65".
+        if (IsWord(exact.Next, "to") && Age(exact.Next + 1, null, null) is { } last && AgeLimit(Prefix.Ge, exact.Years, position) is { } youngest
+            && AgeLimit(Prefix.Le, last.Years, exact.Next + 1) is { } oldest)
+        {
+            results.Add(new ValueParse(youngest, position, last.Next, last.Next, false) { Second = oldest, IsAge = true });
+        }
+
         var after = AgeAfterWords.Match(_tokens, exact.Next).ToList();
         foreach (var (prefix, end) in after)
         {

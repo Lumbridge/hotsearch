@@ -18,7 +18,11 @@ internal static class WordRoles
 
     // Words that the parser reads as a parameter of their own.
     private static readonly (string Word, string Code)[] OwnWords =
-        [("named", "name"), ("born", "birthdate"), ("aged", "birthdate"), ("older", "birthdate"), ("younger", "birthdate")];
+    [
+        ("named", "name"), ("born", "birthdate"), ("aged", "birthdate"), ("older", "birthdate"), ("younger", "birthdate"),
+        .. EnglishParser.TruthWords.Select(t => (t.Word, t.Code)),
+        .. EnglishParser.VerbCodes,
+    ];
 
     // "value" and the other names that stand for the value parameters, such as value-quantity.
     private static readonly PhraseTable<string> ValueGroups = new(ParameterNames.ValueGroups

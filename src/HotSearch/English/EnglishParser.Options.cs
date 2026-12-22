@@ -18,6 +18,12 @@ internal sealed partial class EnglishParser
         ("oldest first", false), ("earliest first", false),
     ]);
 
+    // The order before the type: "latest observations", "the 10 most recent observations" (R256).
+    private static readonly PhraseTable<bool> OrderBeforeWords = new(
+    [
+        ("newest", true), ("latest", true), ("most recent", true), ("oldest", false), ("earliest", false),
+    ]);
+
     // The sort words that use _lastUpdated, which only text with "updated" does (R80).
     private static readonly PhraseTable<bool> UpdatedOrderWords = new(
     [
@@ -194,6 +200,7 @@ internal sealed partial class EnglishParser
             }
         }
 
+        OrderedSubjects(start, results);
         foreach (var (_, next) in LastWords.Match(_tokens, start))
         {
             if (WholeNumber(next, "number") is { } count)
@@ -226,6 +233,51 @@ internal sealed partial class EnglishParser
         }
 
         return results;
+    }
+
+    // "latest observations for patient 23" is "newest first". A number before or after the order is a page size. One
+    // resource, as in "the latest observation", is a page of one (R256).
+    private void OrderedSubjects(int start, List<(Draft Draft, int Next)> results)
+    {
+        var numberFirst = IsNumberWord(start) && OrderBeforeWords.Match(_tokens, start + 1).Any();
+        foreach (var (descending, afterOrder) in OrderBeforeWords.Match(_tokens, numberFirst ? start + 1 : start))
+        {
+            var numberAt = numberFirst ? start : IsNumberWord(afterOrder) ? afterOrder : -1;
+            int? count = null;
+            if (numberAt >= 0)
+            {
+                count = WholeNumber(numberAt, "page size");
+                if (count is null)
+                {
+                    continue;
+                }
+            }
+
+            var typeStart = numberAt == afterOrder ? afterOrder + 1 : afterOrder;
+            var subjects = SubjectsAt(typeStart);
+            if (subjects.Count == 0)
+            {
+                UnknownSubject(typeStart);
+            }
+
+            foreach (var (subject, next) in subjects)
+            {
+                var plural = Enumerable.Range(typeStart, next - typeStart).Any(i => _vocabulary.Resources.MatchPlural(_tokens, i).Any(p => p.Next == next));
+                var size = count ?? (plural || subject.AllTypes ? null : 1);
+                var basis = subject;
+                if (size is not null)
+                {
+                    basis = subject.Add(Message(
+                        Severity.Note,
+                        MessageCodes.PageSizeNotLimit,
+                        $"{size} is the page size: the server gives {size} at a time, and more pages can follow.",
+                        start,
+                        next)) with { Options = subject.Options with { Count = size } };
+                }
+
+                SortByDate(basis, descending, start, next, results);
+            }
+        }
     }
 
     // The type after options before it, and "in total" after it when the option is a limit.
@@ -537,24 +589,7 @@ internal sealed partial class EnglishParser
                 continue;
             }
 
-            var dates = DefaultDates(draft);
-            if (dates.Count == 0)
-            {
-                var suggestion = descending ? "last updated first" : "least recently updated first";
-                Fail(next, Specific, Error(
-                    MessageCodes.UnknownParameter,
-                    $"{Subject(draft)} has no date{(draft.Types.Count > 1 ? " that every type has as its date" : string.Empty)} to sort by. To sort by the time each was last changed, write \"{suggestion}\".",
-                    position,
-                    next,
-                    [suggestion]));
-                continue;
-            }
-
-            foreach (var date in dates)
-            {
-                var sorted = Sorted(draft, [new SortKey(date.Code, descending, null)]);
-                results.Add((DateNote(draft, date, position, next) is { } note ? sorted.Add(note) : sorted, next));
-            }
+            SortByDate(draft, descending, position, next, results);
         }
 
         // "newest" alone.
@@ -588,6 +623,29 @@ internal sealed partial class EnglishParser
             {
                 SortKeys(draft, position, start, results);
             }
+        }
+    }
+
+    // The draft sorted by the date of its type, for each date that it can be (R80), from the words between two tokens.
+    private void SortByDate(Draft draft, bool descending, int from, int to, List<(Draft Draft, int Next)> results)
+    {
+        var dates = DefaultDates(draft);
+        if (dates.Count == 0)
+        {
+            var suggestion = descending ? "last updated first" : "least recently updated first";
+            Fail(to, Specific, Error(
+                MessageCodes.UnknownParameter,
+                $"{Subject(draft)} has no date{(draft.Types.Count > 1 ? " that every type has as its date" : string.Empty)} to sort by. To sort by the time each was last changed, write \"{suggestion}\".",
+                from,
+                to,
+                [suggestion]));
+            return;
+        }
+
+        foreach (var date in dates)
+        {
+            var sorted = Sorted(draft, [new SortKey(date.Code, descending, null)]);
+            results.Add((DateNote(draft, date, from, to) is { } note ? sorted.Add(note) : sorted, to));
         }
     }
 

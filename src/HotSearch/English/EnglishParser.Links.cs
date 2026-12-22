@@ -83,6 +83,18 @@ internal sealed partial class EnglishParser
             return null;
         }
 
+        // "performed by practitioner 12" names the link (R258).
+        if (_byLink is { } by)
+        {
+            if (all.Where(l => !l.Reverse && l.Parameter.Code == by).ToList() is { Count: > 0 } named)
+            {
+                return [.. named.Select(l => new NamedLink(l, next, false))];
+            }
+
+            NoLink(draft, type, at, to);
+            return null;
+        }
+
         if (IsWord(next, "via"))
         {
             return Via(noun, type, all, next);

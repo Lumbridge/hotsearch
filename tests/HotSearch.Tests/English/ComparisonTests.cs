@@ -521,8 +521,8 @@ public class ComparisonTests
             Readings("patients born after 1980 and named Smith and before 1990"));
 
     [Theory]
-    [InlineData("patients over 60", "over")]
-    [InlineData("patients named Smith and over 60", "over")]
+    [InlineData("practitioners over 60", "over")]
+    [InlineData("practitioners named Smith and over 60", "over")]
     [InlineData("observations at least 5", "at least")]
     [InlineData("observations >5", ">5")]
     public void Over_and_under_with_no_name_do_not_start_a_default_date(string text, string at)
@@ -758,7 +758,7 @@ public class ComparisonTests
     }
 
     [Theory]
-    [InlineData("observations with value over 5 recorded after 2020", "recorded")]
+    [InlineData("observations with value over 5 dispensed after 2020", "dispensed")]
     [InlineData("observations with value over 140 systolic", "systolic")]
     [InlineData("observations with value over 5 pills", "pills")]
     [InlineData("observations with value 5 tablets", "tablets")]

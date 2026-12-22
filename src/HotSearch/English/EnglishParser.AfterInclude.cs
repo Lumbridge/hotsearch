@@ -45,7 +45,7 @@ internal sealed partial class EnglishParser
     // The error for a clause that describes what the include before it brings in. True when there is one.
     private bool DescribesIncluded(Draft draft, Noun included, int position)
     {
-        var (words, end) = (_tokens[position].Text, position + 1);
+        var (words, end) = (Original(position, position + 1), position + 1);
         if (IsWord(position, "whose"))
         {
             // A longer name that only an open noun has is not a name of the included type.

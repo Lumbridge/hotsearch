@@ -21,10 +21,60 @@ internal sealed class ResourceNames
     private static readonly (string Singular, string Plural, string Type)[] Everyday =
     [
         ("allergy", "allergies", "AllergyIntolerance"),
+        ("prescription", "prescriptions", "MedicationRequest"),
+        ("vaccination", "vaccinations", "Immunization"),
     ];
+
+    // Words that are near a type but mean more or less than it (R252), singular and plural, with what to suggest. They
+    // are never read as the type.
+    private static readonly (string Singular, string Plural, string[] Types, string Adjective)[] NearWords =
+    [
+        ("woman", "women", ["Patient"], "female "),
+        ("man", "men", ["Patient"], "male "),
+        ("girl", "girls", ["Patient"], "female "),
+        ("boy", "boys", ["Patient"], "male "),
+        ("doctor", "doctors", ["Practitioner"], string.Empty),
+        ("GP", "GPs", ["Practitioner"], string.Empty),
+        ("nurse", "nurses", ["Practitioner"], string.Empty),
+        ("clinician", "clinicians", ["Practitioner"], string.Empty),
+        ("physician", "physicians", ["Practitioner"], string.Empty),
+        ("consultant", "consultants", ["Practitioner"], string.Empty),
+        ("surgeon", "surgeons", ["Practitioner"], string.Empty),
+        ("diagnosis", "diagnoses", ["Condition"], string.Empty),
+        ("problem", "problems", ["Condition"], string.Empty),
+        ("disease", "diseases", ["Condition"], string.Empty),
+        ("illness", "illnesses", ["Condition"], string.Empty),
+        ("referral", "referrals", ["ServiceRequest"], string.Empty),
+        ("order", "orders", ["ServiceRequest", "MedicationRequest"], string.Empty),
+        ("document", "documents", ["DocumentReference"], string.Empty),
+        ("letter", "letters", ["DocumentReference"], string.Empty),
+        ("hospital", "hospitals", ["Organization", "Location"], string.Empty),
+        ("clinic", "clinics", ["Organization", "Location"], string.Empty),
+        ("GP practice", "GP practices", ["Organization", "Location"], string.Empty),
+        ("GP surgery", "GP surgeries", ["Organization", "Location"], string.Empty),
+        ("visit", "visits", ["Encounter"], string.Empty),
+        ("admission", "admissions", ["Encounter"], string.Empty),
+        ("consultation", "consultations", ["Encounter"], string.Empty),
+        ("result", "results", ["Observation"], string.Empty),
+        ("test result", "test results", ["Observation"], string.Empty),
+        ("lab result", "lab results", ["Observation"], string.Empty),
+        ("vital sign", "vital signs", ["Observation"], string.Empty),
+        ("measurement", "measurements", ["Observation"], string.Empty),
+        ("report", "reports", ["DiagnosticReport"], string.Empty),
+        ("lab report", "lab reports", ["DiagnosticReport"], string.Empty),
+        ("operation", "operations", ["Procedure"], string.Empty),
+        ("drug", "drugs", ["Medication"], string.Empty),
+        ("medicine", "medicines", ["Medication"], string.Empty),
+        ("jab", "jabs", ["Immunization"], string.Empty),
+    ];
+
+    // British spellings: immunisation, organisation.
+    private const string American = "ization";
+    private const string British = "isation";
 
     private readonly PhraseTable<string> _table;
     private readonly PhraseTable<string> _plurals;
+    private readonly PhraseTable<IReadOnlyList<string>> _near;
     private readonly List<string> _spoken = [];
     private readonly Dictionary<string, string> _plural = new(StringComparer.Ordinal);
 
@@ -41,6 +91,12 @@ internal sealed class ResourceNames
             _spoken.Add(singular);
             _spoken.AddRange(plurals);
             entries.Add((singular, type));
+            if (singular.Contains(American, StringComparison.Ordinal))
+            {
+                entries.Add((singular.Replace(American, British, StringComparison.Ordinal), type));
+                pluralEntries.AddRange(plurals.Select(p => (p.Replace(American, British, StringComparison.Ordinal), type)));
+            }
+
             entries.Add((type, type));
             foreach (var plural in plurals)
             {
@@ -59,6 +115,15 @@ internal sealed class ResourceNames
 
         _table = new PhraseTable<string>(entries.Concat(pluralEntries));
         _plurals = new PhraseTable<string>(pluralEntries);
+        _near = new PhraseTable<IReadOnlyList<string>>(NearWords.SelectMany(n =>
+        {
+            string[] known = [.. n.Types.Where(_plural.ContainsKey)];
+            return new[]
+            {
+                (n.Singular, (IReadOnlyList<string>)[.. known.Select(t => n.Adjective + string.Join(' ', Words(t)))]),
+                (n.Plural, [.. known.Select(t => n.Adjective + _plural[t])]),
+            };
+        }).Where(n => n.Item2.Count > 0));
     }
 
     /// <summary>Every type name that starts at the position.</summary>
@@ -66,6 +131,13 @@ internal sealed class ResourceNames
 
     /// <summary>Every plural type name that starts at the position, such as <c>diagnostic reports</c>.</summary>
     public IEnumerable<(string Type, int Next)> MatchPlural(IReadOnlyList<Token> tokens, int position) => _plurals.Match(tokens, position);
+
+    /// <summary>
+    /// The names of types to suggest for a word that is near them, such as <c>practitioners</c> for <c>doctors</c>, with the
+    /// position after the longest such word; or null.
+    /// </summary>
+    public (IReadOnlyList<string> Suggestions, int Next)? Near(IReadOnlyList<Token> tokens, int position) =>
+        _near.Match(tokens, position).ToList() is { Count: > 0 } found ? found.MaxBy(n => n.Next) : null;
 
     /// <summary>The singular English name of a type with its article, such as <c>an audit event</c>.</summary>
     public static string WithArticle(string type) => Article(type) + " " + string.Join(' ', Words(type));

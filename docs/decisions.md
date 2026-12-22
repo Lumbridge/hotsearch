@@ -85,6 +85,15 @@ open.
 - **R174, R180** A singular type with no article starts a noun before `named`, `born`, `whose` and the other clause
   words. Before `with`, when no open noun has that type, it stays a value with a warning that suggests quotes. R180
   replaced the part of R174 about `with`: a confident wrong name is worse than a warning.
+- **R252** Another name that means the same as a type or parameter is read, such as `prescriptions`, `vaccinations`,
+  `surname` and `postcode`. A name that is only near a type, such as `women`, `doctors` or `letters`, is an error that
+  suggests the type. A doctor is a practitioner. A practitioner need not be a doctor.
+- **R253** Small words that add no meaning are read past: `all` and `the` at the start, `the` after `with`, `a` before a
+  parameter name and `of` after one (`with a surname of Smith`). `called` before a value means `named`. `the` after
+  `including` still counts (R193).
+- **R254** `who are`, `that are` and `which are` before a code or a true-or-false name say what an adjective says, and
+  take `not`. `in progress` and `on hold` can follow the noun. `dead`, `living` and `alive` are `deceased`, `inactive` is
+  `active=false`. R84 holds here too. A word that is no code is still an error.
 - **R183** A type word at the end of a list, before a comma and a clause, stays a value with the warning of R180.
 
 ## Comparisons, dates and units
@@ -117,6 +126,13 @@ open.
   Nobody means 10 of any unit.
 - **R36** Everyday forms such as `observations today`, `aged 18 and over` and `older than 60` are read. Each has one
   meaning.
+- **R255** (amends R29) `patients over 65`, `under 18` and `between 40 and 50` are ages on a type that has a birth date
+  and no amount to compare. The words come straight after the noun, or no inner noun is open. `observations over 65` is
+  still an error. A number above 150 is not an age.
+- **R257** A verb with a date names the date parameter that FHIR defines for it: `conditions recorded in 2023` is
+  `recorded-date`, `procedures performed in 2023` is `date`. `observations recorded in 2023` is `date`, with the note
+  `verb-date`: FHIR has no search for the time an observation was recorded. `who died in 2023` is `death-date`. `who died`
+  is `deceased`. A verb that FHIR has no parameter for, such as `diagnosed`, is an error.
 - **R48** `value from 2020` and `value about 2020` stay the quantity. A bare number after `value` is an amount.
 - **R100** Numbers without a unit between two different units are ambiguous: all take the unit before or all take the
   unit after.
@@ -162,6 +178,9 @@ open.
   the reverse. Explain needs one for each.
 - **R56** The phrases that open a noun: `with a T`, `who have a T`, `for T`, `whose P is a T`, `referred to by a T`. `with
   a P ...`, for a reference P, is a chain with no type.
+- **R258** `of` and `belonging to` before a type mean `for`. So does `at` before a location or an organization.
+  `performed by practitioner 12` uses the one link that the verb names, such as `performer` or `requester`. `by` with no
+  verb is an error.
 - **R57** A noun with nothing said about it means that one exists, written with `_id:missing=false`, with the note
   `exists-by-id`.
 - **R58** `without a T` is the error `cannot-search-for-absence`, unless the type has a parameter of that name. FHIR
@@ -264,6 +283,9 @@ open.
 - **R79** With several types, each must have the link or sort key.
 - **R80** `newest first` uses the same default date as a date with no name. Only "updated" uses `_lastUpdated`. It
   applies to groups too: `by month` with no date named uses that date.
+- **R256** `latest`, `newest`, `most recent`, `oldest` and `earliest` before the type sort as `newest first` and
+  `oldest first` do. A number with them is the page size, as in `latest 5 observations`. `latest observation` is a page
+  of one. R81 holds for both.
 - **R81** `first 10` has the note `page-size-not-limit`. `last 10` is an error that suggests `newest first`.
 - **R82** After `only` comes a list of elements. R117 changes this: only one name that is also a true-or-false parameter
   gives two readings, `returning only active` and `with active true`. `patients, only gender` has one.

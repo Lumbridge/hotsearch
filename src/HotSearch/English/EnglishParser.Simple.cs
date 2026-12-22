@@ -8,7 +8,11 @@ namespace HotSearch.English;
 internal sealed partial class EnglishParser
 {
     private static readonly PhraseTable<string> WithWords =
-        new([("with", "with"), ("having", "having"), ("who have", "who have"), ("that have", "that have")]);
+        new(
+        [
+            ("with", "with"), ("having", "having"), ("who have", "who have"), ("that have", "that have"),
+            ("who has", "who has"), ("that has", "that has"), ("which have", "which have"), ("which has", "which has"),
+        ]);
 
     private static readonly PhraseTable<string> IsWords = new([("is", "is"), ("are", "are")]);
 
@@ -31,6 +35,16 @@ internal sealed partial class EnglishParser
             foreach (var result in NameAndValue(draft, position, next, IsForm.None))
             {
                 yield return result;
+            }
+
+            // "with a value over 10". "With a GP 5" and "with an active observation" have a noun, which is
+            // another clause (R253).
+            if ((IsWord(next, "a") || IsWord(next, "an")) && Names(draft, next + 1).Any(n => TakesArticle(n.Parameter)))
+            {
+                foreach (var result in NameAndValue(draft, position, next + 1, IsForm.None, article: true))
+                {
+                    yield return result;
+                }
             }
 
             foreach (var result in AnyCodeOfSystem(draft, position, next))
@@ -65,7 +79,7 @@ internal sealed partial class EnglishParser
     }
 
     // A parameter name, then "is" or "are" if the form needs it, then a value.
-    private IEnumerable<(Draft Draft, int Next)> NameAndValue(Draft draft, int clauseStart, int position, IsForm isForm)
+    private IEnumerable<(Draft Draft, int Next)> NameAndValue(Draft draft, int clauseStart, int position, IsForm isForm, bool article = false)
     {
         var names = Names(draft, position);
         if (names.Count == 0)
@@ -76,9 +90,16 @@ internal sealed partial class EnglishParser
 
         foreach (var (parameter, system, nameEnd) in names)
         {
+            // "with a surname of Smith" and "with value of 10", but "identifier of type" (R253).
+            var valueAt = isForm == IsForm.None && IsWord(nameEnd, "of") && nameEnd + 1 < _tokens.Count && !IsWord(nameEnd + 1, "type") ? nameEnd + 1 : nameEnd;
+            if (article && (!TakesArticle(parameter) || (EndsClause(valueAt) && !StartsUnnamed(valueAt))))
+            {
+                continue;
+            }
+
             // A longer name at the same position, such as "family name" against "family".
             var longer = names.Where(n => n.Next > nameEnd).Select(n => n.Next).ToList();
-            foreach (var value in ModifiedValues(draft, parameter, position, nameEnd, system, isForm))
+            foreach (var value in ModifiedValues(draft, parameter, position, valueAt, system, isForm))
             {
                 // The value words finish the longer name: "family name" is not family=name.
                 if (value.From == nameEnd && longer.Any(end => end <= value.To))
@@ -118,6 +139,8 @@ internal sealed partial class EnglishParser
             }
         }
     }
+
+    private static bool TakesArticle(ParameterDefinition parameter) => parameter.Type != ParameterType.Reference && !IsBoolean(parameter);
 
     // R215: "value positive" searches the text with value-string, and not the codes of a coded value. The text names no word
     // of the value.

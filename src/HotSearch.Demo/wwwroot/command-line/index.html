@@ -120,9 +120,9 @@ ambiguous: The text has 2 readings. Say which is meant:
                 <dd>More than one meaning.</dd>
             </dl>
             <pre class="terminal"><code>$ hotsearch "the weather tomorrow"
-error: "the" is not a resource type. Start with what to find, such as patients or observations.
+error: "weather" is not a resource type. Start with what to find, such as patients or observations.
   the weather tomorrow
-  ^^^
+      ^^^^^^^
 $ hotsearch --fhir r5 "encounters for patient 23"
 note: Encounter and Patient are also linked by participant, which is not searched. To use one, name it, such as "patient 23 via participant".
   encounters for patient 23

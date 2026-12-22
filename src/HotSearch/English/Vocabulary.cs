@@ -36,6 +36,9 @@ internal sealed class Vocabulary
         "summary", "summaries", "narrative", "as", "indented", "pretty", "how", "count", "number", "no", "exact",
         "accurate", "estimated", "contained", "repeatedly",
 
+        // Everyday clauses (R254, R257, R258). Words that are also names, such as given, or common values are not here.
+        "which", "died", "belonging", "recorded", "performed", "administered", "prescribed", "issued", "authored", "taken", "written",
+
         // "or" between conditions, and filters (Task 12).
         "either", "neither", "matching",
     ];
@@ -115,7 +118,7 @@ internal sealed class Vocabulary
     }
 
     /// <summary>The leading verbs, which are ignored.</summary>
-    public static PhraseTable<string> Verbs { get; } = new([("find", "find"), ("show", "show"), ("get", "get"), ("list", "list"), ("search for", "search for")]);
+    public static PhraseTable<string> Verbs { get; } = new([("find", "find"), ("show", "show"), ("get", "get"), ("list", "list"), ("search for", "search for"), ("give", "give"), ("fetch", "fetch"), ("look for", "look for")]);
 
     /// <summary>The words that can follow a leading verb, which are ignored.</summary>
     public static PhraseTable<string> VerbFillers { get; } = new([("me", "me"), ("all", "all"), ("the", "the")]);

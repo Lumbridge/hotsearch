@@ -127,7 +127,7 @@ internal static class Tokenizer
             }
         }
 
-        return (tokens.AsReadOnly(), null);
+        return (SmallWords.Plain(tokens).AsReadOnly(), null);
     }
 
     /// <summary>

@@ -45,7 +45,7 @@ internal sealed partial class EnglishParser
         }
 
         var with = WithWords.Match(_tokens, position).Any();
-        var isFor = IsWord(position, "for");
+        var isFor = IsWord(position, "for") || IsWord(position, "at");
         var whose = IsWord(position, "whose");
         var underWhose = !whose && afterConnector && IsWord(position - 1, "and") && !IsWord(position - 2, ",") ? draft.Whose : null;
         var straightAfter = !afterConnector && !isFor && draft.Noun.Parent is not null && position == draft.Noun.To;
@@ -88,7 +88,7 @@ internal sealed partial class EnglishParser
                 }
             }
 
-            var describes = straightAfter && results.Count > before && ((opened && opensOnItsNoun) || DescribingWords.Any(w => IsWord(position, w)));
+            var describes = straightAfter && results.Count > before && ((opened && opensOnItsNoun) || DescribingWords.Any(w => IsWord(position, w)) || DescribesStraight(position));
             if (_blocked || describes || IsFloor(focused))
             {
                 break;
