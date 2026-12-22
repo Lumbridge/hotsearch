@@ -1337,25 +1337,133 @@ label.check input {
     }
 }
 
-/* What it leaves to you. The package and the tool. */
-.limits, .elsewhere {
+/* Use it elsewhere: a sentence over three panes, each with what one place makes of it and how to install it. The words
+   keep their colours from pane to pane. */
+.elsewhere {
     margin-top: 3rem;
 }
 
-:is(.limits, .elsewhere) > * {
-    max-width: 44rem;
+.places {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    margin-top: .75rem;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--pane);
 }
 
-:is(.limits, .elsewhere) > * + * {
-    margin-top: .5rem;
+.said {
+    grid-column: 1 / -1;
+    padding: 1.125rem 1rem 1.25rem;
+    font-size: 1.5rem;
+    line-height: 1.3;
+    letter-spacing: -.01em;
 }
 
-.limits ul {
-    padding-left: 1.15rem;
+.place {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    border-top: 1px solid var(--line);
 }
 
-.limits li + li {
-    margin-top: .25rem;
+.place + .place {
+    border-left: 1px solid var(--line);
+}
+
+.place h3 {
+    padding: .75rem 1rem 0;
+    font-size: .875rem;
+    font-weight: 650;
+}
+
+.place pre {
+    flex: 1;
+    padding: .625rem 1rem 1.25rem;
+    font-size: .8125rem;
+    line-height: 1.6;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+/* Only the query has its type in bold. */
+.place .english-text .path {
+    font-weight: inherit;
+}
+
+/* The command and its button, a status line as in the translator */
+.install {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: .75rem;
+    min-height: 2.75rem;
+    padding: .375rem 1rem;
+    border-top: 1px solid var(--line-soft);
+    background: var(--bar);
+}
+
+.place:last-child .install {
+    border-bottom-right-radius: 5px;
+}
+
+.place:nth-child(2) .install {
+    border-bottom-left-radius: 5px;
+}
+
+.install code {
+    font-size: .75rem;
+    overflow-wrap: anywhere;
+}
+
+.install button {
+    position: relative;
+    flex: none;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--link);
+    font-size: .8125rem;
+    cursor: pointer;
+}
+
+.install button::after {
+    content: "";
+    position: absolute;
+    inset: 50% -.5rem auto;
+    height: 2.5rem;
+    translate: 0 -50%;
+}
+
+/* Without script the button could do nothing. */
+:root:not([data-theme]) .install button {
+    display: none;
+}
+
+@media (hover: hover) {
+    .install button:hover {
+        text-decoration: underline;
+        text-underline-offset: 3px;
+    }
+}
+
+/* One pane under another once the commands no longer fit side by side */
+@media (max-width: 68rem) {
+    .places {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .place + .place {
+        border-left: 0;
+    }
+
+    .place:nth-child(2) .install {
+        border-bottom-left-radius: 0;
+    }
+
+    .place:last-child .install {
+        border-radius: 0 0 5px 5px;
+    }
 }
 
 /* A block of code to copy */

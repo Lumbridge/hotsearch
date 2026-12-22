@@ -141,6 +141,30 @@ public partial class PagesTests
         }
     }
 
+    [Fact]
+    public void The_home_page_shows_what_each_place_makes_of_its_sentence()
+    {
+        var home = Html("index.html");
+        var said = Assert.Single(Said().Matches(home)).Groups[1].Value;
+        var bench = new Workbench(FixedClock.Default) { Text = Text(said) };
+        var sentence = string.Concat(Marks.Paint([new Mark(bench.Text, null)], bench.Result.Colours)
+            .Select(m => m.Part is { } part ? Span(part, m.Text) : WebUtility.HtmlEncode(m.Text)));
+
+        // The sentence has the colours that the box gives it, each time.
+        Assert.Equal(sentence, said);
+        Assert.Equal([said, said], Quoted().Matches(home).Select(m => m.Groups[1].Value));
+
+        // The .NET code and the terminal give the query.
+        var query = Coloured(bench.Result.Query!);
+        Assert.Equal([query, query], Answered().Matches(home).Select(m => m.Groups[1].Value));
+
+        bench.Form = QueryForm.Sql;
+        Assert.Equal(bench.Result.Query, Text(Assert.Single(PrintedSql().Matches(home)).Groups[1].Value));
+    }
+
+    // The text of a piece of a page, as a browser shows it.
+    private static string Text(string html) => WebUtility.HtmlDecode(Markup().Replace(html, ""));
+
     // A query as QueryText draws it: each part in a span of its kind, the prefix of a value in a span of its own and a
     // break after each separator.
     private static string Coloured(string query) =>
@@ -192,6 +216,19 @@ public partial class PagesTests
     // The code of a printed query on the command line page.
     [GeneratedRegex("<pre class=\"printed query\"><code>(.*?)</code></pre>", RegexOptions.Singleline | RegexOptions.CultureInvariant)]
     private static partial Regex PrintedQuery();
+
+    // The sentence of the home page, the same sentence in quotes, the query under it and its SQL.
+    [GeneratedRegex("<p class=\"said english-text\">(.*?)</p>", RegexOptions.CultureInvariant)]
+    private static partial Regex Said();
+
+    [GeneratedRegex("\"<span class=\"english-text\">(.*?)</span>\"", RegexOptions.CultureInvariant)]
+    private static partial Regex Quoted();
+
+    [GeneratedRegex("<span class=\"answered\">(.*?)</span></code>", RegexOptions.CultureInvariant)]
+    private static partial Regex Answered();
+
+    [GeneratedRegex("<pre class=\"printed sql\"><code>(.*?)</code></pre>", RegexOptions.Singleline | RegexOptions.CultureInvariant)]
+    private static partial Regex PrintedSql();
 
     [GeneratedRegex("<[^>]*>", RegexOptions.CultureInvariant)]
     private static partial Regex Markup();

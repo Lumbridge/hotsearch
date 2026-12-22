@@ -46,23 +46,35 @@
         </div>
     </div>
 
-    <section class="limits" aria-labelledby="limits">
-        <h2 id="limits">What it leaves to you</h2>
-        <ul>
-            <li>It writes the search. You run it.</li>
-            <li>Give codes, not medical terms.</li>
-            <li>&ldquo;In the last 7 days&rdquo; uses your device&rsquo;s date.</li>
-            <li>Servers may support less than FHIR allows. Test on yours.</li>
-        </ul>
-    </section>
-
     <section class="elsewhere" aria-labelledby="elsewhere">
         <h2 id="elsewhere">Use it elsewhere</h2>
-        <p>The <a href="https://www.nuget.org/packages/HotSearch">.NET package</a>:</p>
-        <pre class="shell"><code>dotnet add package HotSearch</code></pre>
-        <p>The <a href="command-line/index.html">command line tool</a>:</p>
-        <pre class="shell"><code>dotnet tool install --global HotSearch.Cli</code></pre>
-        <p>It writes <a href="bigquery/index.html">BigQuery SQL</a> too.</p>
+        <!-- One sentence and what each place makes of it. PagesTests checks each against the translator. -->
+        <div class="places">
+            <p class="said english-text"><span class="name">active</span> <span class="value">female</span> <span class="path">patients</span></p>
+            <div class="place">
+                <h3><a href="https://www.nuget.org/packages/HotSearch">.NET</a></h3>
+                <pre class="printed"><code>new SearchTranslator(FhirVersion.R4)
+  .Translate("<span class="english-text"><span class="name">active</span> <span class="value">female</span> <span class="path">patients</span></span>")
+  .Query!.Readable
+
+<span class="separator">// </span><span class="answered"><span class="path">Patient</span><span class="separator">?</span><wbr><span class="name">active</span><span class="separator">=</span><wbr><span class="value">true</span><span class="separator">&amp;</span><wbr><span class="name">gender</span><span class="separator">=</span><wbr><span class="value">female</span></span></code></pre>
+                <p class="install"><code id="install-net">dotnet add package HotSearch</code><button type="button" data-copies="install-net" aria-describedby="install-net">Copy</button></p>
+            </div>
+            <div class="place">
+                <h3><a href="command-line/index.html">Command line</a></h3>
+                <pre class="printed"><code><span class="separator">$ </span>hotsearch "<span class="english-text"><span class="name">active</span> <span class="value">female</span> <span class="path">patients</span></span>"
+<span class="answered"><span class="path">Patient</span><span class="separator">?</span><wbr><span class="name">active</span><span class="separator">=</span><wbr><span class="value">true</span><span class="separator">&amp;</span><wbr><span class="name">gender</span><span class="separator">=</span><wbr><span class="value">female</span></span></code></pre>
+                <p class="install"><code id="install-cli">dotnet tool install -g HotSearch.Cli</code><button type="button" data-copies="install-cli" aria-describedby="install-cli">Copy</button></p>
+            </div>
+            <div class="place">
+                <h3><a href="bigquery/index.html">BigQuery</a></h3>
+                <pre class="printed sql"><code><span class="sql-keyword">SELECT</span> t.*
+<span class="sql-keyword">FROM</span> <span class="sql-table">`Patient`</span> <span class="sql-keyword">AS</span> t
+<span class="sql-keyword">WHERE</span> t.active = <span class="sql-keyword">TRUE</span>
+  <span class="sql-keyword">AND</span> t.gender = <span class="sql-value">'female'</span></code></pre>
+                <p class="install"><code id="install-bigquery">dotnet add package HotSearch.BigQuery</code><button type="button" data-copies="install-bigquery" aria-describedby="install-bigquery">Copy</button></p>
+            </div>
+        </div>
     </section>
 
     <footer class="band">

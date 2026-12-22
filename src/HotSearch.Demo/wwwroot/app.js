@@ -253,6 +253,25 @@ window.hotsearch = {
     });
 })();
 
+// The copy buttons of the install commands. Each names the element whose text it copies. When the browser does not allow
+// the copy, the text is selected for the person to copy.
+document.addEventListener("click", async e => {
+    const button = e.target instanceof Element ? e.target.closest("[data-copies]") : null;
+    const source = button && document.getElementById(button.dataset.copies);
+    if (!source) {
+        return;
+    }
+
+    const copied = await window.hotsearch.copy(source.textContent);
+    if (!copied) {
+        getSelection().selectAllChildren(source);
+    }
+
+    button.textContent = copied ? "Copied" : "Selected";
+    clearTimeout(button.back);
+    button.back = setTimeout(() => button.textContent = "Copy", 2000);
+});
+
 // Where this file is, so that the formatter is found from any page.
 const appScript = document.currentScript.src;
 let sqlFormatterLoad = null;
