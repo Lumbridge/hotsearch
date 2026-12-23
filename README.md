@@ -39,8 +39,8 @@ Or in the project file:
 
 ```xml
 <ItemGroup>
-  <PackageReference Include="HotSearch" Version="0.2.0" />
-  <PackageReference Include="HotSearch.BigQuery" Version="0.2.0" />
+  <PackageReference Include="HotSearch" Version="0.3.0" />
+  <PackageReference Include="HotSearch.BigQuery" Version="0.3.0" />
 </ItemGroup>
 ```
 
