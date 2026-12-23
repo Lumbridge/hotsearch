@@ -173,5 +173,12 @@ public class ToolTests
     [InlineData(FhirVersion.R5, QueryForm.Post, null, false, false, "R5 · POST · no server")]
     [InlineData(FhirVersion.R4, QueryForm.Sql, null, false, true, "R4 · BigQuery SQL (needs a fix) · no server")]
     public void The_summary_shows_the_settings(FhirVersion version, QueryForm form, string? server, bool google, bool problem, string expected) =>
-        Assert.Equal(expected, Labels.Summary(version, form, server, google, problem));
+        Assert.Equal(expected, Labels.Summary(version, form, false, server, google, problem));
+
+    [Theory]
+    [InlineData(QueryForm.Readable, false, "R4 · readable and BigQuery SQL · no server")]
+    [InlineData(QueryForm.Post, true, "R4 · POST and BigQuery SQL (needs a fix) · no server")]
+    [InlineData(QueryForm.Sql, false, "R4 · BigQuery SQL · no server")]
+    public void The_summary_names_both_answers(QueryForm form, bool problem, string expected) =>
+        Assert.Equal(expected, Labels.Summary(FhirVersion.R4, form, true, null, false, problem));
 }

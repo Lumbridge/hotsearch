@@ -175,7 +175,7 @@
    attribute: that way it stays open while a person types. The settings are at the end of the summary. A screen reader
    hears them after a colon. *@
 <details class="fold" id="settings">
-    <summary>Settings<span class="unseen">: </span><span class="state">@Labels.Summary(_bench.Version, _bench.Form, ServerLabel, _bench.CheckGoogle, sql && _bench.SetupProblem is not null)</span></summary>
+    <summary>Settings<span class="unseen">: </span><span class="state">@Labels.Summary(_bench.Version, _bench.Form, _bench.AlsoSql, ServerLabel, _bench.CheckGoogle, _bench.ShowsSql && _bench.SetupProblem is not null)</span></summary>
     <div class="fold-body">
         <fieldset class="group">
             <legend id="version-legend">FHIR version</legend>
@@ -208,7 +208,7 @@
                           OnAddress="SetAddressAsync" OnStatement="LoadStatementAsync" OnGoogle="SetGoogleAsync" OnForget="ForgetAsync" />
         </fieldset>
 
-        @if (sql)
+        @if (_bench.ShowsSql)
         {
             <fieldset class="group">
                 <legend>BigQuery</legend>

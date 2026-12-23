@@ -155,6 +155,9 @@ public sealed class Workbench(TimeProvider? clock = null)
     /// </summary>
     public bool AlsoSql { get; set => Set(ref field, value); }
 
+    /// <summary>True when the answer has SQL, alone or after another answer. The BigQuery setup counts only then.</summary>
+    public bool ShowsSql => Form == QueryForm.Sql || AlsoSql;
+
     /// <summary>The BigQuery dataset of the SQL, as project.dataset. Empty for bare table names, for a job with a default dataset.</summary>
     public string Dataset { get; set => SetSetup(ref field, value); } = "";
 

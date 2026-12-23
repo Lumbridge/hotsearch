@@ -68,6 +68,14 @@ public class BothTests
         Assert.Null(result.Sql);
     }
 
+    [Theory]
+    [InlineData(QueryForm.Readable, false, false)]
+    [InlineData(QueryForm.Readable, true, true)]
+    [InlineData(QueryForm.Post, true, true)]
+    [InlineData(QueryForm.Sql, false, true)]
+    public void The_sql_is_shown_alone_or_with_both(QueryForm form, bool alsoSql, bool expected) =>
+        Assert.Equal(expected, new Workbench(FixedClock.Default) { Form = form, AlsoSql = alsoSql }.ShowsSql);
+
     [Fact]
     public void Sql_alone_is_not_both()
     {

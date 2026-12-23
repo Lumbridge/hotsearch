@@ -17,17 +17,24 @@ public static class Labels
 
     /// <summary>
     /// What follows <c>Settings:</c> in the summary of the fold: the version, the form, the server and the Google check
-    /// when it is on, as in <c>R4 · readable · no server</c>. The form is <c>BigQuery SQL (needs a fix)</c> when the
-    /// BigQuery setup has a problem.
+    /// when it is on, as in <c>R4 · readable · no server</c>. With both answers the
+    /// form is <c>readable and BigQuery SQL</c>. <c>(needs a fix)</c> follows BigQuery SQL when its setup has a problem.
     /// </summary>
     /// <param name="version">The FHIR version.</param>
     /// <param name="form">How the query is written.</param>
+    /// <param name="alsoSql">True when the SQL is shown after the query.</param>
     /// <param name="server">The label of the server. Null when there is none.</param>
     /// <param name="google">True when the query is checked against the Google Cloud Healthcare API.</param>
     /// <param name="sqlProblem">True when the BigQuery setup has a problem.</param>
-    public static string Summary(FhirVersion version, QueryForm form, string? server, bool google, bool sqlProblem)
+    public static string Summary(FhirVersion version, QueryForm form, bool alsoSql, string? server, bool google, bool sqlProblem)
     {
-        string?[] parts = [Name(version), Name(form, sqlProblem), server ?? "no server", google ? "Google check" : null];
+        var name = Name(form, sqlProblem);
+        if (alsoSql && form != QueryForm.Sql)
+        {
+            name += " and " + Name(QueryForm.Sql, sqlProblem);
+        }
+
+        string?[] parts = [Name(version), name, server ?? "no server", google ? "Google check" : null];
         return string.Join(Between, parts.OfType<string>());
     }
 
