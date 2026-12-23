@@ -3,8 +3,8 @@ using HotSearch.Definitions;
 namespace HotSearch.English;
 
 // Missing values (R41): "without a gender", "with no gender" and "having no gender" are :missing=true, "with any
-// gender" is :missing=false, and "with any NHS number" is any identifier of the system. "with a gender" alone is an
-// error that suggests "with any gender".
+// gender" is :missing=false, and "with any NHS number" is any identifier of the system. After "and" or a comma, "any
+// gender" needs no "with". "with a gender" alone is an error that suggests "with any gender".
 internal sealed partial class EnglishParser
 {
     private static readonly string[] Articles = ["a", "an", "any"];
@@ -20,6 +20,11 @@ internal sealed partial class EnglishParser
             }
 
             return Missing(draft, position, next, true);
+        }
+
+        if (afterConnector && IsWord(position, "any"))
+        {
+            return Missing(draft, position, position + 1, false);
         }
 
         var results = new List<(Draft Draft, int Next)>();

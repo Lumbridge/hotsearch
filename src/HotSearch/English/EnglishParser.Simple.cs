@@ -4,7 +4,7 @@ using HotSearch.Query;
 namespace HotSearch.English;
 
 // Simple clauses: "with gender male", "whose gender is male", "named Smith", "with any LOINC code", and after "and"
-// or a comma, "gender male".
+// or a comma, "gender male" and "any LOINC code".
 internal sealed partial class EnglishParser
 {
     private static readonly PhraseTable<string> WithWords =
@@ -72,6 +72,11 @@ internal sealed partial class EnglishParser
         if (afterConnector)
         {
             foreach (var result in NameAndValue(draft, position, position, IsForm.Optional))
+            {
+                yield return result;
+            }
+
+            foreach (var result in AnyCodeOfSystem(draft, position, position))
             {
                 yield return result;
             }
@@ -283,7 +288,7 @@ internal sealed partial class EnglishParser
             outer.AfterComma ? [", " + Original(from, end)] : []);
     }
 
-    // "with any LOINC code": any code of the system.
+    // "any LOINC code": any code of the system.
     private IEnumerable<(Draft Draft, int Next)> AnyCodeOfSystem(Draft draft, int clauseStart, int position)
     {
         if (!IsWord(position, "any"))

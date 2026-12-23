@@ -147,7 +147,8 @@ open.
   are comparisons.
 - **R40** `not` on a token is `:not`, with a note that it also finds records with no value. On numbers and dates it is
   `ne`. `not A or B` gives a condition for each value. String, uri and reference have no "not" in R4.
-- **R41** `without X` gives `:missing=true`; `with any X` gives `:missing=false`.
+- **R41** `without X` gives `:missing=true`; `with any X` gives `:missing=false`. After `and` or a comma, `any X` needs
+  no `with`.
 - **R42** `A or B`, `A, B or C` and `either A or B` are a list of values for one name. A comma makes a list only when the
   list ends in `or`. Each value of a date or number keeps its own comparison.
 - **R43** A code system, unit or type named once covers the list, with a note that says so. R99 and R108 limit it.

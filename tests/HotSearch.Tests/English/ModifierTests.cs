@@ -323,6 +323,31 @@ public class ModifierTests
     [InlineData("patients with any NHS number", "Patient?identifier=https://fhir.nhs.uk/Id/nhs-number|")]
     public void Missing(string text, string query) => Assert.Equal(query, Query(text));
 
+    // R41: "any X" after "and" or a comma, with no "with".
+    [Theory]
+    [InlineData(
+        "active patients that have any address city and any address country",
+        "Patient?active=true&address-city:missing=false&address-country:missing=false")]
+    [InlineData("patients with gender male and any address city", "Patient?gender=male&address-city:missing=false")]
+    [InlineData("patients with gender male, any address city", "Patient?gender=male&address-city:missing=false")]
+    [InlineData("patients with gender male, and any address city", "Patient?gender=male&address-city:missing=false")]
+    [InlineData("patients named Smith and any family name", "Patient?name=Smith&family:missing=false")]
+    [InlineData("patients with any gender and any address city and family Smith", "Patient?gender:missing=false&address-city:missing=false&family=Smith")]
+    [InlineData("patients with gender male and any NHS number", "Patient?gender=male&identifier=https://fhir.nhs.uk/Id/nhs-number|")]
+    [InlineData("observations with status final and any LOINC code", "Observation?status=final&code=http://loinc.org|")]
+    public void Any_after_and_or_a_comma(string text, string query)
+    {
+        var result = Success(text);
+        Assert.Equal(query, result.Query!.Readable);
+        Assert.Empty(result.Messages);
+    }
+
+    [Theory]
+    [InlineData("patients with any gender and any gendr", "unknown-parameter", "gendr")]
+    [InlineData("patients with gender male and any", "incomplete", "any")]
+    public void Any_after_and_needs_a_parameter(string text, string code, string at) =>
+        Assert.Equal(at, At(text, FailedWith(text, code)));
+
     [Theory]
     [InlineData("patients with a gender", "with a gender", "with any gender")]
     [InlineData("patients named Smith with a birth date", "with a birth date", "with any birth date")]
