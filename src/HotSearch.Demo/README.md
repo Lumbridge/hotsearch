@@ -1,8 +1,9 @@
 # Hotsearch demo site
 
-Three pages and one stub. The home page, `index.html`, has the translator: one box that turns English into a FHIR search
+Four pages and one stub. The home page, `index.html`, has the translator: one box that turns English into a FHIR search
 and reads a search back in English. The library runs in the browser (Blazor WebAssembly). There is no server part. The
-command line page (`command-line/index.html`) and the BigQuery page (`bigquery/index.html`) are plain HTML.
+command line page (`command-line/index.html`), the BigQuery page (`bigquery/index.html`) and the changelog
+(`changelog/index.html`) are plain HTML.
 `tool/index.html` is the old address of the tool: it sends people to the home page. The content security policy of each
 page makes the browser block requests to other sites.
 
@@ -14,7 +15,7 @@ page makes the browser block requests to other sites.
 - A query is in mono and coloured by its parts: the resource type, the parameter names, the values and the
   separators. SQL and printed output are plain mono.
 - A problem in the box has a wavy underline in the colour of its message.
-- Every page has the same bar: Hotsearch, Command line, BigQuery, the source on GitHub and Dark.
+- Every page has the same bar: Hotsearch, Command line, BigQuery, Changelog, the source on GitHub and Dark.
 - On the command line page a test runs each command and checks that it prints what the page shows.
 
 Run it:
@@ -24,7 +25,7 @@ dotnet run --project src/HotSearch.Demo
 ```
 
 Then open the address that it prints. To choose the address, add `--urls http://localhost:5820`. Open
-`command-line/index.html` and `bigquery/index.html` by their full names: this development server answers a folder with
+`command-line/index.html` and the other plain pages by their full names: this development server answers a folder with
 the home page, while a static web server, such as GitHub Pages, answers it with the folder's page.
 
 ## The translator
@@ -69,6 +70,7 @@ demo changes on `main`. It starts to do that when Pages is turned on: Settings, 
 | `Tool/*.cs` | The guess, the labels, the URL and curl, the server's statement, the settings, the recent list. |
 | `Tool/ServerFields.razor`, `Tool/BigQueryFields.razor`, `Tool/ParameterList.razor`, `Tool/RecentList.razor` | The parts of Settings, the search parameters and the recent list. |
 | `wwwroot/command-line`, `wwwroot/bigquery` | The command line and BigQuery pages. The command line page's runs are checked by `tests/HotSearch.Tests/Cli/CommandLinePageTests.cs`. The BigQuery page's SQL is checked by `tests/HotSearch.Demo.Tests/BigQueryPageTests.cs`. |
+| `wwwroot/changelog` | What changed in each release, newest first. A test checks that it starts with the version in the install lines of the main README. |
 | `wwwroot/app.css`, `wwwroot/theme.js` | The colours, light and dark, named once at the top; and the switch between them. A test checks that every colour reads on its background, in both. |
 | `Marks.cs`, `QueryParts.cs` | The words to underline and the parts of a query. |
 

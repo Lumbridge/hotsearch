@@ -1582,6 +1582,7 @@ kbd {
     .bar ul {
         grid-area: nav;
         justify-self: start;
+        column-gap: .75rem;
     }
 
     .intro {

@@ -11,7 +11,7 @@ public partial class PagesTests
     private const string Stub = "tool/index.html";
 
     // The pages of the site.
-    private static readonly string[] Pages = ["index.html", "command-line/index.html", "bigquery/index.html"];
+    private static readonly string[] Pages = ["index.html", "command-line/index.html", "bigquery/index.html", "changelog/index.html"];
 
     [Fact]
     public void Every_page_has_the_same_bar()
@@ -20,7 +20,8 @@ public partial class PagesTests
         (string Page, string Link)[] pages =
             [("index.html", $"<a class=\"wordmark\" href=\"./\"{Current}>Hotsearch</a>"),
              ("command-line/index.html", $"<a href=\"command-line/index.html\"{Current}>"),
-             ("bigquery/index.html", $"<a href=\"bigquery/index.html\"{Current}>")];
+             ("bigquery/index.html", $"<a href=\"bigquery/index.html\"{Current}>"),
+             ("changelog/index.html", $"<a href=\"changelog/index.html\"{Current}>")];
         var bars = pages.Select(p => Bar(p.Page)).ToList();
 
         for (var i = 0; i < pages.Length; i++)
@@ -47,6 +48,18 @@ public partial class PagesTests
             Assert.StartsWith("https://lumbridge.github.io/hotsearch/", address, StringComparison.Ordinal);
             Assert.Contains($"<loc>{address}</loc>", sitemap, StringComparison.Ordinal);
         });
+    }
+
+    [Fact]
+    public void The_changelog_starts_with_the_version_that_the_readme_installs()
+    {
+        var versions = Release().Matches(Html("changelog/index.html")).Select(m => m.Groups[1].Value).ToList();
+        var readme = File.ReadAllText(Path.Combine(Repository().FullName, "README.md"));
+        var installed = InstalledVersion().Matches(readme).Select(m => m.Groups[1].Value).Distinct();
+
+        Assert.Equal(Assert.Single(installed), versions[0]);
+        Assert.Equal(versions.OrderByDescending(Version.Parse), versions);
+        Assert.Equal(versions.Count, Regex.Count(Html("changelog/index.html"), "<section "));
     }
 
     [Fact]
@@ -212,6 +225,13 @@ public partial class PagesTests
 
     [GeneratedRegex("<head>(.*?)</head>", RegexOptions.Singleline | RegexOptions.CultureInvariant)]
     private static partial Regex Head();
+
+    // The heading of a release on the changelog, which links to that release on GitHub, and its date.
+    [GeneratedRegex("<h2 id=\"v([0-9.]+)-title\"><a href=\"https://github.com/Lumbridge/hotsearch/releases/tag/v\\1\">\\1</a> <time datetime=\"[0-9]{4}-[0-9]{2}-[0-9]{2}\">", RegexOptions.CultureInvariant)]
+    private static partial Regex Release();
+
+    [GeneratedRegex("<PackageReference Include=\"HotSearch[^\"]*\" Version=\"([^\"]*)\"", RegexOptions.CultureInvariant)]
+    private static partial Regex InstalledVersion();
 
     // The code of a printed query on the command line page.
     [GeneratedRegex("<pre class=\"printed query\"><code>(.*?)</code></pre>", RegexOptions.Singleline | RegexOptions.CultureInvariant)]

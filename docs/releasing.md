@@ -25,7 +25,12 @@ Versions follow [Semantic Versioning](https://semver.org).
 
 ## Release
 
-From an up-to-date `main`, with the notes as the message of the tag:
+First, on `main`, put the new version in two places. A test checks that they agree:
+
+- The `PackageReference` lines of `README.md`.
+- A new section at the top of `src/HotSearch.Demo/wwwroot/changelog/index.html`, with the date and what changed.
+
+Then, from an up-to-date `main`, with the notes as the message of the tag:
 
 ```powershell
 git switch main

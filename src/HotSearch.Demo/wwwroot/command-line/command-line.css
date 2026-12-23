@@ -1,4 +1,4 @@
-/* The command line and BigQuery pages: one column of sections. A run of hotsearch is a small terminal: the command on
+/* The command line, BigQuery and changelog pages: one column of sections. A run of hotsearch is a small terminal: the command on
    its line and what it prints under it. A pair is the English and its SQL in the same way. */
 .doc section {
     margin-top: 2.5rem;
@@ -7,6 +7,14 @@
 
 .doc h2 {
     font-size: 1.125rem;
+}
+
+/* The date of a release, after its version. */
+.doc h2 time {
+    margin-left: .5rem;
+    color: var(--muted);
+    font-size: .875rem;
+    font-weight: 400;
 }
 
 .doc h3 {
